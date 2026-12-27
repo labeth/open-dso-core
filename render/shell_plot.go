@@ -68,7 +68,7 @@ func drawShellPlot(sf Canvas, f, rec *sample.Frame, hud HUD, g shellGeo, fine bo
 		if tx >= 0 {
 			vline(pw, tx, 0, p.last()-shRulerIn, cTrigZero)
 		}
-		if ly := p.sy(sample.Mid8 + asDrawn(hud).TrigLvlDiv*p.cpd); ly >= 0 && ly <= p.last() {
+		if ly := levelRow(p, asDrawn(hud)); ly >= 0 && ly <= p.last() {
 			for x := 0; x < p.w; x += 10 {
 				hline(pw, x, min(x+3, p.w-1), ly, cTrigLevel)
 			}
@@ -373,6 +373,22 @@ type plotMarks [2 + MaxChans]image.Rectangle
 // shFocusH is the focus view's text line, which the badges stay under.
 const shFocusH = 20
 
+// invBias is how many codes an inverted trace's centre is drawn off the plot's:
+// it is drawn at 255-code, one lower.
+// TRLC-LINKS: REQ-DSO-021
+func invBias(hud HUD, ch int) float64 {
+	if ch >= 0 && ch < MaxChans && hud.Ch[ch].Inv {
+		return -1
+	}
+	return 0
+}
+
+// levelRow is the trigger level's row, off the plot where the level is.
+// TRLC-LINKS: REQ-DSO-021, REQ-DSO-321
+func levelRow(p plotArea, hud HUD) int {
+	return p.rowOf(sample.Mid8 + hud.TrigLvlDiv*p.cpd + invBias(hud, hud.TrigSrc))
+}
+
 // trigMarks are the trigger's badges: its time at the plot's top, at column
 // tx (-1: off the screen, on the side away says, or none), its level at row ly
 // on its source's side; one off the screen waits at the plot's edge, longer by
@@ -441,14 +457,7 @@ func (m *plotMarks) clearX(x, y, w, dir int) int {
 func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGeo, tx, away int, bus bool, over *overText) {
 	mid := float64(p.m.DivsV) / 2
 	divOf := func(y int) float64 { return mid - float64(y)*float64(p.m.DivsV)/float64(p.last()) } // divisions above centre
-	// an inverted trace is drawn at 255-code: its centre is one code lower
-	invBias := func(ch int) float64 {
-		if ch >= 0 && ch < MaxChans && hud.Ch[ch].Inv {
-			return -1
-		}
-		return 0
-	}
-	ly := p.sy(sample.Mid8 + hud.TrigLvlDiv*p.cpd + invBias(hud.TrigSrc))
+	ly := levelRow(p, hud)
 	var zero [MaxChans]int
 	var zeroOK [MaxChans]bool
 	var zeroTo [MaxChans]image.Point // where a zero off the screen is
@@ -457,7 +466,7 @@ func drawShellMargins(sf Canvas, p plotArea, f *sample.Frame, hud HUD, g shellGe
 		if !hud.shown(ch) || c.VdivV <= 0 {
 			continue
 		}
-		at := p.sy(sample.Mid8 + c.OffV*p.cpd/c.VdivV + invBias(ch))
+		at := p.rowOf(sample.Mid8 + c.OffV*p.cpd/c.VdivV + invBias(hud, ch))
 		if zero[ch] = min(max(at, 0), p.last()); at < zero[ch] {
 			zeroTo[ch].Y = -1
 		} else if at > zero[ch] {
@@ -815,7 +824,7 @@ func drawShellCursors(sf, pw Canvas, p plotArea, hud HUD, g shellGeo, tx, away i
 	if g.inPlot && g.read == readBottom {
 		bottom -= shStatusH // and over Scope's readings
 	}
-	taken := trigMarks(p, asDrawn(hud), g, tx, away, p.sy(sample.Mid8+asDrawn(hud).TrigLvlDiv*p.cpd))
+	taken := trigMarks(p, asDrawn(hud), g, tx, away, levelRow(p, asDrawn(hud)))
 	switch {
 	case g.focus: // the zero badges are inside the plot: beside the ends
 		taken[2], taken[3] = image.Rect(0, top, shBadgeW+1, bottom), image.Rect(end-shBadgeW-1, top, end, bottom)

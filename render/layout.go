@@ -105,9 +105,13 @@ func (p *plotArea) setCodesPerDiv(cpd float64) {
 // screen, the view's centre (sample.Mid8) on the centre line, p.cpd codes a
 // division (spec 07 §6.1, spec 10 §7.1).
 // TRLC-LINKS: REQ-DSO-021
-func (p plotArea) sy(v float64) int {
-	y := p.bot - int(((v-sample.Mid8)/p.span+0.5)*float64(p.bot-p.top)+0.5)
-	return min(max(y, p.y0), p.last())
+func (p plotArea) sy(v float64) int { return min(max(p.rowOf(v), p.y0), p.last()) }
+
+// rowOf is sy off the plot too: above it below 0.
+// TRLC-LINKS: REQ-DSO-021
+func (p plotArea) rowOf(v float64) int {
+	at := min(max((v-sample.Mid8)/p.span, -1e3), 1e3)
+	return p.bot - int((at+0.5)*float64(p.bot-p.top)+0.5)
 }
 
 // codeRows is the row of each of the 256 display codes at vertical zoom z,
