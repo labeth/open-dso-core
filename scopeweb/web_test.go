@@ -589,7 +589,7 @@ func TestBusTriggerAndMaskKeepTheirChannel(t *testing.T) {
 		r.web = scopeweb.New(scopeweb.Config{Board: r.b, Frames: r.fo, Scales: fixedScales{}, Parts: scopeweb.Parts{Serial: sr, Masks: mr}})
 		for ch := range 5 {
 			serials, masks := len(sr.got), len(mr.got)
-			i2c := r.json(t, http.MethodPost, "/api/serial", fmt.Sprintf(`{"proto":2,"chA":%d,"chB":0,"addr":-1,"rw":2}`, ch))
+			i2c := r.json(t, http.MethodPost, "/api/serial", fmt.Sprintf(`{"proto":2,"chA":%d,"chB":%d,"addr":-1,"rw":2}`, ch, max(0, 1-ch)))
 			mask := r.json(t, http.MethodPost, "/api/mask", fmt.Sprintf(`{"lo_b64":"Cgo=","hi_b64":"yMg=","win":2,"ch":%d}`, ch))
 			if ch >= n {
 				for what, out := range map[string]map[string]any{"bus trigger": i2c, "mask": mask} {
