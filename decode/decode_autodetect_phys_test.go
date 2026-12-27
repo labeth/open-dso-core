@@ -340,3 +340,39 @@ func TestAutodetectPhysStealsNothing(t *testing.T) {
 		t.Errorf("Manchester named %q", r.Proto)
 	}
 }
+
+// A remote's message whose command checks is named on a screen that holds the end
+// of the message before and the beginning of the next: 200 ms of one sent every
+// 108 ms, wherever the screen begins.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-234
+func TestAutodetectNamesANECMessageBetweenTwoCut(t *testing.T) {
+	const dt = 32.768e-6
+	var line []uint8
+	put := func(level uint8, us float64) {
+		for float64(len(line))*dt*1e6 < us {
+			line = append(line, 45+165*level)
+		}
+	}
+	for at := 0.; at < 5*108000; at += 108000 {
+		put(0, at)
+		x := at + 9000
+		put(1, x)
+		x += 4500
+		put(0, x)
+		for _, b := range []byte{0x04, 0xFB, 0x08, 0xF7} {
+			for k := range 8 {
+				x += 562.5
+				put(1, x)
+				x += 562.5 + 1125*float64(b>>k&1)
+				put(0, x)
+			}
+		}
+		put(1, x+562.5)
+	}
+	flat := make([]uint8, 6232)
+	for from := 0; from < 3295; from += 40 { // 108 ms
+		if r := Autodetect(line[from:from+len(flat)], flat, dt, "hex"); r.Proto != protoIRNEC {
+			t.Errorf("from %.0f ms: %q %s", float64(from)*dt*1e3, r.Proto, r.Error)
+		}
+	}
+}

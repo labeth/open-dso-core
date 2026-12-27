@@ -44,9 +44,9 @@ i2c        800  1147    0    0
 irmp       cml   400    0    0
 irmp       dl    400    0    0
 irmp       800   400    0    0
-irnec      cml   319    0    0
-irnec      dl    319    0    0
-irnec      800   313    0    0
+irnec      cml   400    0    0
+irnec      dl    400    0    0
+irnec      800   400    0    0
 irrc5      cml   394    0    0
 irrc5      dl    404    0    0
 irrc5      800   400    0    0
