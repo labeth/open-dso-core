@@ -21,46 +21,47 @@ func busyFrame(n int, id uint64) *sample.Frame {
 
 // A reader of a decode at hand does not wait for the long decode another
 // reader asked for: the LCD's bus strip keeps its pace beside a web page that
-// decodes with other settings.
+// decodes with other settings. The long one stands still here, for want of a place,
+// until the reader has its answer.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func TestACachedDecodeDoesNotWait(t *testing.T) {
 	small, uart := busyFrame(1000, 1<<40), DecodeParams{Proto: ProtoUART, Baud: 9600}
 	Decode(small, uart)
-	n := 1 << 16
-	for { // long enough for the scheduler to let the other reader in
-		at := time.Now()
-		Decode(busyFrame(n, 1<<41+uint64(n)), DecodeParams{Proto: ProtoUART, Baud: 250000})
-		if time.Since(at) > 200*time.Millisecond || n >= 1<<25 {
-			break
-		}
-		n *= 2
+	for range cap(decodeRoom) {
+		decodeRoom <- struct{}{}
 	}
-	type span struct{ from, to time.Time }
-	long := make(chan span)
-	big := busyFrame(n, 1<<42)
-	go func() {
-		from := time.Now()
-		Decode(big, DecodeParams{Proto: ProtoUART, Baud: 250000})
-		long <- span{from, time.Now()}
-	}()
-	var cached []span
-	for {
-		select {
-		case l := <-long:
-			quarter := l.to.Sub(l.from) / 4
-			for _, c := range cached {
-				if c.from.After(l.from.Add(quarter)) && c.to.Before(l.to.Add(-quarter)) {
-					return
-				}
-			}
-			t.Fatalf("no cached decode was answered in the middle half of a decode of %v", l.to.Sub(l.from))
-		default:
-			from := time.Now()
-			Decode(small, uart)
-			cached = append(cached, span{from, time.Now()})
-			time.Sleep(100 * time.Microsecond)
+	leave := sync.OnceFunc(func() {
+		for range cap(decodeRoom) {
+			<-decodeRoom
+		}
+	})
+	defer leave()
+	long, cached := make(chan struct{}), make(chan struct{})
+	fresh := busyFrame(1000, uint64(time.Now().UnixNano())) // no run before has decoded it
+	go func() { defer close(long); Decode(fresh, uart) }()
+	underWay := func() bool {
+		if !decodeCache.TryLock() {
+			return false
+		}
+		defer decodeCache.Unlock()
+		return len(decodeCache.fly) > 0
+	}
+	for end := time.Now().Add(time.Minute); !underWay(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the long decode holds the cache's lock, or never began")
 		}
 	}
+	go func() { defer close(cached); Decode(small, uart) }()
+	select {
+	case <-cached:
+	case <-long:
+		t.Error("the long decode did not stand still: it proves nothing")
+	case <-time.After(time.Minute):
+		t.Error("a cached decode waits for the long one")
+	}
+	leave()
+	<-long
+	<-cached
 }
 
 // Readers of one frame share one decode and one spectrum, and a reader whose
