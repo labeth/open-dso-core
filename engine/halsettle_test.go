@@ -143,3 +143,24 @@ func TestAStopEndsOnARestlessInput(t *testing.T) {
 		t.Errorf("the record a stop left: %d samples after %d waits, want %d after %d", f.Len(), b.waits.Load(), recordSpan, settleTries)
 	}
 }
+
+// A STOP whose capture took a record while the input settled keeps that record, one
+// too long to be taken again, and its readings say that they are not to be read.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011, REQ-DSO-311
+func TestAStoppedRecordOfAnUnsettledInputIsMarked(t *testing.T) {
+	b := newSettleBoard()
+	b.moving.Store(true)
+	b.restless.Store(true)
+	inst := instrument.New(loopState(hal.Auto), nil)
+	c := startLoop(b, inst)
+	defer c.stop()
+	c.waitFor(t, 3)
+	_ = inst.Change(func(s *instrument.State) error { s.Running = false; return nil })
+	f := c.lastOf(t, inst)
+	if f.Len() != recordSpan {
+		t.Fatalf("%d samples: not the record whole", f.Len())
+	}
+	if !f.Status.Unsettled || f.Reads(false, f.ScaleGen) {
+		t.Errorf("unsettled %v, its readings shown %v", f.Status.Unsettled, f.Reads(false, f.ScaleGen))
+	}
+}

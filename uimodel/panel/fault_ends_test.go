@@ -141,3 +141,16 @@ type faultyRecall struct{ memSlots }
 
 // TRLC-LINKS: REQ-DSO-136
 func (*faultyRecall) RecallSetup(int) error { panic("a fault in the recall") }
+
+// A save that the scope's end refuses is told as not saved.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-135
+func TestASaveAtTheEndIsTold(t *testing.T) {
+	c, _, _ := newC(t)
+	c.SetSetupMemory(&memSlots{saved: map[int]bool{}})
+	<-c.End()
+	c.looping.Store(true)
+	var told error
+	if err := c.saveSlotThen(3, func(err error) { told = err }); err != nil || told == nil {
+		t.Errorf("the save says %v, and how it ended %v", err, told)
+	}
+}

@@ -55,8 +55,11 @@ type halSound struct {
 	q       [2][]uint16   // a block's lanes in Q8.8
 	last    *sample.Frame // the newest frame read, whose traces give the lanes' scale
 	retryAt time.Time
-	rate    float64 // the stream's samples a second
-	tk      halTake // the marks and takes (halsoundtake.go)
+	// failed is the wanted state's generation that could not start: another one
+	// is tried at once.
+	failed uint64
+	rate   float64 // the stream's samples a second
+	tk     halTake // the marks and takes (halsoundtake.go)
 }
 
 // soundStreamer is the board's stream of sample codes, false when it has
@@ -191,7 +194,7 @@ func (c *HALCycle) soundStep(ctx context.Context) bool {
 		c.idle(ctx)
 		return true
 	}
-	if !s.running && time.Now().Before(s.retryAt) {
+	if !s.running && gen == s.failed && time.Now().Before(s.retryAt) {
 		return false // it could not start: the captures go on until it is tried again
 	}
 	if c.inst.HasWork() {
@@ -228,6 +231,7 @@ func (c *HALCycle) soundStep(ctx context.Context) bool {
 			s.set(func(in *SoundInfo) { in.State, in.Active, in.Err = "error", false, err.Error() })
 			// a capture of two screens has the time to end before the next try
 			s.retryAt = time.Now().Add(time.Second + time.Duration(20*want.TimeDivS*float64(time.Second)))
+			_, s.failed = c.wanted()
 			c.gen = 0 // the state is committed again for the captures
 			return true
 		}

@@ -27,4 +27,8 @@ for (const [proto, text, mask, bits] of [['mil1553', '00??', 0xff00], ['mil1553'
   assert.deepEqual(sent(proto, c.stMatchText(p), bits).pattern, p.pattern, proto + ' ' + text + ' sent again');
 }
 assert.equal(c.stMatchText({ proto: 26, pattern: [{ kind: 2, value: 0x123456, mask: 0xffffff }] }), '123456', 'a sample is no command word');
+// Units that all fit a byte are not taken for the bytes of one unit.
+for (const [proto, text, bytes] of [['mdio', '0012 0034', [0, 0x12, 0, 0x34]], ['mil1553', '0012 0034', [0, 0x12, 0, 0x34]], ['mdio', '12 34', [0x12, 0x34]],
+  ['mdio', '1234 0056', [0x1234, 0x56]], ['spdif', '000012', [0, 0, 0x12]], ['uart', '12 34', [0x12, 0x34]]])
+  assert.deepEqual(sent(proto, text).bytes, bytes, proto + ' ' + text);
 console.log('ALL PASS');

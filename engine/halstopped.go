@@ -67,6 +67,7 @@ type recordAt struct {
 	// that no edge was there (placeEdge). The picture of a record says the same
 	// each time it is read.
 	checked, noEdge bool
+	unsettled       bool // the input had not settled when it was captured (hal.CaptureStatus)
 }
 
 // heldViews is each surface's view window last read for the held record.
@@ -296,6 +297,7 @@ func (c *HALCycle) hold(f *sample.Frame) {
 	c.letHeldGo()
 	r := &c.stopped
 	c.atRecord(func() { c.placeTrigger(f, true, !f.Status.Triggered || f.Status.Forced) })
+	f.Status.Unsettled = r.at.unsettled
 	stampProbes(f, r.at.cur) // read after the settings of now were committed
 	r.cond = heldCond{raw: f}
 	if c.eresLen > 1 && f.Store.Held() { // no copy of a long record: the board has it as it was
