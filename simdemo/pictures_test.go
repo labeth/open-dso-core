@@ -1,5 +1,3 @@
-// ENGMODEL-OWNER-UNIT: 
-
 package simdemo
 
 import (
