@@ -78,7 +78,7 @@ mil1553    cml  1198    0    0
 mil1553    dl   1400    0    0
 mil1553    800  1400    0    0
 miller     cml  1000    0    0
-miller     dl   1200    0    0
+miller     dl   1199    0    0
 miller     800  1180    0    0
 modbus     cml   382    0    0
 modbus     dl    552    0    0
