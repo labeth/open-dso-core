@@ -45,6 +45,17 @@ function stUnitMask(P, bits) {
   if (P === 1 || P === 4) return 2 ** (bits > 0 && bits <= 16 ? bits : 8) - 1;
   return { 5: 0xf, 7: 0xffff, 8: 0x7ffff, 26: 0xffffff, 28: 0x7fffffff, 29: 0xffff, 30: 0xffff, 31: 1, 32: 1, 35: 0xf, 49: 0x7fffffff, 52: 0xffff }[P] || 0xff;
 }
+// stWholeUnits is match parsed of text as the scope reads it. Of a bus whose unit is
+// wider than a byte it takes values that all fit a byte for bytes, two or more to a
+// unit; a text with a unit written whole (0012 0034) means units, and goes as their
+// bytes, most significant first. A wildcard's mask already tells a unit from a byte.
+// TRLC-LINKS: REQ-DSO-206
+function stWholeUnits(P, text, parsed) {
+  const w = { 7: 2, 8: 3, 26: 3, 29: 2, 30: 2, 49: 4, 52: 2 }[P];
+  const whole = text.trim().split(/[\s,]+/).some((t) => t.replace(/^0x/i, "").length > 2);
+  if (!w || !whole || parsed.bytes.some((v) => v > 0xff)) return parsed;
+  return { ...parsed, bytes: parsed.bytes.flatMap((v) => [...Array(w - 1).fill(0), v]) };
+}
 // TRLC-LINKS: REQ-DSO-206
 function stParseAddr(s) {
   s = (s || "").trim();
@@ -129,7 +140,7 @@ function stParams(base = stScope) {
   const maxValue = stUnitMask(P, dcfg.bits);
   const text = $("stBytes").value;
   if (!stParsed || stParsed.text !== text || stParsed.maxValue !== maxValue) stParsed = { text, maxValue, parsed: stParsePattern(text, maxValue) };
-  const parsed = stParsed.parsed;
+  const parsed = stParsed.parsed && stWholeUnits(P, text, stParsed.parsed);
   if (addr === null || parsed === null) return null;
   const bytes = parsed.bytes;
   // SPI and the clocked two-line buses take the clock and data roles
