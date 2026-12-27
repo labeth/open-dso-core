@@ -264,6 +264,9 @@ func (s *soundSvc) update(fn func(*SoundSettings)) SoundSettings {
 	if s.set.Drift && !old.Drift {
 		s.drift = sound.Drift{}
 	}
+	if s.set != old {
+		s.tv.read = soundTakeRead{} // a take stands still: its readouts are of the old settings
+	}
 	s.pushTakeSettings(s.set)
 	return s.set
 }
@@ -468,15 +471,15 @@ func (s *soundSvc) step(now time.Time) {
 		s.pushTakeSettings(set)
 	}
 	info := e.SoundInfo()
-	s.mu.Lock()
-	s.info = info
-	s.fs = info.RateHz
 	look := s.lookNow()
-	tk := s.syncTake(s.taker())
+	s.mu.Lock()
 	if look != s.look {
 		s.look = look
 		s.cycles, s.cycleHist, s.cycleShown = nil, nil, sound.Cycle{} // as they looked before
 	}
+	s.info = info
+	s.fs = info.RateHz
+	tk := s.syncTake(s.taker())
 	s.mu.Unlock()
 	if tk != nil {
 		// A take shown: the readouts read its window; the marks and the
@@ -519,9 +522,6 @@ type soundLook struct {
 
 // lookNow is the look of now.
 // TRLC-LINKS: REQ-DSO-265
-func (s *soundSvc) volts(b engine.SoundBlock, ch int, dst []float64) []float64 {
-	q := b.Lane(ch)
-	dst = dst[:0]
 func (s *soundSvc) lookNow() soundLook {
 	l := soundLook{probe: [2]float64{1, 1}}
 	for ch := range l.probe {
@@ -536,7 +536,7 @@ func (s *soundSvc) lookNow() soundLook {
 // volts converts block b's channel ch to the volts shown: at the tip, an
 // inverted channel's turned over.
 // TRLC-LINKS: REQ-DSO-265, REQ-DSO-020
-	probe := 1.0
+func (s *soundSvc) volts(b engine.SoundBlock, ch int, dst []float64) []float64 {
 	dst = s.tipVolts(b, ch, dst)
 	if s.c.upsideDown(ch) {
 		for i, v := range dst {
@@ -550,6 +550,9 @@ func (s *soundSvc) lookNow() soundLook {
 // over its scales.
 // TRLC-LINKS: REQ-DSO-265
 func (s *soundSvc) tipVolts(b engine.SoundBlock, ch int, dst []float64) []float64 {
+	q := b.Lane(ch)
+	dst = dst[:0]
+	probe := 1.0
 	if s.c.fe != nil {
 		probe = s.c.fe.ProbeFactor(ch)
 	}
@@ -794,9 +797,6 @@ func (s *soundSvc) codeOf(b engine.SoundBlock, ch int, v float64) uint8 {
 	return uint8(math.Max(2, math.Min(253, math.Round(c))))
 }
 
-// manageMarks keeps the FPGA's marks where they are wanted: the envelope's
-// gate while it is armed or capturing, else the tuned channel's mid level
-// for the cycle trace (the level follows the signal's centre as an
 // edges is the FPGA's mark at level and hyst of channel ch's edges as they are
 // shown: of an inverted channel the other edge at its input.
 // TRLC-LINKS: REQ-DSO-272, REQ-DSO-268, REQ-DSO-020
@@ -811,6 +811,9 @@ func (s *soundSvc) edges(ch int, level, hyst uint8, rising, falling bool) engine
 // TRLC-LINKS: REQ-DSO-272, REQ-DSO-268, REQ-DSO-020
 func (s *soundSvc) rises(m engine.SoundMark) bool { return m.Rising != s.c.upsideDown(m.Ch) }
 
+// manageMarks keeps the FPGA's marks where they are wanted: the envelope's
+// gate while it is armed or capturing, else the tuned channel's mid level
+// for the cycle trace (the level follows the signal's centre as an
 // autoset places a trigger level).
 // TRLC-LINKS: REQ-DSO-272, REQ-DSO-268
 func (s *soundSvc) manageMarks(e soundEngine, set SoundSettings, now time.Time) {
@@ -1097,9 +1100,6 @@ func (s *soundSvc) finishADSR(e soundEngine, set SoundSettings) {
 	info := e.SoundInfo()
 	b := e.SoundRead(from, int(min(info.Next-from, 1<<20)), s.q1, s.q2)
 	s.q1, s.q2 = b.Q1, b.Q2
-	x := s.volts(b, set.Ch, nil)
-	var env []float64
-	var efs float64
 	if b.N == 0 || b.First > gateOn || slices.ContainsFunc(b.Gaps, func(at uint64) bool { return at > gateOn }) {
 		s.mu.Lock()
 		s.adsr, s.adsrWhy = adsrDone, "the stream broke off during the note: arm again"
@@ -1107,6 +1107,9 @@ func (s *soundSvc) finishADSR(e soundEngine, set SoundSettings) {
 		s.mu.Unlock()
 		return
 	}
+	x := s.volts(b, set.Ch, nil)
+	var env []float64
+	var efs float64
 	if set.EnvCV {
 		env, efs = sound.BlockMeans(x, fs, 0.001)
 	} else {
