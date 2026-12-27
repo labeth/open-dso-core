@@ -3,6 +3,8 @@ package simdemo
 import (
 	"sync"
 	"time"
+
+	"github.com/labeth/open-dso-core/faults"
 )
 
 // presentEvery is the least time between two pictures handed to the page:
@@ -39,7 +41,7 @@ func (p *Pictures) Present(rgba []byte, w, h int) {
 	p.buf = append(p.buf[:0], rgba...)
 	p.last, p.w, p.h = p.buf, w, h
 	if first {
-		time.AfterFunc(wait, p.due)
+		faults.Keeper{}.After(wait, "the demo's last picture", p.due)
 	}
 }
 
@@ -48,7 +50,7 @@ func (p *Pictures) Present(rgba []byte, w, h int) {
 func (p *Pictures) due() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.at = time.Now()
-	p.Show(p.last, p.w, p.h)
-	p.last = nil
+	last := p.last
+	p.at, p.last = time.Now(), nil // first: a fault in Show ends no later picture
+	p.Show(last, p.w, p.h)
 }
