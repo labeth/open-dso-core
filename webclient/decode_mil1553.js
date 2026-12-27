@@ -47,6 +47,7 @@ function decodeMIL1553(codes, colTimeS, cfg) {
   }
   if (!isFinite(T) || !(T >= minSPB)) return fail("mil1553", T.toFixed(1) + " samples/bit; need >= " + minSPB);
   const r = decodeMIL1553At(S, T, colTimeS).res;
+  if (r.ok) Object.assign(r.meta, levelsOf(S, cfg.inverted));
   return r;
 }
 

@@ -205,6 +205,11 @@ vecs.forEach((v, idx) => {
     );
     return;
   }
+  const thr = r.meta && r.meta.threshold;
+  if (v.ok && v.thr && Number.isFinite(thr) && Math.abs(thr - v.thr) > 1e-6) {
+    fails.push(`#${idx} ${v.proto} ${JSON.stringify(v.cfg)}: threshold ${v.thr} in Go, ${thr} in JS`);
+    return;
+  }
   if (v.packets) {
     // TRLC-LINKS: REQ-DSO-181, REQ-DSO-214
     const line = (p) => JSON.stringify([p.i0, p.i1, p.bytes, p.byteErr, p.hasAddr ? p.addr : 0, p.hasAddr, p.read, p.complete, p.err]);

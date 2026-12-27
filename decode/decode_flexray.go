@@ -327,7 +327,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 	// confident, valid FlexRay frame.
 	res := Result{
 		OK: goodFrames > 0, Proto: protoFlexRay, Spans: spans, Text: strings.Join(toks, " "),
-		Bytes: bytesOut, Baud: baud, SPB: T, Thr: S.threshold, Inverted: cfg.Inverted,
+		Bytes: bytesOut, Baud: baud, SPB: T, Thr: asCaptured(S.threshold, cfg.Inverted), Inverted: cfg.Inverted,
 	}
 	if goodFrames == 0 {
 		res.Error = "no CRC-valid FlexRay frame"

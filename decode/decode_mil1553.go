@@ -79,6 +79,7 @@ func MIL1553(codes []uint8, colTimeS float64, cfg MIL1553Cfg) Result {
 		return Result{Proto: protoMIL1553, Error: fmt.Sprintf("%.1f samples/bit; need >= %g", T, minSPB)}
 	}
 	r, _ := decodeMIL1553At(S, T, colTimeS)
+	r.Thr = asCaptured(S.threshold, cfg.Inverted)
 	return r
 }
 

@@ -21,7 +21,7 @@ if (typeof sliceChannel === "undefined" && typeof require !== "undefined") {
   const _d = require("./decode.js");
   globalThis.sliceChannel = _d.sliceChannel;
   globalThis.logicAt = _d.logicAt;
-  Object.assign(globalThis, { snapRate: _d.snapRate, turnedOver: _d.turnedOver, turnedCfg: _d.turnedCfg });
+  Object.assign(globalThis, { snapRate: _d.snapRate, turnedOver: _d.turnedOver, turnedCfg: _d.turnedCfg, levelsOf: _d.levelsOf });
 }
 
 // TRLC-LINKS: REQ-DSO-018
@@ -226,7 +226,7 @@ function decodeFlexRay(codes, colTimeS, cfg) {
   // read as a confident frame.
   return { ok: goodFrames > 0, error: goodFrames > 0 ? null : "no CRC-valid FlexRay frame", proto: "flexray",
     spans, text: toks.join(" "), bytes,
-    meta: { bitrate: baud, samplesPerBit: T, threshold: S.threshold, lowRail: S.lowRail, highRail: S.highRail, frames } };
+    meta: { bitrate: baud, samplesPerBit: T, ...levelsOf(S, cfg.inverted), frames } };
 }
 
 if (typeof module !== "undefined" && module.exports)

@@ -375,7 +375,9 @@ function uartSyncIn(spans, S, SPB, frameBits, confirm, idle) {
 }
 
 // An inverted line is read turned over: turnedOver is its codes, turnedCfg its
-// settings with the threshold. A channel that is off has no codes to turn:
+// settings with the threshold, and levelsOf the levels it was sliced at as codes of
+// the record as it was captured, which the threshold's field and the board's
+// comparator take (Go asCaptured). A channel that is off has no codes to turn:
 // sliceChannel says so.
 // TRLC-LINKS: REQ-DSO-018
 function turnedOver(codes) {
@@ -387,6 +389,11 @@ function turnedOver(codes) {
 // TRLC-LINKS: REQ-DSO-018
 function turnedCfg(cfg) {
   return Object.assign({}, cfg, cfg.threshold != null ? { threshold: 255 - cfg.threshold } : null);
+}
+// TRLC-LINKS: REQ-DSO-018
+function levelsOf(S, inverted) {
+  const { threshold, lowRail, highRail } = S;
+  return inverted ? { threshold: 255 - threshold, lowRail: 255 - highRail, highRail: 255 - lowRail } : { threshold, lowRail, highRail };
 }
 
 // TRLC-LINKS: REQ-DSO-018
@@ -480,7 +487,7 @@ function decodeUART(codes, colTimeS, cfg) {
   const bytes = [], toks = [];
   for (const sp of spans) if (sp.kind !== "gap") { toks.push(sp.text); bytes.push(sp.val); }
   return { ok: true, error: null, proto: "uart", spans, text: toks.join(" "), bytes,
-    meta: { baud: Math.round(baud), samplesPerBit: SPB, threshold: S.threshold, lowRail: S.lowRail, highRail: S.highRail } };
+    meta: { baud: Math.round(baud), samplesPerBit: SPB, ...levelsOf(S, cfg.inverted) } };
 }
 
 // snapRate is a bit rate read from a record's edges moved onto the nearest of a
@@ -582,7 +589,7 @@ function decodeI2C(scl, sda, colTimeS, cfg) {
   }
   if (inTxn) spans.push({ i0: n - 1, i1: n - 1, text: "(no STOP)", kind: "frame-error" });
   return { ok: true, error: null, proto: "i2c", spans, text: toks.join(" "), bytes,
-    meta: { threshold: CL.threshold, lowRail: CL.lowRail, highRail: CL.highRail, colsPerClock } };
+    meta: { ...levelsOf(CL, cfg.inverted), colsPerClock } };
 }
 
 // TRLC-LINKS: REQ-DSO-018
@@ -678,7 +685,7 @@ function decodeSPI(clk, data, colTimeS, cfg) {
     }
   }
   return { ok: true, error: null, proto: "spi", spans, text: toks.join(" "), bytes,
-    meta: { cpol, cpha, sampleOnRising: sampleRising, bitOrder: msb ? "msb" : "lsb", noCS: true, colsPerClock: period, threshold: CK.threshold, sampleMargin: mN ? mSum / mN : 0 } };
+    meta: { cpol, cpha, sampleOnRising: sampleRising, bitOrder: msb ? "msb" : "lsb", noCS: true, colsPerClock: period, threshold: levelsOf(CK, cfg.inverted).threshold, sampleMargin: mN ? mSum / mN : 0 } };
 }
 
 // spiFirstByte: the first bit a byte can be read from. A burst the record's
@@ -788,4 +795,4 @@ function decode(frame, cfg) {
 
 if (typeof module !== "undefined" && module.exports)
   module.exports = { KINDS, fmtByte, fmtWord, frameDtS, frameLen, frameSpanS, sliceChannel, logicAt, decodeUART, decodeI2C, decodeSPI, decode, cutEdges,
-    snapRate, turnedOver, turnedCfg };
+    snapRate, turnedOver, turnedCfg, levelsOf };

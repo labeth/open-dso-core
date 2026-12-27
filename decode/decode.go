@@ -381,6 +381,18 @@ type Roles struct {
 	ModeGuess bool
 }
 
+// asCaptured is threshold thr of a decoder that read an inverted line turned
+// over (invertLogic), as a code of the record as it was captured: what
+// Result.Thr says, what the board's comparator takes and what the user is shown
+// in volts.
+// TRLC-LINKS: REQ-DSO-018
+func asCaptured(thr float64, inverted bool) float64 {
+	if inverted {
+		return 255 - thr
+	}
+	return thr
+}
+
 // invertLogic is codes with high and low swapped (255-v).
 // TRLC-LINKS: REQ-DSO-018
 func invertLogic(codes []uint8) []uint8 {

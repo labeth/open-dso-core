@@ -41,6 +41,7 @@ func TestJSDecoderParity(t *testing.T) {
 		OK     bool    `json:"ok"`
 		Bytes  []int   `json:"bytes"`
 		Text   string  `json:"text"`
+		Thr    float64 `json:"thr"` // the threshold of a decode that read the line
 	}
 	u8 := func(c []uint8) []int {
 		out := make([]int, len(c))
@@ -57,7 +58,7 @@ func TestJSDecoderParity(t *testing.T) {
 		}
 		vecs = append(vecs, vec{
 			Proto: proto, Codes: u8(codes), ColT: colT, Cfg: cfg,
-			OK: r.OK, Bytes: b, Text: r.Text,
+			OK: r.OK, Bytes: b, Text: r.Text, Thr: r.Thr,
 		})
 	}
 	add2 := func(proto string, c1, c2 []uint8, colT float64, cfg jsCfg, r Result) {
@@ -67,7 +68,7 @@ func TestJSDecoderParity(t *testing.T) {
 		}
 		vecs = append(vecs, vec{
 			Proto: proto, Codes: u8(c1), Codes2: u8(c2), ColT: colT,
-			Cfg: cfg, OK: r.OK, Bytes: b, Text: r.Text,
+			Cfg: cfg, OK: r.OK, Bytes: b, Text: r.Text, Thr: r.Thr,
 		})
 	}
 
@@ -207,6 +208,9 @@ func TestJSDecoderParity(t *testing.T) {
 		baud := int(1.0 / (float64(spb) * ct))
 		add("uart", w, ct, jsCfg{"baud": baud, "parity": par},
 			UART(w, ct, UARTCfg{Baud: baud, Parity: par}))
+		inv := invertLogic(w)
+		add("uart", inv, ct, jsCfg{"baud": baud, "parity": par, "inverted": true},
+			UART(inv, ct, UARTCfg{Baud: baud, Parity: par, Inverted: true}))
 	}
 
 	// ---- UART windows opening inside the bench line's traffic: the sync-in
@@ -355,6 +359,13 @@ func TestJSDecoderParity(t *testing.T) {
 		scl, sda := i2cWave(0x24, 0, []int{0x55, 0xAA}, 20)
 		add2("i2c", scl, sda, ct, jsCfg{}, I2C(scl, sda, ct, I2CCfg{}))
 		add2("i2c", sda, scl, ct, jsCfg{}, I2C(sda, scl, ct, I2CCfg{}))
+		// inverted, on a line high up in the range
+		for _, l := range [][]uint8{scl, sda} {
+			for i, c := range l {
+				l[i] = 230 - c/4
+			}
+		}
+		add2("i2c", scl, sda, ct, jsCfg{"inverted": true}, I2C(scl, sda, ct, I2CCfg{Inverted: true}))
 	}
 
 	// ---- Corruption fuzz: flip/truncate random regions of each base waveform and
