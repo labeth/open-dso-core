@@ -5,6 +5,7 @@ package panel
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -130,6 +131,18 @@ func (c *Controller) slotWorkspace(n int) int {
 	return c.slotWS[n]
 }
 
+// savedProbe is the probe factor st holds for channel ch (0: none).
+// TRLC-LINKS: REQ-DSO-136
+func savedProbe(st *settings.Settings, ch int) float64 {
+	switch {
+	case ch >= 0 && ch < len(st.Ch):
+		return st.Ch[ch].Probe
+	case ch >= len(st.Ch) && ch < len(st.Ch)+len(st.ChMore):
+		return st.ChMore[ch-len(st.Ch)].Probe
+	}
+	return 0
+}
+
 // setupSummary is a slot's FILE row: "BUS  500us/div  C1^ 0V  C1 1V C2 1V  UART".
 // TRLC-LINKS: REQ-DSO-136
 func setupSummary(st settings.Settings, lv Levels) string {
@@ -148,8 +161,11 @@ func setupSummary(st settings.Settings, lv Levels) string {
 		kind = strings.ToUpper(typeLabel(instrument.TrigType(st.Trigger.Type))) + " "
 	}
 	level := st.Trigger.LevelV
-	if !st.Trigger.LevelSet { // a board's own word
-		level = lv.LevelWordV(st.Trigger.LevelCode)
+	if !st.Trigger.LevelSet { // a board's own word, the level at the input
+		level = math.NaN() // none was set yet
+		if st.Trigger.LevelCode != 0 {
+			level = lv.LevelWordV(st.Trigger.LevelCode) * hal.ProbeFactor(savedProbe(&st, st.Trigger.Source))
+		}
 		if src := st.Trigger.Source; src >= 0 && src < 2 && st.Display.Invert[src] || src >= 2 && src < 4 && st.Display.InvertMore[src-2] {
 			level = 0 - level
 		}

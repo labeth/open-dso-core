@@ -713,7 +713,7 @@ func setupSummaryRef(st settings.Settings) string {
 		edge = "v"
 	}
 	tr := []string{"", "PLS ", "SLP ", "VID "}[clampInt(st.Trigger.Type, 0, 3)]
-	parts = append(parts, fmt.Sprintf("%sC%d%s %s", tr, st.Trigger.Source+1, edge, si(trigLevelVolts(uint16(clampInt(st.Trigger.LevelCode, 1, 65535))), "V")))
+	parts = append(parts, fmt.Sprintf("%sC%d%s %s", tr, st.Trigger.Source+1, edge, si(trigLevelVolts(uint16(clampInt(st.Trigger.LevelCode, 1, 65535)))*st.Ch[st.Trigger.Source].Probe, "V")))
 	var ch []string
 	for i := range 2 {
 		if !st.Display.Hidden[i] && st.Ch[i].VdivV > 0 {
