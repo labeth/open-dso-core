@@ -1230,7 +1230,7 @@ async function autosetUndo() {
 async function autoset(forWs) {
   if (autosetBusy) { if (typeof forWs !== "string") autosetCancel(); return; }
   autosetBusy = true;
-  let finishAutoset, completed = false, why = "no answer from the scope";
+  let finishAutoset, completed = false, lost = false, why = "no answer from the scope";
   autosetDone = new Promise(resolve => { finishAutoset = resolve; });
   let asked;
   autosetAsked = new Promise(resolve => { asked = resolve; });
@@ -1264,7 +1264,7 @@ async function autoset(forWs) {
       await new Promise(resolve => setTimeout(resolve, 100));
       let status;
       // one status lost is no end of the sweep; none for as long as one may take is
-      try { status = await readStatus(); heard = Date.now(); } catch (e) { if (Date.now() - heard > STATUS_WAIT_MS) throw e; continue; }
+      try { status = await readStatus(); heard = Date.now(); } catch (e) { if (Date.now() - heard > STATUS_WAIT_MS) { lost = true; throw e; } continue; }
       if (status.run_id !== run) { why = "the scope restarted"; return; } // its counts begin again: no end of this sweep
       if (status.panel && status.panel.AutosetBusy) sawBusy = true;
       else if (sawBusy || (status.panel && (status.panel.AutosetDone || 0) !== doneBefore)) {
@@ -1284,7 +1284,11 @@ async function autoset(forWs) {
     if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(scopeText(p.Notice.replace(/ · Help, Autoset, .*$/, "")), "", undo);
     else if (undo) toast("Autoset is done", "", undo);
   } catch (e) {
-    completed = false;
+    if (!lost) { // the page's own code, which says nothing of the scope
+      console.error(e);
+      why = "a fault in this page (" + (e && e.message || e) + "): load it again";
+      if (completed && typeof toast === "function") toast("Autoset is done, but not all of it is shown: " + why, "warn");
+    }
   } finally {
     autosetBusy = false;
     asked();
