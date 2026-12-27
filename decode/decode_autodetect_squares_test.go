@@ -5,6 +5,7 @@ package decode
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -89,6 +90,51 @@ func TestAutodetectNamesSPIOfAlternatingBits(t *testing.T) {
 						t.Errorf("%s: %q %s, want SPI", at, r.Proto, r.Src)
 					}
 				}
+			}
+		}
+	}
+}
+
+// An SPI message sent again and again is SPI, whatever its bytes: one of eight
+// random bytes in twelve holds what reads as an SWD transfer with its parities
+// right, once in every message, and one in five hundred PDI characters.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestAutodetectNamesARepeatedSPIMessage(t *testing.T) {
+	const half = 12 // samples: 1 MHz at 40 ns
+	r := rand.New(rand.NewPCG(1, 2))
+	messages := [][]int{
+		{0x6c, 0x27, 0xdd, 0xb8, 0x6b, 0x62, 0x69, 0x69}, {0x97, 6, 0x90, 8, 0x91, 0x29, 0x59, 0xa9}, // SWD, one transfer and two
+		{0x78, 0xc2, 0xfe, 0x9e, 0xf0, 0xf2, 0xc0, 0x76}, {0xfb, 0x3d, 0xec, 0xf5, 0x69, 0xd4, 0x0a, 0xf9}, // PDI
+	}
+	for range 200 {
+		m := make([]int, 8)
+		for i := range m {
+			m[i] = r.IntN(256)
+		}
+		messages = append(messages, m)
+	}
+	for _, m := range messages {
+		for _, still := range []int{40 * half, 12 * half} {
+			var clk, mosi []uint8
+			put := func(c, d, n int) {
+				for range n {
+					clk, mosi = append(clk, uint8(45+165*c)), append(mosi, uint8(45+165*d))
+				}
+			}
+			put(0, 0, 100)
+			last := 0
+			for range 6 {
+				for _, b := range m {
+					for k := range 8 {
+						last = b >> (7 - k) & 1
+						put(0, last, half)
+						put(1, last, half)
+					}
+				}
+				put(0, last, still)
+			}
+			if res := Autodetect(clk, mosi, 4e-8, "hex"); res.Proto != protoSPI {
+				t.Errorf("% x, a pause of %d half periods: %q (%s) %.60s", m, still/half, res.Proto, res.Error, res.Text)
 			}
 		}
 	}

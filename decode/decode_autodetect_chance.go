@@ -290,3 +290,15 @@ func alternatingBytes(c *clockInfo, d *sliced) bool {
 	}
 	return bursts > 0
 }
+
+// swdByChance reports an SWD reading that leaves cycles unexplained and holds no
+// line reset, of a clock that runs in bursts of whole bytes or with one transfer
+// read over and over: an SPI bus's
+// message whose bits hold a request, an OK and a word whose parity checks. A
+// message sent again and again shows that one transfer again and again, so their
+// number proves nothing (one 8-byte message in twelve read so); a probe that
+// clocks SWD out in bytes sends nothing beside its transfers but idle and resets.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func swdByChance(r Result, clk *sliced) bool {
+	return r.Cover < 0.98 && !swdResetRead(r) && (byteBursts(clk) != nil || swdWholeReads(r) >= 2 && swdDistinctReads(r) < 2)
+}
