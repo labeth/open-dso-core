@@ -85,6 +85,18 @@ func TestPS2WithoutAPause(t *testing.T) {
 }
 
 // A SENT record that opens before a long pause pulse reads from the SYNC after it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-073
+func TestSENTLongPauseFirst(t *testing.T) {
+	var js jsVecs
+	for _, pause := range []int{97, 105, 112, 120, 130, 140, 200} {
+		c, dt := sentLine(8, pause, []int{9, 10, 11, 12, 13, 14}, []int{8, 7, 9, 13, 6, 12}, []int{15, 14, 9, 8, 7, 6})
+		if r := js.add(c, nil, dt, nil, SENT(c, dt, SENTCfg{})); !r.OK || strings.Contains(r.Text, "!") || !strings.HasPrefix(r.Text, "SYNC 0 9 A B C D E") {
+			t.Errorf("a pause of %d ticks: ok %v %q", pause, r.OK, r.Text)
+		}
+	}
+	js.check(t)
+}
+
 // A LIN response cut after one byte is flagged also where that byte is what the
 // checksum of nothing would be.
 // An encoder's lines that jump together count nothing and are flagged; a turning

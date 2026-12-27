@@ -73,13 +73,26 @@ const (
 
 // sentPauseFirst reports that pulse k, taken for a SYNC with valid nibbles
 // among the nib pulses after it, is the pause pulse before one: the next pulse
-// is longer than any nibble and has as many valid nibbles after it at least.
+// is longer than any nibble, or a nibble at a long pause's scale, and has as many
+// valid nibbles after it at least; the latter also a CRC that checks.
 // TRLC-LINKS: REQ-DSO-018
 func sentPauseFirst(period []float64, k, nib, valid int) bool {
-	if k+1 >= len(period) || period[k+1] > 2*period[k] || period[k+1]/period[k]*sentSyncTicks <= sentNibMax*(1+sentTol) {
+	if k+1 >= len(period) || period[k+1] > 2*period[k] {
 		return false
 	}
 	after, tick := 0, period[k+1]/sentSyncTicks
+	if period[k+1]/period[k]*sentSyncTicks <= sentNibMax*(1+sentTol) {
+		if k+1+nib >= len(period) {
+			return false
+		}
+		data := make([]int, 0, sentMaxNibbles)
+		for _, p := range period[k+3 : k+2+nib] {
+			data = append(data, sentClampNib(int(math.Round(p/tick))-sentNibMin))
+		}
+		if last := len(data) - 1; sentCRC4(data[:last]) != data[last] {
+			return false
+		}
+	}
 	for j := k + 2; j <= k+1+nib && j < len(period); j++ {
 		if r := period[j] / tick; r >= sentNibMin*(1-sentTol) && r <= sentNibMax*(1+sentTol) {
 			after++
