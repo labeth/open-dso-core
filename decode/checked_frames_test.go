@@ -66,6 +66,24 @@ func TestEM4305ShortFieldStops(t *testing.T) {
 }
 
 // Two PS/2 bytes with no pause between them are two, not a host's request.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-073, REQ-DSO-236
+func TestPS2WithoutAPause(t *testing.T) {
+	var js jsVecs
+	for _, gap := range []float64{0, 20e-6, 1e-3} {
+		l := newTwoLine(1e6)
+		l.Add(1, 1, 1e-3)
+		for _, v := range []int{0xF0, 0x1C, 0x5A} {
+			ps2Frame(l, v, false, false, 80e-6, gap)
+		}
+		l.Add(1, 1, 1e-3)
+		a, b := l.A.Codes(), l.B.Codes()
+		if r := js.add(a, b, 1e-6, nil, PS2(a, b, 1e-6, ClockedCfg{})); !slices.Equal(r.Bytes, []int{0xF0, 0x1C, 0x5A}) || strings.Contains(r.Text, "ACK") {
+			t.Errorf("a pause of %g s: % x %q", gap, r.Bytes, r.Text)
+		}
+	}
+	js.check(t)
+}
+
 // A SENT record that opens before a long pause pulse reads from the SYNC after it.
 // A LIN response cut after one byte is flagged also where that byte is what the
 // checksum of nothing would be.
