@@ -3,8 +3,8 @@
 // decoding off the packet panel offers the Decoder and an explicit
 // Auto-detect that warns it can change the timebase); the packet table lists
 // the packets as hex plus a separate string column, marks those that the
-// record cuts or that are read on a clipped trace, and holds still while
-// the same messages repeat; a click zooms onto a packet; BUS again (or the
+// record cuts or that are read on a clipped trace, of the capture shown, as
+// the decode strip is; a click zooms onto a packet; BUS again (or the
 // pane's view switch) shows the eye diagram of the decoded line, then the
 // scope's hardware stream of the bus. Classic script; shares app.js globals.
 "use strict";
@@ -22,7 +22,6 @@ let busRenderedV = -1, busDetecting = false;
 // row keeps a place from another timebase (rows from a 500us/div record read
 // times 0.4 of the true ones at 200us/div).
 let busListKey = "";
-let busGeom = null;         // {n, dt} of the record listed last
 let busLater = false;       // a press held the list: it is written after it
 
 // busSettings names what the decoder reads the bus with: other settings read
@@ -39,16 +38,6 @@ function busPackets(r) {
   const ps = decodePackets(r, n);
   for (const p of ps) p.t = dt > 0 ? (p.i0 - edge) * dt : NaN;
   return ps;
-}
-
-// busOtherRecord reports that the frame is a record of another length or
-// sample spacing than the one listed last (a Stop reads the whole memory):
-// its packets are not the repeats of those listed.
-// TRLC-LINKS: REQ-DSO-214
-function busOtherRecord() {
-  const was = busGeom, n = frameLen(frame), dt = frameDtS(frame, n);
-  busGeom = { n, dt };
-  return !!was && (Math.abs(n - was.n) > was.n / 100 || Math.abs(dt - was.dt) > was.dt / 100);
 }
 
 // busOnDecode runs after every decode (updateDecodeResults): group the result
@@ -68,14 +57,11 @@ function busOnDecode() {
     return;
   }
   const r = dcfg.result;
-  if (!r || !r.ok || !frameLen(frame)) { busRenderTable(); return; }
-  if (frozen && dcfg.reviewIdx < 0 && busSel) return; // a zoomed packet holds the list
+  if (frozen && dcfg.reviewIdx < 0 && busSel) { if (!r || !r.ok || !frameLen(frame)) busRenderTable(); return; } // a zoomed packet holds the list
+  if (!r || !r.ok || !frameLen(frame)) { busLive = []; busPk.update([]); busRenderTable(); return; } // the strip shows none
   busLive = busPackets(r);
   if (dcfg.layer && typeof layerApply === "function") busLive = layerApply(dcfg.layer, r.proto, busLive, { addr: dcfg.layerAddr, dir: dcfg.layerDir });
-  // the rows hold still while traffic repeats; a held record, and one of
-  // another kind, is listed as it is
-  const other = busOtherRecord(), still = frozen ? !busSel : !!st && !st.running;
-  if (still || other) busPk.relist(busLive); else busPk.update(busLive);
+  busPk.update(busLive);
   busRenderTable();
   if (typeof visOnDecode === "function") visOnDecode();
 }
@@ -129,8 +115,8 @@ function busNote(shown, toks, clip) {
 }
 
 // busRenderTable rebuilds the rows only when the list changed (new content or
-// the match pattern): while traffic repeats no row moves, and only the times
-// that changed are written.
+// the match pattern): while the same messages come in the same order only the
+// times that changed are written.
 // TRLC-LINKS: REQ-DSO-214
 function busRenderTable() {
   const off = dcfg.proto === "off";
@@ -247,7 +233,7 @@ function busZoom(i) {
   view.win.a = a - pad; view.win.b = b + pad; view.vwin.a = 0; view.vwin.b = 1;
   userZoomed = true;
   busSel = { i0: p.i0, i1: p.i1, n };
-  busPk.relist(busLive); // the held frame's packets, in time order
+  busPk.update(busLive); // the held frame's packets, in time order
   const held = busPk.rows.find((r) => r.i0 === p.i0 && r.key === row.key);
   if (held) busSelId = held.id;
   busRenderedV = -1; busRenderTable();

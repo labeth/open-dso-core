@@ -57,7 +57,6 @@ type anaState struct {
 	listKey   string
 	listProto int     // the protocol the rows and res are of
 	recTdivS  float64 // the time per division the last decoded capture was made at
-	listSpan  float64 // the longest running capture the list took since it began, seconds (+Inf: the stopped record)
 	rawKey    string  // the bus settings whose live view was too coarse: sampled frames leased (busRawFrames)
 	rawNo     string  // the bus settings whose full-rate records were too coarse as well
 	rawFull   string  // the bus settings whose decimated records were too coarse: the full rate

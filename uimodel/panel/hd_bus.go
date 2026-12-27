@@ -267,7 +267,7 @@ func (l *hdBusRows) facts(a *anaState, rows []Packet) {
 }
 
 // inRecord is listed packet i as the record that was decoded last holds it, nil
-// when it does not: the list stands still while captures go on (rowStart).
+// when it does not: the rows are of a record before (oldBus).
 // TRLC-LINKS: REQ-DSO-403
 func (l *hdBusRows) inRecord(a *anaState, rows []Packet, i int) *Packet {
 	if l.key.part {
@@ -276,11 +276,7 @@ func (l *hdBusRows) inRecord(a *anaState, rows []Packet, i int) *Packet {
 	if l.live[i] < 0 {
 		return nil
 	}
-	p, q := &a.live[l.live[i]], &rows[i]
-	if !slices.Equal(p.Bytes, q.Bytes) || !slices.Equal(p.ByteErr, q.ByteErr) || p.Addr != q.Addr || p.Read != q.Read || p.Err != q.Err {
-		return nil
-	}
-	return p
+	return &a.live[l.live[i]]
 }
 
 // busRows makes the listed packets: those about the chosen one or, when a finger

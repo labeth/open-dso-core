@@ -4,6 +4,7 @@ package analysis
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,100 +46,63 @@ func rowText(l *PacketList) string {
 	return b.String()
 }
 
-// TestPacketListHoldsStill: the same messages shifted in time leave the list
-// alone; a new message replaces it; the selection follows its message.
+// TestPacketListIsOfTheCapture: every capture of a bus whose messages take turns
+// is listed as it is, its complete and its cut packets in its order at its places;
+// the selection follows its message through them and comes back to it.
 // TRLC-LINKS: REQ-DSO-214
-func TestPacketListHoldsStill(t *testing.T) {
+func TestPacketListIsOfTheCapture(t *testing.T) {
 	msgs := [][]byte{[]byte("temp=21.5C"), []byte("hum=40%"), []byte("OK")}
 	var l PacketList
 	if l.Selected() != -1 || l.Len() != 0 || l.Rows() != nil {
 		t.Fatalf("zero list: selected %d, %d rows", l.Selected(), l.Len())
 	}
-	// captures long enough to hold every message: one change, then still
-	caps := captures(t, msgs, 40, 4000, 40)
-	changes := 0
-	var first []Packet
-	for i, ps := range caps {
-		if l.Update(ps) {
-			changes++
-			if i > 0 {
-				t.Errorf("capture %d replaced the rows: %s", i, rowText(&l))
-			}
-			first = l.Rows()
-		}
-		if &l.Rows()[0] != &first[0] {
-			t.Fatalf("capture %d: rows not the same slice while held", i)
-		}
-	}
-	if changes != 1 {
-		t.Fatalf("%d changes over %d captures of repeating messages", changes, len(caps))
-	}
-	hum := func() bool { // the selection is on "hum" whenever "hum" is listed
-		listed := false
-		for _, p := range l.Rows() {
-			listed = listed || string(p.Bytes) == "hum=40%"
-		}
-		s := l.Selected()
-		return !listed || (s >= 0 && string(l.Rows()[s].Bytes) == "hum=40%")
-	}
-	for i, p := range l.Rows() {
-		if string(p.Bytes) == "hum=40%" {
-			l.Select(i)
-			break
-		}
-	}
-	// A new message on the bus, in captures too short to hold the whole cycle:
-	// the new message replaces the rows, a fuller view of the cycle may replace
-	// them a few times more, then the list holds.
-	alarm := [][]byte{[]byte("temp=21.5C"), []byte("ALARM"), []byte("hum=40%"), []byte("OK")}
-	news := captures(t, alarm, 40, 2600, 60)
-	changes = 0
-	for i, ps := range news {
-		if l.Update(ps) {
-			changes++
-			if i >= 30 {
-				t.Errorf("capture %d still replaced the rows: %s", i, rowText(&l))
+	first := map[string]bool{}
+	for i, ps := range captures(t, msgs, 40, 2600, 40) {
+		before := l.Rows()
+		was := slices.Clone(before)
+		l.Update(ps)
+		for k := range before { // a view may still be made from them
+			if !SamePacket(&before[k], &was[k]) {
+				t.Fatalf("capture %d changed the rows given out before", i)
 			}
 		}
-		if !hum() {
+		var want []Packet
+		for _, p := range ps {
+			if listed(&p) {
+				want = append(want, p)
+			}
+		}
+		if l.Len() != len(want) {
+			t.Fatalf("capture %d: %d rows of %d packets: %s", i, l.Len(), len(want), rowText(&l))
+		}
+		has := false
+		for k := range want {
+			if !SamePacket(&l.Rows()[k], &want[k]) {
+				t.Fatalf("capture %d, row %d: %+v, the capture has %+v", i, k, l.Rows()[k], want[k])
+			}
+			has = has || want[k].Complete && string(want[k].Bytes) == "hum=40%"
+		}
+		if l.Update(ps) {
+			t.Errorf("capture %d again reported a change", i)
+		}
+		first[string(l.Rows()[l.firstWhole()].Bytes)] = true
+		if i == 0 {
+			for k, p := range l.Rows() {
+				if string(p.Bytes) == "hum=40%" {
+					l.Select(k)
+				}
+			}
+			if !has {
+				t.Fatal("the first capture has no message to select")
+			}
+			continue
+		}
+		if has && string(l.Rows()[l.Selected()].Bytes) != "hum=40%" {
 			t.Errorf("capture %d: the selection left its message: %s", i, rowText(&l))
 		}
 	}
-	if changes == 0 || changes > len(alarm) {
-		t.Errorf("%d replacements for one new message", changes)
-	}
-	t.Logf("a new message: %d replacements over %d captures, then held", changes, len(news))
-	seen := false
-	for _, p := range l.Rows() {
-		seen = seen || string(p.Bytes) == "ALARM"
-	}
-	if !seen {
-		t.Errorf("the new message is not listed: %s", rowText(&l))
-	}
-	// the old stream's captures: all known, no fuller: held
-	for i, ps := range caps[:10] {
-		if l.Update(ps) && len(l.Rows()) < 4 {
-			t.Errorf("old capture %d replaced the rows with a thinner view: %s", i, rowText(&l))
-		}
-	}
-	// only fragments: held
-	var frag []Packet
-	for _, p := range news[1] {
-		p.Complete = false
-		frag = append(frag, p)
-	}
-	if l.Update(frag) || l.Update(nil) {
-		t.Error("a capture without a complete packet changed the list")
-	}
-	// Stop: Replace shows the capture on screen, selection still following
-	if !l.Replace(caps[5]) {
-		t.Error("Replace with another capture reported no change")
-	}
-	if l.Replace(caps[5]) {
-		t.Error("Replace with the same capture reported a change")
-	}
-	if !hum() {
-		t.Errorf("selection after Replace: %s", rowText(&l))
+	if len(first) != len(msgs) {
+		t.Errorf("the captures begin with %v", first)
 	}
 	l.Reset()
 	if l.Len() != 0 || l.Selected() != -1 {
@@ -147,8 +111,8 @@ func TestPacketListHoldsStill(t *testing.T) {
 }
 
 // TestPacketListSelectAndFind: Select clamps, FindMatch steps match to match
-// in both directions without wrapping, flagged bytes never match, and
-// SelectedIn finds the selected message in a live capture.
+// in both directions without wrapping, and flagged bytes never match. The selection
+// goes to the copy of its message nearest its place.
 // TRLC-LINKS: REQ-DSO-214
 func TestPacketListSelectAndFind(t *testing.T) {
 	mk := func(i0 int, s string, bad int) Packet {
@@ -190,26 +154,19 @@ func TestPacketListSelectAndFind(t *testing.T) {
 	if MatchIndex(ps[2], m) != 1 || MatchIndex(ps[4], m) != -1 || MatchIndex(ps[0], []byte("Hi U\x55\xaa!")) != -1 {
 		t.Error("MatchIndex")
 	}
-	// the live capture holds "status" twice at other places; the selected row
-	// (row 3, the second "status") maps to the live packet nearest its place
+	// the next capture holds "status" twice at other places: the second one, row 3,
+	// is followed to the one nearest its place
 	l.Select(3)
-	live := []Packet{
+	l.Update([]Packet{
 		mk(5, "x\x55\xaay", -1), mk(105, "status", -1),
 		{I0: 150, Bytes: []byte("status")},
 		mk(205, "Hi U\x55\xaa", -1), mk(305, "\x55\xaa!", -1), mk(405, "status", -1),
-	}
-	if got := l.SelectedIn(live); got != 5 {
-		t.Errorf("SelectedIn = %d, want 5 (the incomplete copy does not count)", got)
-	}
-	l.Select(0)
-	if got := l.SelectedIn(live); got != 3 {
-		t.Errorf("SelectedIn = %d, want 3", got)
-	}
-	if got := l.SelectedIn(nil); got != -1 {
-		t.Errorf("SelectedIn(nil) = %d", got)
+	})
+	if l.Selected() != 1 && l.Selected() != 5 { // both are two rows away; the cut copy does not count
+		t.Errorf("the selection is on row %d", l.Selected())
 	}
 	var empty PacketList
-	if empty.SelectedIn(live) != -1 || empty.FindMatch(m, -1, 1) != -1 {
+	if empty.FindMatch(m, -1, 1) != -1 {
 		t.Error("an empty list found something")
 	}
 	empty.Select(3)
@@ -256,7 +213,7 @@ func TestPacketListContent(t *testing.T) {
 	}
 }
 
-// BenchmarkPacketListUpdate: a held list offered a capture of 200 messages.
+// BenchmarkPacketListUpdate: captures of 200 messages in turn.
 // TRLC-LINKS: REQ-DSO-214
 func BenchmarkPacketListUpdate(b *testing.B) {
 	var ps []Packet
@@ -265,34 +222,15 @@ func BenchmarkPacketListUpdate(b *testing.B) {
 		ps = append(ps, Packet{I0: i * 100, I1: i*100 + 90, Bytes: []byte(s), ByteErr: make([]bool, len(s)), Complete: true})
 	}
 	var l PacketList
-	l.Update(ps)
 	b.ReportAllocs()
-	for b.Loop() {
-		l.Update(ps)
+	for i := 0; b.Loop(); i++ {
+		l.Update(ps[i%2:])
 	}
 }
 
-// TestPacketListGrowsBelow: one message sent over and over is listed as often
-// as a capture holds it; the rows only grow at the end, then hold.
-// TRLC-LINKS: REQ-DSO-214
-func TestPacketListGrowsBelow(t *testing.T) {
-	p := Packet{Bytes: []byte("Hi"), Complete: true}
-	var l PacketList
-	for i, c := range []struct{ packets, rows int }{{1, 1}, {3, 3}, {2, 3}, {3, 3}, {4, 4}} {
-		ps := make([]Packet, c.packets)
-		for k := range ps {
-			ps[k] = p
-		}
-		l.Update(ps)
-		if l.Len() != c.rows || l.Selected() != 0 {
-			t.Errorf("capture %d: %d rows, selected %d; want %d rows, the first", i, l.Len(), l.Selected(), c.rows)
-		}
-	}
-}
-
-// The packets the record cuts stand in the list at its ends, not complete.
-// Another piece at the next capture replaces nothing, the selection opens on a
-// complete packet, and a stopped capture is listed as it is.
+// The packets the record cuts stand in the list at its ends, not complete. The
+// selection opens on a complete packet, and a capture of pieces only has no rows:
+// the pane lists the pieces as such.
 // TRLC-LINKS: REQ-DSO-214
 func TestPacketListShowsCutPackets(t *testing.T) {
 	pk := func(i0 int, whole bool, b ...byte) Packet {
@@ -306,27 +244,15 @@ func TestPacketListShowsCutPackets(t *testing.T) {
 		return s.String()
 	}
 	var l PacketList
-	const first = "0:false0908 20:true0102 40:true0102 60:false01 "
 	l.Update([]Packet{pk(0, false, 9, 8), pk(20, true, 1, 2), pk(40, true, 1, 2), pk(60, false, 1)})
-	if said(&l) != first || l.Selected() != 1 {
+	if said(&l) != "0:false0908 20:true0102 40:true0102 60:false01 " || l.Selected() != 1 {
 		t.Fatalf("listed %q, selected %d", said(&l), l.Selected())
 	}
-	next := []Packet{pk(3, false, 7), pk(25, true, 1, 2), pk(45, true, 1, 2)}
-	if l.Update(next) || said(&l) != first {
-		t.Fatalf("a piece replaced the rows: %q", said(&l))
-	}
 	l.Select(2)
-	if at := l.SelectedIn(next); at != 2 {
-		t.Fatalf("the second message is found at %d", at)
+	if !l.Update([]Packet{pk(3, false, 7), pk(25, true, 1, 2), pk(45, true, 1, 2)}) || said(&l) != "3:false07 25:true0102 45:true0102 " || l.Selected() != 2 {
+		t.Fatalf("the next capture: %q, selected %d", said(&l), l.Selected())
 	}
-	l.Select(3)
-	if at := l.SelectedIn(next); at != -1 {
-		t.Fatalf("a piece the capture does not hold is found at %d", at)
-	}
-	if l.Update([]Packet{pk(3, false, 7)}) || said(&l) != first {
-		t.Fatalf("a capture of pieces changed the list: %q", said(&l))
-	}
-	if !l.Replace(next) || said(&l) != "3:false07 25:true0102 45:true0102 " || l.Replace(next) {
-		t.Fatalf("stopped: %q", said(&l))
+	if !l.Update([]Packet{pk(3, false, 7)}) || l.Len() != 0 || l.Update(nil) {
+		t.Fatalf("a capture of pieces: %q", said(&l))
 	}
 }
