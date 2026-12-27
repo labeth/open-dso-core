@@ -163,6 +163,7 @@ const ended = (f) => Promise.race([f.then((v) => v, () => "an error"), new Promi
   vm.runInContext(cut('app_decode.js', 'async function decDetect', '// ==== wiring'), p.c);
   eq([await p.c.decDetect(), p.c.msg], [true, "detected UART 9600"], "one status lost while the scope detects");
   // a search that ended without a bus is no find, whatever the page decodes
+  // TRLC-LINKS: REQ-DSO-207
   p.c.readStatus = async () => ({ panel: { Display: { DecDetecting: false, DecNote: "the search was stopped" } } });
   eq([await p.c.decDetect(), p.c.msg], [true, "the search was stopped"], "a search stopped on the scope");
   // ---- a rate set on the page goes to the row the bus has
@@ -214,7 +215,11 @@ const ended = (f) => Promise.race([f.then((v) => v, () => "an error"), new Promi
   // ---- the FPGA stack's answer lost: Stack works again
   p = page({ sr: {}, frame: { c1: [1], c2: [1] }, AbortController, FPGA_WINDOW: 4,
     // TRLC-LINKS: REQ-DSO-141
-    srNum: () => 20, srFpgaLevel: () => ({ level: 1, hysteresis: 1 }), srStatus() {}, chanName: String });
+    srNum: () => 20,
+      // TRLC-LINKS: REQ-DSO-141
+      srFpgaLevel: () => ({ level: 1, hysteresis: 1 }),
+      // TRLC-LINKS: REQ-DSO-141
+      srStatus() {}, chanName: String });
   vm.runInContext(cut('app_superres.js', '$("srFpga").onclick', '\n};') .replace(/ASK_FILE_MS \+ records \* 1000/, "30") + "\n};", p.c);
   eq(await ended(p.els.srFpga.onclick()), undefined, "the FPGA stack, no answer");
   eq(p.c.sr.fpgaBusy, false, "Stack works again");

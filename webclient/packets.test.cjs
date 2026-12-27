@@ -218,6 +218,7 @@ function uartRecord(msgs, spb, gap, lead, tail) {
     ["a write byte refused", rec("i2c", S, A, ["rw", "W"], ack, D1, nak, P1), [5]],
     ["a USB data byte with a wrong CRC", rec("usbls", ["sync", "SYNC"], ["addr", "DATA0", 3], D1, ["crc-error", "!34", 0x34]), [3]],
   ];
+  // TRLC-LINKS: REQ-DSO-214
   const src = fs.readFileSync("app_decode.js", "utf8"), cut = (from) => src.slice(src.indexOf(from), src.indexOf("\n}\n", src.indexOf(from)) + 2);
   const c = { dcfg: { watchErr: true, watchMatch: "" }, decodePackets: P.decodePackets, pkBad: P.pkBad, pkSpanFaults: P.pkSpanFaults, DECCOL: { ack: "good", nak: "bad", gap: "gap" } };
   vm.createContext(c); vm.runInContext(cut("function watchReason(") + cut("function decColor("), c);
@@ -232,7 +233,9 @@ function uartRecord(msgs, spb, gap, lead, tail) {
 // Every match the scope takes is marked: a MIDI status byte, and a unit of more
 // than a byte typed as one, at the units' places only.
 {
+  // TRLC-LINKS: REQ-DSO-214
   const rec = (proto, spans) => ({ ok: true, proto, meta: { spb: 10 }, text: "", spans });
+  // TRLC-LINKS: REQ-DSO-214
   const word = (kind, val, k) => ({ i0: 100 + 40 * k, i1: 130 + 40 * k, kind, val, text: val.toString(16) });
   const midi = { bytes: [0x90, 0x3C, 0x40], byteErr: [false, false, false] };
   const uart = P.decodePackets(rec("uart", [word("data", 0x1FF, 0), word("data", 0x055, 1)]), 1000)[0];

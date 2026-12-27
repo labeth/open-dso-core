@@ -10,7 +10,11 @@ for (const id of ["srFpga", "srFpgaN", "srFpgaMatch", "srFpgaPts", "srFpgaTol", 
   els["#" + id] = { title: "own title", disabled: false };
 }
 els['#rollStream > button[data-value="1"]'] = { title: "", disabled: false };
-const c = { $: (id) => els["#" + id], document: { querySelectorAll: (sel) => sel.split(", ").map((s) => { assert.ok(els[s], s); return els[s]; }) } };
+const c = {
+  // TRLC-LINKS: REQ-DSO-313
+  $: (id) => els["#" + id], document: {
+  // TRLC-LINKS: REQ-DSO-313
+  querySelectorAll: (sel) => sel.split(", ").map((s) => { assert.ok(els[s], s); return els[s]; }) } };
 vm.createContext(c);
 vm.runInContext(fs.readFileSync("caps.js", "utf8") + "; globalThis.setFeatures = (f) => { caps = capsNormalize({ features: f }); capsNeeds(); };", c);
 // TRLC-LINKS: REQ-DSO-313

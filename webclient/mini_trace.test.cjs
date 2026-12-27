@@ -6,10 +6,42 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const src = fs.readFileSync('app_spectrum.js', 'utf8'), draw = fs.readFileSync('app_draw.js', 'utf8');
 const W = 100, H = 200;
 let pts = [], home = { a: 0, b: 1 }, inv = false;
-const g = { beginPath() {}, stroke() {}, moveTo: (x, y) => pts.push([x, y]), lineTo: (x, y) => pts.push([x, y]), fillRect: (x, y, w, h) => pts.push([x, y], [x, y + h]) };
-const c = { window: { devicePixelRatio: 1 }, frame: null, $: () => ({ width: W, height: H }), fitCanvas: () => true, glCardCtx: () => g, glCardEnd() {}, ink: () => '',
+const g = {
+  // TRLC-LINKS: REQ-DSO-216
+  beginPath() {},
+  // TRLC-LINKS: REQ-DSO-216
+  stroke() {},
+  // TRLC-LINKS: REQ-DSO-216
+  moveTo: (x, y) => pts.push([x, y]),
+  // TRLC-LINKS: REQ-DSO-216
+  lineTo: (x, y) => pts.push([x, y]),
+  // TRLC-LINKS: REQ-DSO-216
+  fillRect: (x, y, w, h) => pts.push([x, y], [x, y + h]) };
+const c = { window: { devicePixelRatio: 1 }, frame: null,
+  // TRLC-LINKS: REQ-DSO-216
+  $: () => ({ width: W, height: H }),
+  // TRLC-LINKS: REQ-DSO-216
+  fitCanvas: () => true,
+  // TRLC-LINKS: REQ-DSO-216
+  glCardCtx: () => g,
+  // TRLC-LINKS: REQ-DSO-216
+  glCardEnd() {},
+  // TRLC-LINKS: REQ-DSO-216
+  ink: () => '',
+  // TRLC-LINKS: REQ-DSO-216
   homeWindow: () => { pts = []; return home; }, // the graticule is drawn before it
-  chanNums: () => [1], chanShown: () => true, chanColor: () => '', chanZoom: () => 1, chanDisp: () => inv, chanArr: (f, n) => f['c' + n] };
+  // TRLC-LINKS: REQ-DSO-216
+  chanNums: () => [1],
+    // TRLC-LINKS: REQ-DSO-216
+    chanShown: () => true,
+    // TRLC-LINKS: REQ-DSO-216
+    chanColor: () => '',
+    // TRLC-LINKS: REQ-DSO-216
+    chanZoom: () => 1,
+    // TRLC-LINKS: REQ-DSO-216
+    chanDisp: () => inv,
+    // TRLC-LINKS: REQ-DSO-216
+    chanArr: (f, n) => f['c' + n] };
 vm.createContext(c);
 vm.runInContext(draw.slice(draw.indexOf('function chanInv'), draw.indexOf('// TRLC-LINKS', draw.indexOf('function chanCode'))) +
   src.slice(src.indexOf('function drawMiniTrace'), src.indexOf('\n}\n', src.indexOf('function drawMiniTrace')) + 2), c);

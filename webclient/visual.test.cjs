@@ -215,10 +215,12 @@ function uartWave(packets, baud, dt, stop, breakS) {
   c.visIngest(d, { spans: f.map(([n, v]) => ({ i0: 0, i1: 0, kind: "data", text: n + v.toString(16).toUpperCase(), val: v })) }, 0, 1);
   assert.equal(d.time, "14:05 Tue 27.10.2026");
   // two minutes of one capture, the second cut before its hour: never fields of both
+  // TRLC-LINKS: REQ-DSO-278
   const m = c.visNew("dcf77"), at = (kind, text, val) => ({ i0: 0, i1: 0, kind, text, val });
   c.visIngest(m, { spans: [at("sof", "", 0), at("data", "MIN59", 0x59), at("data", "HR23", 0x23), at("sof", "", 0), at("data", "MIN0", 0)] }, 0, 1);
   assert.equal(m.time.slice(0, 5), "23:59", "over the hour");
   // a card whose last parity bit is wrong is none
+  // TRLC-LINKS: REQ-DSO-278
   const w = c.visNew("wiegand"), card = (n, bad) => [at("sof", "", 0), at("rw", "26b", 26), at("data", "F1", 1), at("data", "C" + n, n), ...(bad ? [at("parity-error", "!P", 1)] : [])];
   c.visIngest(w, { spans: [...card(100), ...card(200, true), ...card(300)] }, 0, 1);
   deq([...w.cards.keys()], ["1/100", "1/300"], "the cards read whole");
@@ -450,13 +452,25 @@ function uartWave(packets, baud, dt, stop, breakS) {
   let page = null;
   const e = { ...c, vis: { proto: "midi", s: c.visNew("midi"), stream: { next: 10, busy: false, base: NaN, anchor: {}, lastS: 0, rate: 0, on: false, frame: null, gone: 0, lost: 0 } },
     document: { hidden: false }, performance, STATUS_WAIT_MS: 1, console, VIS_KINDS: c.__.VIS_KINDS };
-  // TRLC-LINKS: REQ-DSO-278
-  Object.assign(e, { within: () => ({}), busScopeStreaming: () => true, visSound: () => {}, visShown: () => false, setInterval: () => {},
+  Object.assign(e, {
     // TRLC-LINKS: REQ-DSO-278
-    fetch: async () => ({ ok: true, json: async () => page }) });
+    within: () => ({}),
+    // TRLC-LINKS: REQ-DSO-278
+    busScopeStreaming: () => true,
+    // TRLC-LINKS: REQ-DSO-278
+    visSound: () => {},
+    // TRLC-LINKS: REQ-DSO-278
+    visShown: () => false,
+    // TRLC-LINKS: REQ-DSO-278
+    setInterval: () => {},
+    // TRLC-LINKS: REQ-DSO-278
+    fetch: async () => ({ ok: true,
+      // TRLC-LINKS: REQ-DSO-278
+      json: async () => page }) });
   vm.createContext(e);
   const at = src.indexOf("// visLossText is");
   vm.runInContext(src.slice(src.indexOf("const VIS_ORD_HZ"), src.indexOf("// visAskStream puts")) + src.slice(at, src.indexOf("// visSide writes")), e);
+  // TRLC-LINKS: REQ-DSO-278
   const S = e.vis.stream, held = () => e.vis.s.held.size;
   (async () => {
     page = { base: 0, next: 11, lines: [{ i: 10, s: 0, n: "", v: [0x90, 60, 100] }] };

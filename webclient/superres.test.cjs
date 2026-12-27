@@ -703,6 +703,7 @@ for (const gated of [false, true]) {
   for (let i = 0; i < N; i++) sig[i] = 128 + 60 * Math.sin(i * 2 * Math.PI / 64);
   const st = srNew(N, 2);
   if (gated) check("long stack: seed", srSeedRef(st, sig, sig, -1, { lo: 128, hi: 192 }) === true);
+  // TRLC-LINKS: REQ-DSO-019
   const lists = () => Object.values(st).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
   let at = 0;
   for (let i = 0; i < 2000; i++) { srFeed(st, sig, sig, { edgeX: 512 }); if (i === 299) at = lists(); }

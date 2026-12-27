@@ -9,9 +9,31 @@ const pick = (name) => { const i = src.indexOf('function ' + name + '('); return
 const dt = 1e-6, n = 256, bin = 1 / (n * dt), tone = 12 * bin, x = Float64Array.from({ length: n }, (_, i) => 128 + 40 * Math.sin(2 * Math.PI * tone * i * dt));
 const spec = peaks.fftReduce(x, .5 / dt, 16 * bin, 8192); // a filter's band: 16 bins
 let pts = [];
-const g = new Proxy({ moveTo: (a, b) => pts.push([a, b]), lineTo: (a, b) => pts.push([a, b]) }, { get: (t, k) => t[k] || (() => ({ width: 1 })), set: () => true });
+const g = new Proxy({
+  // TRLC-LINKS: REQ-DSO-070
+  moveTo: (a, b) => pts.push([a, b]),
+  // TRLC-LINKS: REQ-DSO-070
+  lineTo: (a, b) => pts.push([a, b]) }, {
+  // TRLC-LINKS: REQ-DSO-070
+  get: (t, k) => t[k] || (() => ({ width: 1 })),
+  // TRLC-LINKS: REQ-DSO-070
+  set: () => true });
 const c = Object.assign({ ctx: g, CW: 1001, CH: 400, dpr: 1, view: { fwin: { a: 0, b: 1 } }, frame: {}, specMemo: { 1: {} }, fftCh: { 1: { sel: [], peaks: [], selIdx: new Set() } }, FFTCUR: '', FFTMARK: '' }, peaks, {
-  chanNums: () => [1], computePeaksCh: () => spec, chOn: () => true, chHas: () => true, chanVpc: () => 1, chanColor: () => '', displayNyq: () => spec.nyq, sr: { showing: false }, fftHover: {}, boxZoom: {} });
+  // TRLC-LINKS: REQ-DSO-070
+  chanNums: () => [1],
+    // TRLC-LINKS: REQ-DSO-070
+    computePeaksCh: () => spec,
+    // TRLC-LINKS: REQ-DSO-070
+    chOn: () => true,
+    // TRLC-LINKS: REQ-DSO-070
+    chHas: () => true,
+    // TRLC-LINKS: REQ-DSO-070
+    chanVpc: () => 1,
+    // TRLC-LINKS: REQ-DSO-070
+    chanColor: () => '',
+    // TRLC-LINKS: REQ-DSO-070
+    displayNyq: () => spec.nyq, sr: { showing: false }, fftHover: {}, boxZoom: {} });
+// TRLC-LINKS: REQ-DSO-070
 for (const f of ['fftOpenView', 'drawGrid', 'updateFFTListCh', 'fftSayNone', 'selColorCh', 'drawFFTHover']) c[f] = () => {};
 vm.createContext(c);
 vm.runInContext(pick('specFine') + pick('drawFFT').split("  fftSayNone(ctx);")[0] + '\n}', c);

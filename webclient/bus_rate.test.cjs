@@ -25,7 +25,11 @@ const other = can.ok ? can : require('./decode_canfd.js').decodeCANFD(canCodes(2
 assert.ok(other.ok, 'the CAN frame: ' + other.error);
 for (const [proto, r, want] of [['canfd', other, 500000], ['mil1553', { ok: true, meta: { bitrate: 1e6 } }, 1e6], ['lin', { ok: true, meta: { baud: 19200 } }, 19200], ['ps2', { ok: true, meta: {} }, 0]]) {
   let line = '';
-  const c = { dcfg: { proto, result: r }, $: () => ({ selectedOptions: [{ textContent: proto }] }), shellText: (el, t) => { line = t; } };
+  const c = { dcfg: { proto, result: r },
+    // TRLC-LINKS: REQ-DSO-214
+    $: () => ({ selectedOptions: [{ textContent: proto }] }),
+    // TRLC-LINKS: REQ-DSO-214
+    shellText: (el, t) => { line = t; } };
   vm.createContext(c);
   vm.runInContext(src.slice(at, src.indexOf('\n}\n', at) + 3), c);
   c.busStatusLine();

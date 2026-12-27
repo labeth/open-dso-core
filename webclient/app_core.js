@@ -76,7 +76,9 @@ function redraw() {
 // TRLC-LINKS: REQ-DSO-071
 function drawView() {
   // TRLC-LINKS: REQ-DSO-071
-  const box = () => layer("the zoom box", () => drawBoxZoom(ctx)), cursors = () => layer("the cursors", drawCursors);
+  const box = () => layer("the zoom box", () => drawBoxZoom(ctx)),
+    // TRLC-LINKS: REQ-DSO-071
+    cursors = () => layer("the cursors", drawCursors);
   if (view.mode === "SPG") { layer("the waterfall", drawSpgMain); return; }   // SPECTRUM's waterfall (app_views.js)
   if (view.mode === "BODE") { layer("the Bode plot", drawBodeMain); return; } // SPECTRUM's Bode plot (app_views.js)
   if (view.mode === "XY") { layer("X-Y", drawXY); cursors(); box(); return; }
@@ -159,9 +161,21 @@ function updateMeas() {
 // statistics begin anew with each (measAccumulate).
 // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
 const READ_BY = [
-  { set: "probe", st: "probe#", was: (t) => t.probe, now: (n) => st["probe" + n] || 1 },
-  { set: "invert", st: "inv#", was: (t) => !!t.invert, now: (n) => !!st["inv" + n] },
-  { set: "coupling", st: "cpl#", capture: true, was: (t) => t.coupling, now: (n) => ["DC", "AC", "GND"][st["cpl" + n]] },
+  { set: "probe", st: "probe#",
+    // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+    was: (t) => t.probe,
+    // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+    now: (n) => st["probe" + n] || 1 },
+  { set: "invert", st: "inv#",
+    // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+    was: (t) => !!t.invert,
+    // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+    now: (n) => !!st["inv" + n] },
+  { set: "coupling", st: "cpl#", capture: true,
+    // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+    was: (t) => t.coupling,
+    // TRLC-LINKS: REQ-DSO-217, REQ-DSO-311
+    now: (n) => ["DC", "AC", "GND"][st["cpl" + n]] },
   { set: "vdiv", st: "vdiv#", capture: true },
   { set: "offset", st: "off#_v", capture: true },
   { set: "impedance", capture: true },

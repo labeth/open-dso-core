@@ -5,9 +5,11 @@
 "use strict";
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const src = fs.readFileSync('app_serialtrig.js', 'utf8');
+// TRLC-LINKS: REQ-DSO-206
 const c = { dcfg: { proto: 'mdio', clk: 1, data: 2, bits: 8 }, st: null, $: (id) => ({ value: c.fields[id] || '' }), fields: { stRW: '2' } };
 vm.createContext(c);
 vm.runInContext(src.slice(0, src.indexOf('let stLastSig')) + src.slice(src.indexOf('// stMatchText writes'), src.indexOf('let stScopeProto')), c);
+// TRLC-LINKS: REQ-DSO-206
 const plain = (x) => JSON.parse(JSON.stringify(x));
 // sent is the match that the page sends for a text.
 // TRLC-LINKS: REQ-DSO-206

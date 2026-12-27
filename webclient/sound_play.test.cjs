@@ -10,6 +10,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
 
 // TRLC-LINKS: REQ-DSO-265
 function client(more) {
+  // TRLC-LINKS: REQ-DSO-265
   const c = Object.assign({ window: {}, performance: { now: () => c.now }, now: 0, setTimeout, clearTimeout, TextDecoder, ASK_FILE_MS: 1, ASK_LONG_MS: 1 }, more);
   vm.createContext(c);
   vm.runInContext(['sound.js', 'sound_client.js', 'sound_worklet.js'].map((f) => fs.readFileSync(f, 'utf8')).join('\n') + ';Object.assign(globalThis, { SoundPlayerCore });', c);
@@ -21,6 +22,7 @@ const reply = (hdr, n) => {
   const h = Buffer.from(JSON.stringify(Object.assign({ n, first: 0, next: n, rate: 61035.15625, scales: [{ from: 0, vpc: [.04, .04], off: [0, 0] }] }, hdr)));
   const b = Buffer.alloc(8 + h.length + 4 * n);
   b.write('SB'); b.writeUInt32LE(h.length, 4); h.copy(b, 8);
+  // TRLC-LINKS: REQ-DSO-265
   return { ok: true, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) };
 };
 
@@ -29,6 +31,7 @@ const reply = (hdr, n) => {
   for (const [tick, speed] of [[100, 1], [120, 1], [120, .5], [120, .25]]) {
     const c = client(), s = c.snd, n = Math.round(10 * s.rate), out = 48000, block = 1024, o = new Float32Array(block);
     const core = new c.SoundPlayerCore({ srcRate: s.rate, targetMs: 160 }, out, (m) => c.sndWorkletMsg(s, { data: m }));
+    // TRLC-LINKS: REQ-DSO-265
     s.audio.on = true; s.audio.node = { port: { postMessage: (m) => core.onMsg(m) } };
     s.take = { id: 1, n, first: 0, rate: s.rate, c1: new Float32Array(n).fill(.1), c2: new Float32Array(n) }; s.takeOn = true;
     s.tview = { from: 0, span: n }; s.play.speed = speed;
@@ -46,8 +49,24 @@ const reply = (hdr, n) => {
   {
     let fail = true, made = 0, open = [], wait = false;
     // TRLC-LINKS: REQ-DSO-265
-    class AC { constructor() { made++; this.audioWorklet = { addModule: async () => { if (wait) await new Promise((r) => open.push(r)); if (fail) throw new Error('no module'); } }; } resume() { this.runs = true; } suspend() { this.runs = false; } close() {} }
-    const c = client({ window: { AudioContext: AC }, AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; } connect() {} } }), s = c.snd;
+    class AC {
+      // TRLC-LINKS: REQ-DSO-265
+      constructor() { made++; this.audioWorklet = {
+      // TRLC-LINKS: REQ-DSO-265
+      addModule: async () => { if (wait) await new Promise((r) => open.push(r)); if (fail) throw new Error('no module'); } }; }
+      // TRLC-LINKS: REQ-DSO-265
+      resume() { this.runs = true; }
+      // TRLC-LINKS: REQ-DSO-265
+      suspend() { this.runs = false; }
+      // TRLC-LINKS: REQ-DSO-265
+      close() {} }
+    const c = client({ window: { AudioContext: AC }, AudioWorkletNode: class {
+      // TRLC-LINKS: REQ-DSO-265
+      constructor() { this.port = {
+      // TRLC-LINKS: REQ-DSO-265
+      postMessage() {} }; }
+      // TRLC-LINKS: REQ-DSO-265
+      connect() {} } }), s = c.snd;
     s.shown = true;
     await assert.rejects(c.sndClientListen(s, true), /no module/);
     fail = false;
@@ -66,6 +85,7 @@ const reply = (hdr, n) => {
 
   // ---- late answers of the stream and of the takes
   {
+    // TRLC-LINKS: REQ-DSO-265
     const asked = [], c = client({ ask: (url) => new Promise((ok) => asked.push({ url, ok })) }), s = c.snd;
     c.sndClientStart(s); c.sndClientStop(s); c.sndClientStart(s);
     asked[0].ok(reply({ active: true }, 1000)); await settle();
@@ -73,6 +93,7 @@ const reply = (hdr, n) => {
     asked[1].ok(reply({ active: true }, 500)); await settle();
     assert.equal(s.next, 500);
     c.sndClientStop(s); asked.length = 0;
+    // TRLC-LINKS: REQ-DSO-265
     const take = (id) => c.sndClientSync(s, { mode: 'stopped', take: id });
     take(1); take(2); take(3); take(3);
     assert.equal(asked.length, 1, 'one download on its way');

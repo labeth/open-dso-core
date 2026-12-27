@@ -7,6 +7,7 @@
 "use strict";
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const posts = [], says = [];
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 let answer = () => ({ ok: true, status: 204 });
 const c = { console, performance, TextDecoder, TextEncoder, URL, setTimeout, clearTimeout,
   // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
@@ -60,6 +61,7 @@ const through = (b) => new DataView(b).getUint32(8, true);
     s.frames.push(frame(2200));
     assert.match(run('wd.stat.err'), /sending again/);
     assert.equal(run('wd.stat.frames'), 0, "frames counted that the scope never had");
+    // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
     answer = () => ({ ok: true, status: 204 });
     await run('wdPost(true)');
     assert.deepEqual(sent(posts[1]), [2000, 2100, 2200]);
@@ -68,10 +70,12 @@ const through = (b) => new DataView(b).getUint32(8, true);
     assert.equal(run('wd.stat.err'), "");
   }
   // the scope took the decode back: it counts the rest itself
+  // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
   answer = () => ({ ok: false, status: 409 });
   start().frames.push(frame(2000));
   assert.equal(await run('wdPost(true)'), false);
   // a queue's worth in parts, each saying how far it runs
+  // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
   answer = () => ({ ok: true, status: 204 });
   posts.length = 0;
   let s = start();
@@ -107,6 +111,7 @@ const through = (b) => new DataView(b).getUint32(8, true);
   s.feedChunk(chunk(1600 - 160, 10));
   assert.equal(s.losses.length, 0);
   // a body the scope cannot read is not sent for ever
+  // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
   answer = () => ({ ok: false, status: 400 });
   s = start();
   s.frames.push(frame(2000), frame(2160));
@@ -115,9 +120,13 @@ const through = (b) => new DataView(b).getUint32(8, true);
   assert.equal(s.losses.length, 1);
   // the refusal of the session before, come late, ends none of the next one
   let refuse;
-  answer = () => (refuse ? { ok: true, status: 204 } : new Promise((r) => { refuse = () => r({ ok: false, status: 409 }); }));
+  // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+  answer = () => (refuse ? { ok: true, status: 204 } : new Promise((r) => {
+    // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+    refuse = () => r({ ok: false, status: 409 }); }));
   c.replies = [5, 6, 6].map((session, k) => ({ buf: { hdr: { ...hdr, session, active: true, next: k, lag: 0 }, chunks: [chunk(1600 + 160 * k, 10)] } }));
   c.asked = 0;
+  // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
   c.late = () => { if (refuse) refuse(); };
   run(`webdecParse = (b) => b; wd.sess = null; wd.stat = null; wd.on = true; wd.posting = false; wd.refused = false; wd.postAt = -1e6; wd.retryAt = 0;
     wdFetchWords = async () => { if (++asked === 3) setTimeout(late, 20); return replies.shift() || new Promise(() => { wd.on = false; }); }`);

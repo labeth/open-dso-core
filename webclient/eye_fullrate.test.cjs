@@ -112,6 +112,7 @@ const look = () => JSON.stringify({ records: ej.st.records, rejected: ej.st.reje
   assert.ok(renders > 0);
   // at 2 mV/div the trace is the 10 mV range's, magnified five times: the
   // figure is of the signal, 20 codes of 0.4 mV and no longer five times that
+  // TRLC-LINKS: REQ-DSO-215
   const small = (k) => { const f = raw(k); f.vpc1 = 0.0004; f.c1 = prbs(8000, 20.3, 3 + 0.37 * k).map((c) => (c > 128 ? 138 : 118)); return f; };
   context.st.zoom1 = 5; ej.st = EJ.ejNew({ eyeW: 384, eyeH: 166 }); ej.vpc0 = 0; ej.armed = true;
   for (let k = 0; k < 60; k++) { reply = small(k); now += 300; await context.ejLoop(1); }

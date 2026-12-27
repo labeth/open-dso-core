@@ -14,16 +14,30 @@ const DRAWS = ["computeDecode", "refreshAria", "updateStatusLine", "drawYT", "dr
 function page(bad, mode) {
   const p = { drawn: [], told: [], next: null };
   const _sv = [];
-  // TRLC-LINKS: REQ-DSO-071
-  const ctx = { _sv, save: () => _sv.push(1), restore: () => _sv.pop() };
-  p.c = { view: { mode, c1: true }, dcfg: { proto: "uart" }, ctx, GLR: null, frame: {}, performance: { now: () => (p.now += 200) }, console: { error() {} },
+  const ctx = { _sv,
+    // TRLC-LINKS: REQ-DSO-071
+    save: () => _sv.push(1),
+    // TRLC-LINKS: REQ-DSO-071
+    restore: () => _sv.pop() };
+  p.c = { view: { mode, c1: true }, dcfg: { proto: "uart" }, ctx, GLR: null, frame: {}, performance: {
+    // TRLC-LINKS: REQ-DSO-071
+    now: () => (p.now += 200) }, console: {
+    // TRLC-LINKS: REQ-DSO-071
+    error() {} },
     // TRLC-LINKS: REQ-DSO-071
     requestAnimationFrame: (f) => { p.next = f; return 1; },
     // TRLC-LINKS: REQ-DSO-071
-    toast: (m) => p.told.push(m), ink: () => 0, glBeginFrame() {}, fftHeld: () => false };
+    toast: (m) => p.told.push(m),
+      // TRLC-LINKS: REQ-DSO-071
+      ink: () => 0,
+      // TRLC-LINKS: REQ-DSO-071
+      glBeginFrame() {},
+      // TRLC-LINKS: REQ-DSO-071
+      fftHeld: () => false };
   p.now = 1000;
   p.c.window = { zm: {} };
   for (const f of [...DRAWS, "drawXY", "drawFFT", "drawSpgMain", "drawBodeMain"])
+    // TRLC-LINKS: REQ-DSO-071
     p.c[f] = () => { assert.equal(_sv.length, 0, f + " starts on a canvas left scaled"); p.drawn.push(f); if (f === bad) { ctx.save(); throw Error("no codes"); } };
   vm.createContext(p.c);
   vm.runInContext(part, p.c);
