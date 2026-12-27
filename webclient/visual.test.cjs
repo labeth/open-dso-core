@@ -217,6 +217,12 @@ function uartWave(packets, baud, dt, stop, breakS) {
   const st = c.visNew("stepper");
   c.visIngest(st, { spans: ["F1", "F2", "F3", "R2"].map((t, i) => ({ i0: i * 1000, i1: i * 1000, kind: "data", text: t, val: 1 })) }, 0, 1e-6);
   assert.equal(st.pos, 2); assert.equal(st.fwd, false, "the last step backward");
+  // an encoder's marks are a cycle, four counts, apart: 100 us each here, forward and back
+  for (const [marks, want] of [[["F1", "F5", "F9"], 40000], [["F1", "R-3", "R-7"], -40000], [["F1", "F5", "R4", "R0"], -1 / 3e-4]]) {
+    const q = c.visNew("quad");
+    c.visIngest(q, { spans: marks.map((t, i) => ({ i0: i * 100, i1: i * 100, kind: "data", text: t, val: 1 })) }, 0, 1e-6);
+    assert.ok(Math.abs(q.speed - want) < 1e-6 * Math.abs(want), "encoder speed " + q.speed + ", want " + want);
+  }
   const t = c.visNew("uart");
   for (const b of Buffer.from("Hi\r\nthere\x1b[31m!\x08?\x01")) c.visIngestUnits(t, [b], 0);
   assert.equal(t.text, "Hi\nthere?·", "CR LF one line, the escape dropped, backspace, a dot for a control byte");
