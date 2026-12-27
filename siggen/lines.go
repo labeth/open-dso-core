@@ -3,6 +3,7 @@ package siggen
 import (
 	"encoding/hex"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -90,7 +91,7 @@ func (o *lineOpts) num(k string, def float64) float64 {
 	}
 	delete(o.m, k)
 	x, err := strconv.ParseFloat(v, 64)
-	if err != nil || x < 0 {
+	if err != nil || !(x >= 0) || math.IsInf(x, 0) {
 		o.fail(fmt.Errorf("%s=%q: want a number ≥ 0", k, v))
 	}
 	return x

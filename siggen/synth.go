@@ -2,6 +2,7 @@ package siggen
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,7 +69,7 @@ func buildSynthLine(kind string, m map[string]string) (*lineWave, float64, float
 			}
 		case "idle":
 			x, err := strconv.ParseFloat(v, 64)
-			if err != nil || x < 0 {
+			if err != nil || !(x >= 0) || math.IsInf(x, 0) {
 				return nil, 0, 0, fmt.Errorf("idle=%q: want seconds ≥ 0", v)
 			}
 			idle = x
