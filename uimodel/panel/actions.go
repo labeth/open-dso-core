@@ -387,7 +387,10 @@ func (c *Controller) setTdivIdx(i int) error {
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) stepTdiv(n int) error {
 	c.resync()
-	return c.setTdivIdx(c.tdivIdx + n)
+	c.mu.Lock()
+	i := c.tdivIdx + n
+	c.mu.Unlock()
+	return c.setTdivIdx(i)
 }
 
 // setTrigPos puts the trigger at a fraction of the screen.
@@ -550,10 +553,10 @@ func (c *Controller) single1() error {
 	}
 	c.endWebCapture()
 	c.runReq.Add(1)
+	auto := !c.eng.Snapshot().Norm // not c.norm, which follows a page and SCPI a tick later
 	c.mu.Lock()
 	c.singleAuto = c.singleAuto || auto // Single again keeps the mode of before the first
 	c.norm, c.running, c.single = true, true, true
-	auto := !c.eng.Snapshot().Norm // not c.norm, which follows a page and SCPI a tick later
 	c.mu.Unlock()
 	c.eng.SetSingle()
 	return nil

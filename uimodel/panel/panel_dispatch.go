@@ -238,13 +238,13 @@ func (c *Controller) resyncInto(st *instrument.Stats) (vdiv [maxChans]float64, o
 	*st = c.eng.Snapshot()
 	c.mu.Lock()
 	c.running, c.norm, c.single = st.Running, st.Norm, st.Single // guarded — pushLEDs reads these
-	c.mu.Unlock()
-	for i, t := range c.tdivs { // the timebase asked for: one waiting for the next capture counts
+	for i, t := range c.tdivs {                                  // the timebase asked for: one waiting for the next capture counts
 		if ts := st.TdivSet(); ts > 0 && math.Abs(t-ts) <= t*1e-6 {
-			c.tdivIdx = i
+			c.tdivIdx = i // the display's goroutine moves it too (noteTdivCap)
 			break
 		}
 	}
+	c.mu.Unlock()
 	if c.fe != nil {
 		for ch := range c.nch {
 			vdiv[ch] = c.fe.VdivV(ch)
