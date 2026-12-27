@@ -897,11 +897,7 @@ func superResRows() []*row {
 		opts: staticOpts([]opt{{0, "Bits"}, {1, "Stacks"}, {2, "Time"}, {srStopFPGA, "FPGA rec"}, {srStopFPGAMatch, "FPGA+match"}}),
 		get:  func(s *sv) int { return s.srStopMode },
 		set: func(c *Controller, v int) error {
-			c.mu.Lock()
-			c.srStopMode = clampInt(v, 0, srStopFPGAMatch)
-			c.srStopVal = []float64{4, 500, 60, 20, 20}[c.srStopMode]
-			c.mu.Unlock()
-			return nil
+			return c.srSetStop(v)
 		},
 	}
 	srStop.def = func(c *Controller) error { return srStop.set(c, 0) }

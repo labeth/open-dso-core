@@ -155,6 +155,8 @@ func (c *Controller) srFPGARun() error {
 		close(c.srStop)
 		c.srStop = nil
 	}
+	c.srSeedGen++ // a software seed in flight is discarded
+	c.srSeeding = false
 	ctx, cancel := context.WithCancel(context.Background())
 	c.srFPGACancel = cancel
 	c.srFPGAGen++
@@ -179,11 +181,10 @@ func (c *Controller) srFPGARun() error {
 		res, err := fs.FPGAStack(ctx, req)
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.srFPGABusy = false
-		c.srFPGACancel = nil
-		if generation != c.srFPGAGen {
+		if generation != c.srFPGAGen { // cancelled, another may run since
 			return
 		}
+		c.srFPGABusy, c.srFPGACancel = false, nil
 		if err != nil {
 			c.srActive, c.srStatus = false, "FPGA: "+err.Error() // nothing is stacked, nothing to review
 			return
