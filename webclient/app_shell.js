@@ -282,8 +282,9 @@ function shellSay(text) { shell.say = text; shell.sayAt = performance.now(); she
 function shellNotes() {
   const now = { pos: Math.round((Number.isFinite(st.trig_pos_frac) ? st.trig_pos_frac : 0.5) * 100), single: !!st.single, run: !!st.running, ch: chanNums().map((n) => [n, !!st["on" + n], st["probe" + n] || 1]) };
   // with no frames coming, a setting the plot draws (the level's line, an
-  // offset) shows with a redraw of the held picture
-  now.sig = st.trig_volts + "|" + st.trig_source + "|" + chanNums().map((n) => st["off" + n + "_v"] + "," + st["vdiv" + n]).join();
+  // offset) shows with a redraw of the held picture; so does the stop itself, for
+  // the figure that waits for samples (figureWaits)
+  now.sig = !!st.running + "|" + st.trig_volts + "|" + st.trig_source + "|" + chanNums().map((n) => st["off" + n + "_v"] + "," + st["vdiv" + n]).join();
   const was = shell.seen;
   shell.seen = now;
   // the scope runs other software than when the page was loaded: its scripts
