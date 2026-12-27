@@ -19,6 +19,7 @@ const (
 	ErrSettingsConflict   = -221
 	ErrDataOutOfRange     = -222
 	ErrIllegalParamValue  = -224
+	ErrOutOfMemory        = -225
 	ErrQueueOverflow      = -350
 	ErrInputBufferOverrun = -363
 )

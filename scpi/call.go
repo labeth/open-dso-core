@@ -21,6 +21,8 @@ var ErrReported = errors.New("scpi: error reported")
 
 // Call is one program unit being executed.
 type Call struct {
+	failed bool // its command reported an error
+
 	e      *Engine
 	Header string // the complete header as received (path applied, IEEE)
 	Suffix []int  // numeric suffixes, one per '#' node or source digit
@@ -76,8 +78,8 @@ func (c *Call) Unlocked(fn func()) {
 // text (Line). It returns ErrReported.
 // TRLC-LINKS: REQ-DSO-024
 func (c *Call) Error(code int) error {
+	c.failed = true
 	if c.e.d.Grammar == Line {
-		c.e.pushes++
 		c.out.WriteString(errorText(c.e.d.Errors, code))
 		c.out.WriteByte('\n')
 		return ErrReported
@@ -98,6 +100,7 @@ func (c *Call) Refused(err error) error {
 	if c.e.d.Grammar == Line {
 		return c.Error(ErrSettingsConflict)
 	}
+	c.failed = true
 	c.e.pushError(ErrSettingsConflict, strings.ReplaceAll(r.Error(), `"`, `'`))
 	return ErrReported
 }

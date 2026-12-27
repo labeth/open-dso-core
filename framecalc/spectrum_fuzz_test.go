@@ -40,37 +40,20 @@ func checkSpec(t *testing.T, sp Spec, valid int) {
 	}
 }
 
-// Peak pairs that do not carry the Envelope flag have a spectrum at every
-// length: one of 7000 samples (3 to a point, not whole pairs) was read past
-// its end. The points stay inside the record, whole pairs each.
+// A record of extremes has no spectrum and no waterfall rows, whatever its length:
+// it holds no samples.
 // TRLC-LINKS: REQ-DSO-068, REQ-DSO-070
-func TestPeakPairsOfAnyLength(t *testing.T) {
+func TestExtremesHaveNoSpectrum(t *testing.T) {
 	r := rand.New(rand.NewSource(15))
 	var buf RowBuf
-	lengths := []int{7000, 6143, 6144, 8191, 3*MaxFFT - 1, 3 * MaxFFT, 4*MaxFFT - 1, 5 * MaxFFT, 7*MaxFFT + 1}
-	for n := range 200 {
-		lengths = append(lengths, n)
-	}
-	for _, n := range lengths {
+	for _, n := range []int{0, 1, 31, 32, 199, 6143, 6144, 7000, 8191, 3 * MaxFFT, 7*MaxFFT + 1} {
 		f := refFrame(r, n)
 		f.Content = sample.PeakPairs
-		sp, ok := Spectrum(f, 0, f.SampleS)
-		rows := SpectrumRows(f, 0, f.SampleS, &buf)
-		if ok != (n >= 32) || ok != (len(rows) > 0) { // 16 pairs is the least
-			t.Fatalf("%d samples: spectrum %v, %d rows", n, ok, len(rows))
+		if _, ok := Spectrum(f, 0, f.SampleS); ok {
+			t.Errorf("%d values: a spectrum", n)
 		}
-		if !ok {
-			continue
-		}
-		checkSpec(t, sp, n)
-		if want := n / sp.N &^ 1; sp.Stride != want { // whole pairs, as many as fit
-			t.Fatalf("%d samples: stride %d, want %d", n, sp.Stride, want)
-		}
-		for _, row := range rows {
-			checkSpec(t, row, n)
-		}
-		if want := 0.5 / f.SampleS / float64(sp.Stride); sp.EffNyq != want {
-			t.Fatalf("%d samples: Nyquist %v, want %v", n, sp.EffNyq, want)
+		if rows := SpectrumRows(f, 0, f.SampleS, &buf); len(rows) != 0 {
+			t.Errorf("%d values: %d rows", n, len(rows))
 		}
 	}
 }

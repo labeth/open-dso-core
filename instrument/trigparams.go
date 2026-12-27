@@ -380,7 +380,8 @@ func commonParams() []paramDef {
 			func(c *TrigConfig) int { return max(slices.Index(couplings, c.Coupling), 0) },
 			func(c *TrigConfig, i int) { c.Coupling = couplings[i] }),
 		boolParam("noise_reject", func(c *TrigConfig) *bool { return &c.NoiseReject }),
-		numParam("holdoff", "s", func(c *TrigConfig) *float64 { return &c.HoldoffS }, nil),
+		numParam("holdoff", "s", func(c *TrigConfig) *float64 { return &c.HoldoffS },
+			func(c *TrigConfig) { c.HoldoffS = ClampHoldoff(c.HoldoffS) }),
 	}
 }
 

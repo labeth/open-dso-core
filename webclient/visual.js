@@ -744,9 +744,9 @@ function wsColours(bytes, order) {
 // (spans "A.." and "C.."), a repeat code counting on the last button.
 // TRLC-LINKS: REQ-DSO-278
 function irSpans(s, spans, tOf) {
-  // a frame's address and command come in either order (Sony's command first):
-  // the button counts once both are in, or with its command alone at the next
-  // frame or the record's end (a protocol without an address)
+  // a frame's address and command come in either order (Sony's command first),
+  // NEC's inverted command after both: the button counts at the next frame or the
+  // record's end, unless a field of the frame was wrong
   // TRLC-LINKS: REQ-DSO-278
   const flush = () => { if (s.cur && s.cur.cmd >= 0) irButton(s, s.cur); s.cur = null; };
   for (const sp of spans) {
@@ -762,7 +762,6 @@ function irSpans(s, spans, tOf) {
     if (!m) continue;
     if (m[1] === "A") s.cur.addr = sp.val;
     else s.cur.cmd = sp.val;
-    if (s.cur.addr >= 0 && s.cur.cmd >= 0) { irButton(s, s.cur); s.cur = null; }
   }
   flush();
 }
@@ -775,7 +774,7 @@ function irSpans(s, spans, tOf) {
 function irUnits(s, u, t, note) {
   if (note === "REP") { if (s.lastBtn) { s.lastBtn.repeats++; s.lastBtn.t = t; } return; }
   let addr = -1, cmd = -1;
-  if (note === "LDR" && u.length >= 3) { addr = u[1] === (~u[0] & 0xff) ? u[0] : u[0] | (u[1] << 8); cmd = u[2]; }
+  if (note === "LDR" && u.length >= 3 && !(u.length > 3 && u[3] !== (~u[2] & 0xff))) { addr = u[1] === (~u[0] & 0xff) ? u[0] : u[0] | (u[1] << 8); cmd = u[2]; }
   else if (note === "SIRC" && u.length >= 2) { cmd = u[0]; addr = u[1]; }
   else if (note === "RC5" && u.length >= 2) { addr = u[0]; cmd = u[1]; }
   if (cmd >= 0) irButton(s, { name: note, addr, cmd, t });
@@ -1026,13 +1025,16 @@ function wiegandSpans(s, spans, tOf) {
   let cur = null;
   // a card counts at its frame's end, its last parity bit read
   // TRLC-LINKS: REQ-DSO-278
-  const done = () => { if (cur && cur.card >= 0) wiegandCard(s, cur); cur = null; };
+  const done = () => { if (cur && cur.card >= 0 && cur.fac >= 0) wiegandCard(s, cur); cur = null; };
+  // a frame of another length is written in bytes ("C4"), which are no fields
+  // TRLC-LINKS: REQ-DSO-278
+  const fields = (c) => c.bits === 26 || c.bits === 34;
   for (const sp of spans) {
     if (sp.kind === "sof") { done(); cur = { bits: 0, fac: -1, card: -1, t: tOf(sp.i0) }; continue; }
     if (!cur) continue;
     if (sp.kind === "rw") cur.bits = sp.val;
-    if (sp.kind === "data" && sp.text.startsWith("F")) cur.fac = sp.val;
-    if (sp.kind === "data" && sp.text.startsWith("C")) cur.card = sp.val;
+    if (sp.kind === "data" && fields(cur) && sp.text.startsWith("F")) cur.fac = sp.val;
+    if (sp.kind === "data" && fields(cur) && sp.text.startsWith("C")) cur.card = sp.val;
     if (sp.kind.endsWith("-error")) cur = null;
   }
   done();

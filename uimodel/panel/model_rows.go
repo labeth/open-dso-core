@@ -27,9 +27,6 @@ import (
 // the extra decoders, mask frames and tolerance, the master).
 
 // Tab indexes, in the standard order.
-// titleTrigger is the name of the trigger's sheet, drawer and row.
-const titleTrigger = "Trigger"
-
 const (
 	tabTrig = iota
 	tabCh1
@@ -52,6 +49,7 @@ const (
 // Tab ids the code names (the sheets' tabs are built in init), and the
 // relevance reasons several rows share.
 const (
+	titleTrig   = "Trigger"
 	tabIDTrig   = "trig"
 	tabIDTime   = "time"
 	tabIDMeas   = "meas"
@@ -218,7 +216,7 @@ var (
 // TRLC-LINKS: REQ-DSO-212
 func init() {
 	sheetTabs = [numTabs]*tab{
-		{id: tabIDTrig, name: "TRIG", title: titleTrigger, key: "Trig Menu", rows: trigRows()},
+		{id: tabIDTrig, name: "TRIG", title: titleTrig, key: "Trig Menu", rows: trigRows()},
 		{id: "ch1", name: "CH1", title: "Channel 1", key: "1", rows: chanRows(0)},
 		{id: "ch2", name: "CH2", title: "Channel 2", key: "2", rows: chanRows(1)},
 		{id: "ch3", name: "CH3", title: "Channel 3", key: "3", rows: chanRows(2)},
@@ -808,7 +806,7 @@ func acqRows() []*row {
 			if s.st.PeakWhy != "" {
 				o[3].t = noPeakHere
 			}
-			if isSRAM(s) {
+			if isSRAM(s) && s.absentWhy(featPrecision) == "" {
 				o = append(o, opt{4, "Precision"})
 			}
 			return o
@@ -1842,6 +1840,43 @@ func i2cMatchRows(serialBus func(*sv) bool) (addr, dir *row) {
 	return addr, dir
 }
 
+// isSPI reports SPI as the decoder.
+// TRLC-LINKS: REQ-DSO-214
+func isSPI(s *sv) bool { return s.decProto == framecalc.ProtoSPI }
+
+// spiRows are SPI's own rows: its clock mode and its bit order.
+// TRLC-LINKS: REQ-DSO-214
+func spiRows() (spiMode, bitOrder *row) {
+	spiMode = &row{
+		id: "bus.spi_mode", label: "SPI mode", kind: wsview.Enum, help: "Clock polarity and phase (CPOL, CPHA).",
+		rel: isSPI, why: "Protocol = SPI", opts: staticOpts([]opt{{0, "0"}, {1, "1"}, {2, "2"}, {3, "3"}}),
+		get: func(s *sv) int { return b2ic(s.decCPOL)<<1 | b2ic(s.decCPHA) },
+		set: func(c *Controller, v int) error {
+			c.mu.Lock()
+			c.decCPOL, c.decCPHA = v&2 != 0, v&1 != 0
+			c.auto = autoWatch{} // set by hand
+			c.mu.Unlock()
+			c.syncSerialBus()
+			return nil
+		},
+	}
+	bitOrder = &row{
+		id: "bus.bit_order", label: "Bit order", kind: wsview.Enum, help: "Which bit of an SPI word comes first.",
+		rel: isSPI, why: "Protocol = SPI", opts: staticOpts([]opt{{0, "MSB first"}, {1, "LSB first"}}),
+		get: func(s *sv) int { return b2ic(s.decLSB) },
+		set: func(c *Controller, v int) error {
+			c.mu.Lock()
+			c.decLSB = v == 1
+			c.auto = autoWatch{} // set by hand
+			c.mu.Unlock()
+			c.syncSerialBus()
+			return nil
+		},
+	}
+	bitOrder.def = func(c *Controller) error { return bitOrder.set(c, 0) }
+	return spiMode, bitOrder
+}
+
 // busTabRows are the BUS tab's rows: the decoder, its stream, the lines,
 // the serial trigger's match and the layers.
 // TRLC-LINKS: REQ-DSO-214
@@ -1941,7 +1976,6 @@ func busTabRows() []*row {
 		def:  func(c *Controller) error { return c.setDecRole(true, 0) },
 	}
 	isI2C := func(s *sv) bool { return s.decProto == framecalc.ProtoI2C }
-	isSPI := func(s *sv) bool { return s.decProto == framecalc.ProtoSPI }
 	scl := &row{
 		id: "bus.scl", label: "SCL", kind: wsview.Enum, hdr: "I2C", help: "I2C clock channel.",
 		rel: isI2C, why: "Protocol = I2C", opts: chanOpts,
@@ -1969,33 +2003,7 @@ func busTabRows() []*row {
 		get: func(s *sv) int { return s.decChB },
 		set: func(c *Controller, v int) error { return c.setDecRole(false, v) },
 	}
-	spiMode := &row{
-		id: "bus.spi_mode", label: "SPI mode", kind: wsview.Enum, help: "Clock polarity and phase (CPOL, CPHA).",
-		rel: isSPI, why: "Protocol = SPI", opts: staticOpts([]opt{{0, "0"}, {1, "1"}, {2, "2"}, {3, "3"}}),
-		get: func(s *sv) int { return b2ic(s.decCPOL)<<1 | b2ic(s.decCPHA) },
-		set: func(c *Controller, v int) error {
-			c.mu.Lock()
-			c.decCPOL, c.decCPHA = v&2 != 0, v&1 != 0
-			c.auto = autoWatch{} // set by hand
-			c.mu.Unlock()
-			c.syncSerialBus()
-			return nil
-		},
-	}
-	bitOrder := &row{
-		id: "bus.bit_order", label: "Bit order", kind: wsview.Enum, help: "Which bit of an SPI word comes first.",
-		rel: isSPI, why: "Protocol = SPI", opts: staticOpts([]opt{{0, "MSB first"}, {1, "LSB first"}}),
-		get: func(s *sv) int { return b2ic(s.decLSB) },
-		set: func(c *Controller, v int) error {
-			c.mu.Lock()
-			c.decLSB = v == 1
-			c.auto = autoWatch{} // set by hand
-			c.mu.Unlock()
-			c.syncSerialBus()
-			return nil
-		},
-	}
-	bitOrder.def = func(c *Controller) error { return bitOrder.set(c, 0) }
+	spiMode, bitOrder := spiRows()
 	serialBus := func(s *sv) bool { return s.hasSerial && s.decProto != framecalc.ProtoOff }
 	match := &row{
 		id: "bus.match", label: "Match bytes", kind: wsview.Bytes, hdr: "SERIAL TRIGGER",

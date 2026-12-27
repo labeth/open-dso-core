@@ -197,8 +197,9 @@ var TriggerParts = []string{"zones"}
 
 // Features names what is no part of its own a profile may give an absent
 // reason for, so the panel says why where the user looks for it: the deep
-// record memory, SOUND's audio stream and BUS's Stream view.
-var Features = []string{"deep-memory", "sound", "bus-stream"}
+// record memory, SOUND's audio stream, BUS's Stream view and the precision
+// acquisition mode.
+var Features = []string{"deep-memory", "sound", "bus-stream", "precision"}
 
 // ReadoutParts names what a readout may lack with a reason in
 // Profile.Absent. It is the board's matter: no user looks for it, so it is

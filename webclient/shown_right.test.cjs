@@ -69,19 +69,6 @@ function frameOf(volts, perCode, cpd, more = {}) {
   assert.ok(!/\$\("lvl"\)\.value = st\.trig_volts/.test(between('app_core.js', 'function applyStatus', body.slice(0, 40))), 'not set before its range');
 }
 
-// ---- a peak-detect frame's spectrum has its own frequencies, live or held
-{
-  const f = { peak_detect: true, seq: 1, c1: new Float32Array(4096) };
-  for (let i = 0; i < 2048; i++) { const v = 128 + 50 * Math.sin(2 * Math.PI * 1000 * i * 2e-5); f.c1[2 * i] = v - 1; f.c1[2 * i + 1] = v + 1; } // a bucket of 20 us
-  for (const raw of [false, true]) {
-    const c = page({ ...require('./peaks.js'), frame: f, fftRaw: { ...f, sample_s: 1e-5 }, specMemo: { 1: {} }, fftWin: 0, frameDtS: () => 1e-5, chanNums: () => [1], fftUseRaw: () => raw, capturedPart: (x, n) => x['c' + n] },
-      src('binframe.js'), ...['peakSrcCh', 'peakNyq', 'gapFill', 'pairMids', 'fftBandHz', 'fftDroopHz', 'spectrumFor'].map((n) => func('app_fft.js', n)), 'const FFT_MAX = 8192;');
-    assert.equal(Math.round(c.peakNyq()), 25e3, `raw ${raw}: two values a bucket, one point of the spectrum`);
-    const s = c.spectrumFor(1), p = require('./peaks.js').detectPeaks(s, { maxPeaks: 1 })[0];
-    assert.ok(Math.abs(p.freq - 1000) < 20, `raw ${raw}: a tone of 1 kHz at ${p.freq} Hz`);
-  }
-}
-
 // ---- a channel switched on the page while the scope is lost is as the scope has it
 (async () => {
   const tog = {}, seen = [];

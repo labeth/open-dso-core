@@ -230,6 +230,25 @@ function uartWave(packets, baud, dt, stop, breakS) {
   assert.equal(t.text, "Hi\nthere?·", "CR LF one line, the escape dropped, backspace, a dot for a control byte");
 }
 
+// ---- a reading is of one frame that checked: nothing is mixed in from the next
+{
+  // TRLC-LINKS: REQ-DSO-278
+  const sp = (kind, text, val) => ({ i0: 0, i1: 1, kind, text, val });
+  const ir = c.visNew("irnec"), whole = [sp("sof", "LDR", 0), sp("data", "A04", 4), sp("data", "FB", 0xfb), sp("data", "C16", 0x16), sp("data", "E9", 0xe9)];
+  c.visIngest(ir, { spans: [...whole, sp("sof", "LDR", 0), sp("data", "A05", 5), sp("data", "FA", 0xfa), sp("data", "C17", 0x17), sp("frame-error", "!00", 0)] }, 0, 1);
+  assert.equal(ir.lastBtn.cmd, 0x16, "a button whose inverse is wrong is none"); assert.equal(ir.buttons.size, 1);
+  c.visIngestUnits(ir, [5, 0xfa, 0x17, 0], 1, "LDR");
+  assert.equal(ir.buttons.size, 1, "nor in the stream");
+  const w = c.visNew("wiegand");
+  c.visIngest(w, { spans: [sp("sof", "", 0), sp("rw", "26b", 26), sp("parity-error", "!F7", 7), sp("data", "C9", 9), sp("sof", "", 0), sp("rw", "32b", 32), sp("data", "F0", 0xf0), sp("data", "C4", 0xc4)] }, 0, 1);
+  assert.equal(w.lastCard, null, "a facility whose parity is wrong, and bytes, are no card");
+  const d = c.visNew("dcf77"), minute = [sp("sof", "", 0), sp("data", "MIN59", 0x59), sp("data", "HR23", 0x23)];
+  c.visIngest(d, { spans: [...minute, sp("sof", "", 0), sp("data", "MIN0", 0)] }, 0, 1);
+  assert.equal(d.time, "23:59", "the next minute waits for its hour");
+  c.visIngest(d, { spans: [sp("sof", "", 0), sp("data", "MIN0", 0), sp("data", "HR0", 0)] }, 0, 1);
+  assert.equal(d.time, "00:00");
+}
+
 // ---- CAN with a DBC file: Intel and Motorola signals, signed, scaled
 {
   const dbc = 'BO_ 291 Engine: 8 ECU\n SG_ Rpm : 0|16@1+ (0.25,0) [0|16383] "rpm" X\n SG_ Temp : 23|8@0- (1,-40) [-40|215] "C" X\n';

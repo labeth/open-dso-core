@@ -578,7 +578,8 @@ func visCaliperReading(spans []decode.Span) (string, string, bool) {
 	return "", "", false
 }
 
-// visWiegandReading is the newest card: its number, facility and length.
+// visWiegandReading is the newest card: its number, facility and length. A frame
+// of another length has no such fields: its bytes ("C4") are none.
 // TRLC-LINKS: REQ-DSO-281
 func visWiegandReading(spans []decode.Span) (string, string, bool) {
 	return visLastWhole(spans, func(frame []decode.Span) (string, string, bool) {
@@ -586,6 +587,9 @@ func visWiegandReading(spans []decode.Span) (string, string, bool) {
 		for _, sp := range frame {
 			switch {
 			case sp.Kind == "rw":
+				if sp.Val != 26 && sp.Val != 34 {
+					return "", "", false
+				}
 				bits = sp.Text
 			case sp.Kind == kindData && strings.HasPrefix(sp.Text, "F"):
 				fac = sp.Text[1:]
@@ -593,7 +597,7 @@ func visWiegandReading(spans []decode.Span) (string, string, bool) {
 				card = sp.Text[1:]
 			}
 		}
-		return "card " + card, bits + " · facility " + fac, card != ""
+		return "card " + card, bits + " · facility " + fac, card != "" && fac != ""
 	})
 }
 
