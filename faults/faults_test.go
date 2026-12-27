@@ -29,7 +29,7 @@ func TestAFaultIsKept(t *testing.T) {
 		before, _ := Seen()
 		var wg sync.WaitGroup
 		k.Go("one", func() { panic("first") })
-		k.GoIn(&wg, "two", func() { var x []int; _ = x[len(log)+3] })
+		k.GoIn(&wg, "two", func() { x, i := []int{}, 3; _ = x[i] })
 		k.After(time.Second, "three", func() { panic("third") })
 		wg.Wait()
 		time.Sleep(2 * time.Second)
