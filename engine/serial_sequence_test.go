@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/labeth/open-dso-core/decode"
@@ -119,5 +120,29 @@ func TestWordOpening(t *testing.T) {
 	far := []decode.Span{{I0: 0, I1: 10, Kind: "addr"}, {I0: 200, I1: 290, Kind: "data"}}
 	if at := wordOpening(far, 200); at != 200 {
 		t.Fatalf("a label far before the field taken: %d", at)
+	}
+}
+
+// A pattern that stands twice in one I2C transaction is found at the place the
+// hardware fired on, the one nearest the target, whichever that is; one that
+// follows in a transaction not asked for is passed over.
+// TRLC-LINKS: REQ-DSO-013
+func TestAPatternTwiceInOneI2CTransaction(t *testing.T) {
+	data := func(at int, vals ...int) (out []decode.Span) {
+		for i, v := range vals {
+			out = append(out, decode.Span{Kind: SpanData, I0: at + 10*i, I1: at + 10*i + 9, Val: v})
+		}
+		return out
+	}
+	open := func(at, addr int) []decode.Span {
+		return []decode.Span{{Kind: spanStart, I0: at, I1: at + 1}, {Kind: "addr", I0: at + 2, I1: at + 9, Val: addr}, {Kind: "rw", I0: at + 9, I1: at + 10, Text: "W"}}
+	}
+	sp := slices.Concat(open(0, 0x24), data(10, 1, 2, 7, 1, 2, 7, 1, 2), open(100, 0x30), data(110, 1, 2), open(200, 0x24), data(210, 1, 2))
+	wild := []PatternElem{{Kind: PatternData, Value: 1, Mask: 0xff}, {Kind: PatternData}, {Kind: PatternData, Value: 7, Mask: 0}}
+	for _, tc := range []struct{ target, want int }{{0, 10}, {38, 40}, {60, 70}, {112, 70}, {205, 210}} {
+		p := SerialParams{Proto: SerI2C, Addr: 0x24, RW: 2, Pattern: wild[:2]}
+		if ok, at := SerialMatchSpans(sp, p, AnchorSpan{Target: tc.target, Hi: 1000}); !ok || at != tc.want {
+			t.Errorf("target %d: found %v at %d, want %d", tc.target, ok, at, tc.want)
+		}
 	}
 }

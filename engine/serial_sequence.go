@@ -3,6 +3,8 @@
 package engine
 
 import (
+	"math"
+
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/hal/prototrig"
 )
@@ -149,6 +151,12 @@ func startWithin(elems []PatternElem, state []int, at int) {
 // counts only data in transactions whose address and direction match.
 // TRLC-LINKS: REQ-DSO-013
 func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
+	return matchSequence(sp, p, math.MinInt)
+}
+
+// matchSequence is MatchSequence's first match that opens after sample after.
+// TRLC-LINKS: REQ-DSO-013
+func matchSequence(sp []decode.Span, p SerialParams, after int) (bool, int) {
 	elems := PatternOf(p)
 	if len(elems) == 0 {
 		return false, -1
@@ -241,7 +249,7 @@ func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
 				state[k] = -1
 			}
 		}
-		if at := state[len(elems)-1]; at >= 0 {
+		if at := state[len(elems)-1]; at >= 0 && sp[at].I0 > after {
 			if !qualify {
 				return true, sp[at].I0
 			}

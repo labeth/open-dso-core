@@ -206,7 +206,18 @@ func pickSerialMatch(sp []decode.Span, p SerialParams, match func([]decode.Span,
 			break
 		}
 		var more bool
-		if more, anchor = match(sp[k:], p); !more || anchor < 0 {
+		if p.Proto == SerI2C && SequenceNeeded(p) {
+			// a pattern may stand twice in one transaction: from its address on,
+			// which selects it
+			open := k - 1
+			for open > 0 && sp[open].Kind != "addr" {
+				open--
+			}
+			more, anchor = matchSequence(sp[open:], p, anchor)
+		} else {
+			more, anchor = match(sp[k:], p)
+		}
+		if !more || anchor < 0 {
 			break
 		}
 	}
