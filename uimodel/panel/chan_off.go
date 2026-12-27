@@ -242,7 +242,7 @@ func (c *Controller) settle() (stopped [maxChans]string, shown [maxChans]chanRea
 		case ch < c.nch && (!w.seen || w.sampled[ch]):
 			stopped[ch] = c.stopReaders(ch, r, on)
 			w.lost[ch] = w.lost[ch] || r&readDecode != 0
-			reads[ch] = r & readFFT // all channels off: it had nowhere to go
+			reads[ch] = c.chanReaders()[ch] & readFFT // all channels off: it had nowhere to go; moved, a source set to it next is new
 		case ch < c.nch && r&^w.reads[ch] != 0:
 			c.showChan(ch, true)
 			sampled[ch], shown[ch] = true, r&^w.reads[ch]
