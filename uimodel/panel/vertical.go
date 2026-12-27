@@ -48,15 +48,18 @@ func (c *Controller) vpos(ch int) int {
 	return ladderPos(c.ladder(ch), c.fe.VdivV(ch))
 }
 
-// ladderPos is the step of l at V/div v, the first one when none is.
+// ladderPos is the step of l nearest to V/div v by their ratio, the first one
+// for none. No step is v itself behind some probes: 100 mV times 3 and divided
+// by it again is another number.
 // TRLC-LINKS: REQ-DSO-212
 func ladderPos(l []vstep, v float64) int {
+	best, off := 0, math.Inf(1)
 	for i, s := range l {
-		if s.vdiv == v {
-			return i
+		if d := math.Abs(math.Log(s.vdiv / v)); d < off { // never for a v that is none
+			best, off = i, d
 		}
 	}
-	return 0
+	return best
 }
 
 // vstepOf is channel ch's V/div step now.
