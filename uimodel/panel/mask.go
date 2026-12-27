@@ -173,6 +173,11 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	shown := c.ui.touch
 	c.mu.Unlock()
 	defer c.maskGrown.Store(nil)
+	defer c.failed(func() {
+		if !c.maskCleared(gen) {
+			c.maskNone("MASK: build failed - " + errFault.Error())
+		}
+	})
 	why := ""
 	unlocked, newest := 0, time.Now() // the captures not taken, and when the last capture came
 	for got < n && !clipped && why == "" && !c.maskCleared(gen) {

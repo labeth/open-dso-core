@@ -150,10 +150,10 @@ func (d *display) runTouch(stop <-chan struct{}, scr TouchScreen) {
 func (g *touchLoop) run(frames touchFrames, stop <-chan struct{}) {
 	t := time.NewTicker(touchTick)
 	defer t.Stop()
+	defer g.setLight(true) // after a fault too: the loop that begins again takes it for on
 	for {
 		select {
 		case <-stop:
-			g.setLight(true)
 			return
 		case <-t.C:
 			if now := time.Now(); !now.Before(g.rest) {

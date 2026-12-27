@@ -108,15 +108,22 @@ func (w *tokenWriter) run(stop <-chan struct{}) {
 			return
 		case <-tick.C:
 		}
-		w.mu.Lock()
-		now := time.Now()
-		if late := now.Sub(w.seen); !w.seen.IsZero() && late >= stallNoted {
-			w.logf("health: the token's writer waited %v for the core; meanwhile the program read %d pages from the disk", late.Round(time.Millisecond), diskFaults()-w.read)
-		}
-		w.seen, w.read = now, diskFaults()
-		w.write(now)
-		w.mu.Unlock()
+		w.pass(time.Now())
 	}
+}
+
+// pass writes the token when it is due, and says when the writer came late. The
+// lock is let go whatever happens in it: run begins again after a fault, and the
+// scope's end needs the lock too (ended).
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-1101
+func (w *tokenWriter) pass(now time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if late := now.Sub(w.seen); !w.seen.IsZero() && late >= stallNoted {
+		w.logf("health: the token's writer waited %v for the core; meanwhile the program read %d pages from the disk", late.Round(time.Millisecond), diskFaults()-w.read)
+	}
+	w.seen, w.read = now, diskFaults()
+	w.write(now)
 }
 
 // beaten hears the owner's heartbeat, on the owner: when the last token is

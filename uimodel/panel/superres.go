@@ -87,6 +87,11 @@ func (c *Controller) srKick() bool {
 // srSeeder seeds stacks until no newer request waits; a failed seed says why.
 // TRLC-LINKS: REQ-DSO-140
 func (c *Controller) srSeeder() {
+	defer c.failed(func() { // or no later stack would be seeded
+		c.mu.Lock()
+		c.srSeeding, c.srSeederOn, c.srStatus = false, false, errFault.Error()
+		c.mu.Unlock()
+	})
 	for {
 		c.mu.Lock()
 		if !c.srSeeding { // Off came before this seed began: nothing to seed
@@ -481,6 +486,14 @@ func (c *Controller) srLoop(stop chan struct{}, st *superres.Stack, span srSpan,
 	tick := time.NewTicker(25 * time.Millisecond)
 	defer tick.Stop()
 	var buf1, buf2 []uint8 // the frame copies' storage, reused (srFrameCopy)
+	defer c.failed(func() {
+		c.mu.Lock()
+		mine := c.srActive && !c.srFPGABusy && c.srStack == st
+		c.mu.Unlock()
+		if mine {
+			c.srCancel(errFault.Error())
+		}
+	})
 	for {
 		select {
 		case <-stop:

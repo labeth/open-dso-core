@@ -610,13 +610,13 @@ func (c *Controller) InjectAutoFor(id string) bool {
 	case c.inject <- func() {
 		c.mu.Lock()
 		c.autoFor = ws + 1
-		c.apiDepth++ // the menus on the scope stay
 		c.mu.Unlock()
-		c.button(KeyAuto)
-		c.mu.Lock()
-		c.autoFor = 0
-		c.apiDepth--
-		c.mu.Unlock()
+		defer func() {
+			c.mu.Lock()
+			c.autoFor = 0
+			c.mu.Unlock()
+		}()
+		_ = c.runApart(func(*Controller) error { c.button(KeyAuto); return nil }) // the menus on the scope stay
 	}:
 		return true
 	default:
