@@ -26,8 +26,9 @@ if (typeof ResizeObserver === "function") {
 }
 // Claim single-active-client control, THEN start polling (opening a second
 // browser supersedes us — we show a "refresh to reclaim" overlay and stop).
-fetch("/api/claim", { method: "POST" }).then(r => r.json()).then(j => { myEpoch = j.epoch || 0; }).catch(() => {})
+ask("/api/claim", { method: "POST" }, ASK_READ_MS).then(r => r.json()).then(j => { myEpoch = j.epoch || 0; }).catch(() => {})
   .finally(() => {
+    if (webdec.worker) webdec.worker.postMessage({ epoch: myEpoch }); // started before the claim
     pollFrameBin();   // the only frame transport (binframe.js is an embedded asset)
     pollStatus();
   });

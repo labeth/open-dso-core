@@ -45,9 +45,10 @@ const (
 	kbKeyClear = "CLR"
 )
 
-// kbGrid is a key set's keys, row by row.
+// kbGrid is a key set's keys, row by row; the special tokens are those the
+// receivers of the engine's protocol proto send (0: every one).
 // TRLC-LINKS: REQ-DSO-013
-func kbGrid(set int) [][]string {
+func kbGrid(set, proto int) [][]string {
 	switch set {
 	case kbText:
 		var rows [][]string
@@ -63,8 +64,9 @@ func kbGrid(set int) [][]string {
 		return rows
 	case kbSpecial:
 		return [][]string{
-			{"??", "ERR", "CR", "LF"},
-			{"NUL", kbKeyLeft, kbKeyRight, kbKeyClear},
+			append([]string{"??"}, kbTokens(proto)...),
+			{"CR", "LF", "NUL"},
+			{kbKeyLeft, kbKeyRight, kbKeyClear},
 		}
 	}
 	return [][]string{
@@ -74,9 +76,27 @@ func kbGrid(set int) [][]string {
 	}
 }
 
+// kbTokens are the tokens beside a unit's value that a match on the engine's
+// protocol proto takes (0: no bus is decoded, every one).
+// TRLC-LINKS: REQ-DSO-013
+func kbTokens(proto int) []string {
+	var out []string
+	for _, t := range []string{"ERR", "SOF", "CMD", "STS"} {
+		_, pat, _ := compileTokens([]string{t})
+		if t == "STS" && proto != engine.SerMIDI && proto != 0 {
+			continue // any bus takes it, a byte of 80 and up; only MIDI has a name for it
+		}
+		if engine.SerialRefusal(engine.SerialParams{Proto: proto, Pattern: pat}) == "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // matchEditor is the editor's state (guarded by Controller.mu).
 type matchEditor struct {
 	open     bool
+	proto    int // the engine's protocol the match is for, 0 none
 	set      int
 	row, col int
 	toks     []string // pattern tokens, web syntax
@@ -99,16 +119,18 @@ type MatchEditorView struct {
 	Msg      string
 }
 
-// tokensOf renders a trigger's match as editor tokens.
+// tokensOf renders a trigger's match as editor tokens: a unit wider than a byte
+// as its bytes, a UART's or Manchester's of more than 8 bits in all its digits.
 // TRLC-LINKS: REQ-DSO-013
 func tokensOf(p engine.SerialParams) []string {
+	p = engine.SplitUnits(p)
 	if len(p.Pattern) == 0 {
 		if len(p.Bytes) == 0 {
 			return nil
 		}
 		out := make([]string, len(p.Bytes))
 		for i, b := range p.Bytes {
-			out[i] = hexTok[b&0xff]
+			out[i] = hexUnit(b)
 		}
 		return out
 	}
@@ -121,6 +143,8 @@ func tokensOf(p engine.SerialParams) []string {
 			out = append(out, "SOF")
 		case e.Mask&engine.MILCommand != 0 && e.Value&engine.MILCommand != 0:
 			out = append(out, "CMD")
+		case e.Mask > 0xff:
+			out = append(out, wideTok(e.Value, e.Mask))
 		case e.Mask&0xff == 0x80 && e.Value&0x80 != 0:
 			out = append(out, "STS")
 		case e.Mask&0xff == 0:
@@ -134,6 +158,28 @@ func tokensOf(p engine.SerialParams) []string {
 		}
 	}
 	return out
+}
+
+// hexUnit is a unit in two hex digits, or all it takes.
+// TRLC-LINKS: REQ-DSO-013
+func hexUnit(v int) string {
+	if v >= 0 && v <= 0xff {
+		return hexTok[v]
+	}
+	return fmt.Sprintf("%X", v)
+}
+
+// wideTok is a unit of more than 8 bits as a token: a digit of each four bits
+// of its mask, ? where the mask has none of them.
+// TRLC-LINKS: REQ-DSO-013
+func wideTok(v, mask int) string {
+	b := []byte(fmt.Sprintf("%0*X", len(strconv.FormatInt(int64(mask), 16)), v&mask))
+	for i := range b {
+		if mask>>(4*(len(b)-1-i))&0xf == 0 {
+			b[i] = '?'
+		}
+	}
+	return string(b)
 }
 
 // hexTok is each byte as a match token: two upper-case hex digits.
@@ -150,7 +196,7 @@ var midiStatus = engine.PatternElem{Kind: 2, Value: 0x80, Mask: 0x80}
 
 // compileTokens turns editor tokens into the trigger's match, as the web's
 // stParsePattern does: plain hex stays a byte list; any wildcard or error
-// makes a token pattern.
+// makes a token pattern. A UART's or Manchester's unit has up to four digits.
 // TRLC-LINKS: REQ-DSO-013
 func compileTokens(toks []string) (bytes []int, pattern []engine.PatternElem, err error) {
 	plain := true
@@ -165,23 +211,24 @@ func compileTokens(toks []string) (bytes []int, pattern []engine.PatternElem, er
 			plain = false
 			continue
 		}
-		if len(t) < 1 || len(t) > 2 {
+		if len(t) < 1 || len(t) > 4 {
 			return nil, nil, fmt.Errorf("bad token %q", t)
 		}
-		v, perr := strconv.ParseUint(strings.ReplaceAll(t, "?", "0"), 16, 8)
+		v, perr := strconv.ParseUint(strings.ReplaceAll(t, "?", "0"), 16, 16)
 		if perr != nil {
 			return nil, nil, fmt.Errorf("bad token %q", t)
 		}
-		mask := 0xff
-		switch {
-		case t == "??" || t == "?":
-			mask = 0
-		case len(t) == 2 && t[1] == '?':
-			mask = 0xf0
-		case len(t) == 2 && t[0] == '?':
-			mask = 0x0f
+		mask := 0 // the bits of its digits; a lone digit is a byte below 16
+		for _, d := range t {
+			mask <<= 4
+			if d != '?' {
+				mask |= 0xf
+			}
 		}
-		if mask != 0xff {
+		if len(t) == 1 && mask != 0 {
+			mask = 0xff
+		}
+		if strings.Contains(t, "?") {
 			plain = false
 		}
 		pattern = append(pattern, engine.PatternElem{Kind: 2, Value: int(v), Mask: mask})
@@ -212,7 +259,11 @@ func (c *Controller) setMatchTokens(toks []string) error {
 	}
 	p := se.SerialConfig()
 	p.Bytes, p.Pattern = b, pat
-	if p = c.serialBus(p); !engine.WholeUnits(p) {
+	p = c.serialBus(p)
+	if why := engine.SerialRefusal(p); why != "" && c.canArmSerial() {
+		return errors.New(why)
+	}
+	if !engine.WholeUnits(p) {
 		return errors.New("these bytes make no whole word of this bus: type every byte of it, ?? for any")
 	}
 	se.SetSerialParams(p)
@@ -228,7 +279,11 @@ func (c *Controller) openMatchSub() {
 	}
 	c.mu.Lock()
 	c.ui.edit = false
-	c.kb = matchEditor{open: true, toks: toks, cur: len(toks)}
+	proto := 0
+	if serialProto(c.decProto) {
+		proto = c.decProto - 1 // the engine's numbering is the panel's less one
+	}
+	c.kb = matchEditor{open: true, proto: proto, toks: toks, cur: len(toks)}
 	c.ui.sub = subMatch
 	c.mu.Unlock()
 }
@@ -252,7 +307,7 @@ func (c *Controller) MatchEditor() MatchEditorView {
 		}
 	}
 	return MatchEditorView{
-		Open: true, Set: kbSetNames[k.set], Keys: kbGrid(k.set), Row: k.row, Col: k.col,
+		Open: true, Set: kbSetNames[k.set], Keys: kbGrid(k.set, k.proto), Row: k.row, Col: k.col,
 		Toks: k.toks, Cur: k.cur, Typing: k.typing, Proto: proto, Msg: k.msg,
 	}
 }
@@ -265,7 +320,7 @@ func (c *Controller) matchKeys() []fkey {
 	k := c.kb
 	c.mu.Unlock()
 	key := "-"
-	if g := kbGrid(k.set); k.row < len(g) && k.col < len(g[k.row]) {
+	if g := kbGrid(k.set, k.proto); k.row < len(g) && k.col < len(g[k.row]) {
 		key = g[k.row][k.col]
 	}
 	if key == " " {
@@ -298,7 +353,7 @@ func (c *Controller) matchMoveKey(n int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	k := &c.kb
-	g := kbGrid(k.set)
+	g := kbGrid(k.set, k.proto)
 	total, idx := 0, 0
 	for r, row := range g {
 		if r == k.row {
@@ -340,7 +395,7 @@ func (c *Controller) matchTypeKey() {
 	c.mu.Lock()
 	k := &c.kb
 	k.msg = ""
-	if g := kbGrid(k.set); k.row < len(g) && k.col < len(g[k.row]) {
+	if g := kbGrid(k.set, k.proto); k.row < len(g) && k.col < len(g[k.row]) {
 		k.press(g[k.row][k.col])
 	}
 	c.mu.Unlock()
@@ -433,7 +488,7 @@ func (k *matchEditor) press(key string) {
 			insert("0A")
 		case "NUL":
 			insert("00")
-		default: // ?? and ERR are tokens as they are
+		default: // ??, ERR, SOF, CMD and STS are tokens as they are
 			insert(key)
 		}
 		k.typing = false
@@ -455,16 +510,46 @@ func (k *matchEditor) press(key string) {
 
 // ---- the byte picker ----
 
-// pickFrom builds the picker's bytes from packets, starting at packet start.
+// pickBytes is how many decoded bytes the picker offers.
+const pickBytes = 256
+
+// pickPackets are the packets of rows the picker offers around packet at:
+// whole ones, as many of pickBytes as there are, half of them before it.
+// TRLC-LINKS: REQ-DSO-214
+func pickPackets(rows [][]string, at int) (from, to int) {
+	from, to = at, min(at+1, len(rows))
+	n := 0
+	for _, r := range rows[from:to] {
+		n += len(r)
+	}
+	before := func(most int) {
+		for from > 0 && n+len(rows[from-1]) <= most {
+			from--
+			n += len(rows[from])
+		}
+	}
+	before(pickBytes / 2)
+	for to < len(rows) && n+len(rows[to]) <= pickBytes {
+		n += len(rows[to])
+		to++
+	}
+	before(pickBytes)
+	return from, to
+}
+
+// pickFrom builds the picker's bytes from the packets around packet startPkt,
+// starting at it.
 // TRLC-LINKS: REQ-DSO-214
 func pickFrom(rows [][]string, starts []bool, startPkt int, proto string) pickState {
 	p := pickState{unit: pickUnitOf(proto), proto: proto}
-	for i, toks := range rows {
+	from, to := pickPackets(rows, clampInt(startPkt, 0, max(0, len(rows)-1)))
+	for i := from; i < to; i++ {
+		toks := rows[i]
 		if i == startPkt {
 			p.start = len(p.toks)
 		}
 		for j, t := range toks {
-			if len(p.toks) < 256 {
+			if len(p.toks) < pickBytes {
 				p.toks = append(p.toks, wsview.PickTok{Text: t, Start: j == 0 && (i > 0 || starts[0])})
 			}
 		}

@@ -374,6 +374,7 @@ func (c *Controller) finish(id ID, state State, cause error, lineMode bool) {
 func (c *Controller) refreshLocked() {
 	v, t := &c.view, c.t
 	v.Lines, v.Events, v.Units, v.Lost, v.Errors = t.Count(), t.Events, t.Units, t.Lost, t.Errors
+	v.Gone = t.Base()
 	v.Checked, v.CheckedAs = t.Checked()
 	v.Health = t.Health
 	v.TriggerLine = t.TriggerLine()
@@ -393,19 +394,22 @@ func (c *Controller) refreshLocked() {
 	}
 }
 
-// Window formats rows transcript lines starting at top; top < 0 (or past the
-// end) shows the newest lines.
-// TRLC-LINKS: REQ-DSO-018
-func (c *Controller) Window(rows, top int) Page {
+// Window formats rows transcript lines starting at line, counted from the
+// stream's first, so a line shown stays where it is while older ones are
+// dropped; line < 0 (or past the end) shows the newest lines, a line no longer
+// held the oldest held.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) Window(rows, line int) Page {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t := c.t
 	total := t.Count()
-	if top < 0 || top > total-rows {
+	top := max(line-t.Base(), 0)
+	if line < 0 || top > total-rows {
 		top = total - rows
 	}
 	top = max(top, 0)
-	p := Page{Top: top, Total: total, TriggerLine: t.TriggerLine(), Header: t.Header()}
+	p := Page{Top: top, Total: total, Gone: t.Base(), TriggerLine: t.TriggerLine(), Header: t.Header()}
 	p.Lines = make([]string, 0, max(0, min(total, top+rows)-top))
 	for i := top; i < min(total, top+rows); i++ {
 		p.Lines = append(p.Lines, t.Format(i))

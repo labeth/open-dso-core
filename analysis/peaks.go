@@ -69,7 +69,44 @@ func peakOffset(w framecalc.Window, a, b, c float64) float64 {
 	if !finite(d) || math.Abs(d) > 1 {
 		return 0
 	}
+	if w == framecalc.FlatTop {
+		return flatOffset(d)
+	}
 	return d
+}
+
+// flatSteps is the steps of flatOffsets to half a bin.
+const flatSteps = 20
+
+// flatOffsets is the parabola's answer for a tone 0, 1/40 .. 1/2 bin from its
+// peak bin through the flat top: the parabola does not fit that window's shape
+// and put a tone up to 0.14 bin off.
+var flatOffsets = func() (t [flatSteps + 1]float64) {
+	a := [5]float64{0.21557895, -0.41663158, 0.277263158, -0.083578947, 0.006947368} // the cosines of framecalc's window
+	lvl := func(d float64) float64 {
+		s := a[0] / d
+		for j := 1; j < len(a); j++ {
+			s += a[j] * d / (d*d - float64(j*j))
+		}
+		return math.Log(math.Abs(math.Sin(math.Pi*d) * s))
+	}
+	for i := 1; i <= flatSteps; i++ {
+		d := float64(i) / (2 * flatSteps)
+		l, b, c := lvl(d+1), lvl(d), lvl(d-1)
+		t[i] = 0.5 * (l - c) / (l - 2*b + c)
+	}
+	return t
+}()
+
+// flatOffset is the place of a tone the parabola puts at d through the flat top.
+// TRLC-LINKS: REQ-DSO-216
+func flatOffset(d float64) float64 {
+	m, i := math.Abs(d), 1
+	for i < flatSteps && flatOffsets[i] < m {
+		i++
+	}
+	at := (float64(i-1) + (m-flatOffsets[i-1])/(flatOffsets[i]-flatOffsets[i-1])) / (2 * flatSteps)
+	return math.Copysign(math.Min(0.5, at), d)
 }
 
 // Peaks finds the peaks of a Hann-windowed spectrum: WindowPeaks.

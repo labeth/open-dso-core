@@ -3,6 +3,7 @@
 package decodedlines
 
 import (
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -143,6 +144,41 @@ func TestRateIsSignalTime(t *testing.T) {
 	g.SetCounters(Counters{Units: 3 * w.Units})
 	if r, ok := g.Rate(); !ok || r < want*0.99 || r > want*1.01 {
 		t.Fatalf("line-mode rate %.0f/s ok=%v, want %.0f/s", r, ok, want)
+	}
+}
+
+// The rate goes on past 2^31 units, six hours of 100 k/s: the count is wider than
+// the scopes' 32-bit int.
+// TRLC-LINKS: REQ-DSO-018
+func TestRatePast31BitsOfUnits(t *testing.T) {
+	w := New(1, 4)
+	w.Add(uart(strings.Repeat("Hi U....", 40), 5000))
+	units := &w.lineUnits
+	*units = int64(math.MaxInt32) // an int64 on every scope, or this does not compile
+	w.push(Line{Sample: w.first + 5e8*3600*6, N: 16})
+	if r, ok := w.Rate(); !ok || r < 99e3 || r > 100e3 {
+		t.Errorf("%.0f units a second, %v", r, ok)
+	}
+}
+
+// An I2C stream's rate counts what its total does, the address bytes among them:
+// reads of one register show two bytes a transfer, not one.
+// TRLC-LINKS: REQ-DSO-018
+func TestI2CRateCountsTheAddresses(t *testing.T) {
+	w := New(2, 256)
+	const transfer = 50000 // 100 us
+	for i := range uint64(200) {
+		w.Add([]Event{
+			{Kind: EventStart, Sample: i * transfer, Protocol: 2},
+			{Kind: EventData, Value: 0xA0, Count: 1, Sample: i*transfer + 100, Protocol: 2},
+			{Kind: EventData, Value: 0x12, Sample: i*transfer + 4600, Protocol: 2},
+			{Kind: EventEnd, Sample: i*transfer + 9000, Protocol: 2},
+		})
+	}
+	r, ok := w.Rate()
+	want := float64(w.Units) / (200 * transfer * 2e-9)
+	if !ok || r < want*0.98 || r > want*1.02 {
+		t.Fatalf("%.0f units a second, want %.0f: %d units in 20 ms", r, want, w.Units)
 	}
 }
 

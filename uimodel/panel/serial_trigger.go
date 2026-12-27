@@ -123,11 +123,9 @@ func (c *Controller) setTrigTypeIndex(st instrument.Stats, next int) {
 	if next == trigSerial {
 		c.syncDecodeView(true) // the decode strip shows what the trigger decodes
 		c.eng.SetTrigType(0)   // the hardware edge paces captures
-		p := se.SerialConfig()
-		if len(p.Bytes) == 0 && len(p.Pattern) == 0 { // never armed: 55, any I2C address/direction
-			p.Bytes, p.Addr, p.RW = []int{0x55}, -1, 2
-		}
-		se.SetSerialParams(c.serialBus(p))
+		// the match as it stands: no bytes is any byte (of the I2C address set),
+		// as the rows say it
+		se.SetSerialParams(c.serialBus(se.SerialConfig()))
 		se.SetSerialMode(engine.SerialTrigger)
 		return
 	}
@@ -160,34 +158,22 @@ func (c *Controller) serialBus(p engine.SerialParams) engine.SerialParams {
 	p.CPOL, p.CPHA, p.MSB, p.IEEE = c.decCPOL, c.decCPHA, !c.decLSB || c.decProto != framecalc.ProtoSPI, true
 	p.HaveThr, p.TickNs, p.Nibbles, p.DataBaud = false, 0, 0, 0
 	p.Fine, p.SPIDelayNs = c.decFine, 0
-	p.Inverted, p.Overdrive = false, false
+	p.Overdrive = false
 	switch c.decProto {
 	case framecalc.ProtoModbus: // the framing set, else the one the frames' CRCs showed, RTU's even parity before
 		p.Parity = cmp.Or(c.decParity, c.foundLocked().parity, parityEven)
 	case framecalc.ProtoCAN: // the data rate set, else the one the frames' CRCs showed (0: the engine's decoder looks for it)
 		p.DataBaud = cmp.Or(c.decDataBaud, c.foundLocked().dataBaud)
-	case framecalc.ProtoIRNEC, framecalc.ProtoIRSIRC, framecalc.ProtoIRRC5, framecalc.ProtoIRRC6, framecalc.ProtoDALI,
-		framecalc.ProtoIRMP, framecalc.ProtoDSI:
-		p.Inverted = c.decInv // marks at the high level, as detected
-	case framecalc.ProtoRCEncode, framecalc.ProtoMorse, framecalc.ProtoDCF77:
-		p.Inverted = c.decInv // marks at the low level, as detected
-	case framecalc.ProtoEM4305, framecalc.ProtoT55xx:
-		p.Inverted = c.decInv // the reader's carrier itself, not its envelope
 	case framecalc.ProtoOneWire:
-		p.Overdrive = c.decBaud >= 100000
+		p.Overdrive = framecalc.OneWireOverdrive(c.decBaud)
 	case framecalc.ProtoUART: // the framing detection or the S.BUS layer set
 		if c.decParity != "" {
 			p.Parity = c.decParity
 		}
 	}
-	if framecalc.HasPolarity(c.decProto) {
-		p.Inverted = c.decInv // the line's level at rest, as Auto found it or the Line row says
-	}
-	switch c.decProto {
-	case framecalc.ProtoIRSIRC, framecalc.ProtoWiegand, framecalc.ProtoT55xx:
-		p.Bits = c.decBits // the frame length sets the units' widths
-	case framecalc.ProtoRCEncode, framecalc.ProtoOOK, framecalc.ProtoPJDL, framecalc.ProtoIRMP:
-		p.Bits = c.decBits // the variant detected: trits or bytes, Oregon's version, the PJON mode, the IR protocol
+	p.Inverted = c.invertedLocked()
+	if variantProto(c.decProto) {
+		p.Bits = c.variantLocked()
 	}
 	if c.decProto == framecalc.ProtoSPI {
 		p.SPIDelayNs = spiDelayOf(c.decDelayAuto, c.decDelayNs, c.spiEyeLocked())
@@ -203,36 +189,101 @@ type busFound struct {
 	inv              bool
 	parity           string // Modbus RTU's framing
 	dataBaud         int    // CAN FD's data rate
+	bits             int    // the frame's length or the variant (variantProto)
+	marks            bool   // the marks' level, as the decoder reads it (Result.Inverted)
+}
+
+// variantProto reports a protocol whose decoder tells the length or the variant
+// of its frames (Result.FrameBits), which the trigger is laid out by: SIRC's,
+// Wiegand's and a T55xx command's length, an RC remote's trits or bits,
+// Oregon's version, the PJON mode, the IR code.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func variantProto(proto int) bool {
+	switch proto {
+	case framecalc.ProtoIRSIRC, framecalc.ProtoWiegand, framecalc.ProtoT55xx, framecalc.ProtoRCEncode, framecalc.ProtoOOK,
+		framecalc.ProtoPJDL, framecalc.ProtoIRMP:
+		return true
+	}
+	return false
+}
+
+// variantLocked is the frame's length or variant in the frames on screen, else
+// the one a detection found (0: not known; c.mu).
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func (c *Controller) variantLocked() int { return variantOf(c.foundLocked(), c.decBits) }
+
+// variantOf is variantLocked of what was found and set.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func variantOf(f busFound, set int) int { return cmp.Or(f.bits, set) }
+
+// invertedLocked is the line's polarity for the trigger: its level at rest, as
+// Auto found it or the Line row says, where the bus has that row; else what the
+// decoder reads itself (an IR line's marks high, an RC line's low, Miller with
+// pauses, a reader's carrier), in the frames on screen or at the detection
+// (c.mu).
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func (c *Controller) invertedLocked() bool { return marksOf(c.foundLocked(), c.decProto, c.decInv) }
+
+// marksOf is invertedLocked of what was found and set.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func marksOf(f busFound, proto int, set bool) bool {
+	if f.proto == framecalc.ProtoOff || framecalc.HasPolarity(proto) {
+		return set
+	}
+	return f.marks
 }
 
 // busFoundIn is what res, read with these settings, says of the bus.
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
 func busFoundIn(proto, baud, chA int, inv bool, res *decode.Result) busFound {
-	return busFound{proto: proto, baud: baud, chA: chA, inv: inv, parity: res.Parity, dataBaud: res.DataBaud}
+	return busFound{proto: proto, baud: baud, chA: chA, inv: inv, parity: res.Parity, dataBaud: res.DataBaud, bits: res.FrameBits, marks: res.Inverted}
 }
 
 // foundLocked is what was found of the bus the settings name, zero when it was
 // found with others (c.mu).
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
 func (c *Controller) foundLocked() busFound {
-	if f := c.busFound; f.proto == c.decProto && f.baud == c.decBaud && f.chA == c.decChA && f.inv == c.decInv {
+	return c.busFound.of(c.decProto, c.decBaud, c.decChA, c.decInv)
+}
+
+// of is f, zero when it was found with settings other than these.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
+func (f busFound) of(proto, baud, chA int, inv bool) busFound {
+	if f.proto == proto && f.baud == baud && f.chA == chA && f.inv == inv {
 		return f
 	}
 	return busFound{}
 }
 
-// noteBusFound keeps what a decode of the settings s found of the bus; a
-// framing or a data rate other than the one kept, with its row on Auto,
-// re-sends the bus to an armed trigger. A record that shows none (no frame, or
-// CAN frames at one rate) changes nothing.
+// noteBusFound keeps what a decode of the settings s found of the bus: a
+// framing or a data rate with its row on Auto, the frames' variant and the
+// marks' level. One other than the one kept re-sends the bus to an armed
+// trigger. A record that shows none (no frame, or CAN frames at one rate)
+// changes nothing, and a variant or a level other than the one kept has to come
+// twice in a row: one frame read wrong does not move the trigger.
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-214
 func (c *Controller) noteBusFound(s *sv, res *decode.Result) {
-	modbus, can := s.decProto == framecalc.ProtoModbus && s.decParity == "", s.decProto == framecalc.ProtoCAN && s.decDataBaud == 0
-	if !res.OK || (!modbus || res.Parity == "") && (!can || res.DataBaud <= 0) {
+	if !res.OK || framecalc.ProtoOf(res.Proto) != s.decProto {
 		return
 	}
 	now := busFoundIn(s.decProto, s.decBaud, s.decChA, s.decInv, res)
 	c.mu.Lock()
+	was := c.busFound.of(s.decProto, s.decBaud, s.decChA, s.decInv)
+	if s.decProto != framecalc.ProtoModbus || s.decParity != "" || now.parity == "" {
+		now.parity = was.parity
+	}
+	if s.decProto != framecalc.ProtoCAN || s.decDataBaud != 0 || now.dataBaud <= 0 {
+		now.dataBaud = was.dataBaud
+	}
+	if now.bits == 0 || !variantProto(s.decProto) {
+		now.bits = was.bits
+	}
+	if again := now == c.busNext; was.proto != framecalc.ProtoOff && (now.bits != was.bits && was.bits != 0 || now.marks != was.marks) && !again {
+		c.busNext = now
+		now.bits, now.marks = was.bits, was.marks
+	} else {
+		c.busNext = busFound{}
+	}
 	moved := now != c.busFound
 	c.busFound = now
 	c.mu.Unlock()
@@ -270,12 +321,25 @@ func (c *Controller) syncSerialBus() {
 // setI2CAddr sets the serial trigger's I2C address (-1 = any).
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-212
 func (c *Controller) setI2CAddr(a int) error {
+	return c.setI2CSelect(func(p *engine.SerialParams) { p.Addr = clampInt(a, -1, 127) })
+}
+
+// setI2CDir sets the direction of the transactions the serial trigger takes:
+// 0 write, 1 read, 2 either.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-212
+func (c *Controller) setI2CDir(rw int) error {
+	return c.setI2CSelect(func(p *engine.SerialParams) { p.RW = clampInt(rw, 0, 2) })
+}
+
+// setI2CSelect changes which I2C transactions the serial trigger takes.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-212
+func (c *Controller) setI2CSelect(set func(*engine.SerialParams)) error {
 	se := c.serialTrig()
 	if se == nil {
 		return errors.New("no serial trigger in this engine")
 	}
 	p := se.SerialConfig()
-	p.Addr = clampInt(a, -1, 127)
+	set(&p)
 	se.SetSerialParams(c.serialBus(p)) // a bus other than I2C keeps it for when it is I2C
 	return nil
 }

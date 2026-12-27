@@ -255,7 +255,31 @@ func appendMeasureResultJSON(dst []byte, m *measure.Result) ([]byte, error) {
 	if m.Gaps {
 		dst = append(dst, `,"gaps":true`...)
 	}
+	if m.PairsFollow {
+		dst = append(dst, `,"pairs_follow":true`...)
+	}
+	if m.Said != nil {
+		dst = appendSaidJSON(append(dst, `,"said":`...), *m.Said)
+	}
 	return append(dst, '}'), nil
+}
+
+// appendSaidJSON appends what is told of figures that are no plain number.
+// TRLC-LINKS: REQ-DSO-163, REQ-DSO-217
+func appendSaidJSON(dst []byte, said []measure.Saying) []byte {
+	if said == nil {
+		return append(dst, "null"...)
+	}
+	dst = append(dst, '[')
+	for i, s := range said {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		dst = appendJSONString(append(dst, `{"id":`...), s.ID)
+		dst = appendJSONString(append(dst, `,"mark":`...), s.Mark)
+		dst = append(appendJSONString(append(dst, `,"why":`...), s.Why), '}')
+	}
+	return append(dst, ']')
 }
 
 // appendTraceHeaderJSON appends *t in exact encoding/json.Marshal order.

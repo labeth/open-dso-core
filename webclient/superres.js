@@ -374,5 +374,5 @@ function srResult(st, opts) {
 
 
 if (typeof module !== "undefined") {
-  module.exports = { srAlign, srCrossings, srGainOffset, srNew, srSeedRef, srFeed, srResult, srModelFit, srClipped, srMeanStd, srMeasure };
+  module.exports = { srAlign, srCrossings, srGainOffset, srNew, srSeedRef, srFeed, srResult, srModelFit, srClipped, srMeanStd };
 }

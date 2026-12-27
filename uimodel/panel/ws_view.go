@@ -256,7 +256,7 @@ func (c *Controller) rowView(s *sv, r *row, focus, edit bool, live *liveVals) ws
 		for i, a := range r.acts(s) {
 			t := a.t
 			if c.undoOn(a.undo) {
-				t = labelUndo
+				t, a.dim = labelUndo, false
 			}
 			rv.Acts = append(rv.Acts, wsview.Act{Text: t, Dim: a.dim || !rel, Flash: i == fl})
 		}
@@ -517,10 +517,10 @@ func tabStatus(c *Controller, s *sv, t *tab) []wsview.Span {
 		case s.decProto == framecalc.ProtoOff:
 			out = append(out, dim("Decode off. Pick a protocol here, or Auto-detect to find the bus."))
 		case waits:
-			out = append(out, dim(join(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), ": ", busAcquiring)))
+			out = append(out, dim(join(s.busName(), ": ", busAcquiring)))
 		case ok:
 			count, text := listedPackets(res, rows, live, deep)
-			out = append(out, dim(join(busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA), ": ", count)))
+			out = append(out, dim(join(s.busName(), ": ", count)))
 			if text != "" {
 				out = append(out, wsview.Span{Text: cut("Screen: "+text, 76), Col: wsview.Text})
 			}
@@ -665,17 +665,17 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 	if !waits {
 		liveSel = selectedLive(a, partial, sel)
 	}
-	toks := matchTokens(s)
-	hits := a.matchHits(rows, toks)
-	marks, marksGen := a.packetMarks(live, liveSel, toks)
+	want := wanted(s)
+	hits := a.matchHits(rows, want)
+	marks, marksGen := a.packetMarks(live, liveSel, want)
 	g, reads, clip, part := a.g, a.busReads, a.busClip, a.coversShort()
 	c.amu.Unlock()
 	if !dec {
 		busOffPane(s, p)
 		return p
 	}
-	p.Right = busMatchText(s, toks, hits)
-	name := busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
+	p.Right = busMatchText(s, want, hits)
+	name := s.busName()
 	name = join(name, choose(s.decAuto, " (Auto)", ""))
 	if l, ok := analysis.LayerByID(s.decLayer); ok && s.decLayer != "" {
 		name = join(name, " / ", l.Name)
@@ -690,7 +690,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		p.Caption, p.CapCol = join(name, "  -  ", packetCount(rows)), wsview.Text
 	}
 	if u.busDetecting { // Auto again, on the bus decoded meanwhile
-		p.Caption, p.CapCol = "AUTO: detecting the bus on CH1 and CH2...", wsview.Amber
+		p.Caption, p.CapCol = "AUTO: detecting the bus on "+channelsOf(s.chDisp, s.nch, " and ")+"...", wsview.Amber
 	}
 	// The trigger is the FPGA's matcher (ADR-SERIAL-HARDWARE-TRIGGER): while
 	// none can take the request nothing triggers, and the caption says why.
@@ -779,7 +779,7 @@ func (c *Controller) busPane(s *sv) *wsview.BusPane {
 		mem = busLineMem{hex: make([]string, 0, n), bad: make([]bool, 0, n)}
 	}
 	for r := range lines {
-		bl := busLineOf(&mem, lines[r], rows[lines[r].pi], sel, layered, toks, res.Proto)
+		bl := busLineOf(&mem, lines[r], rows[lines[r].pi], sel, layered, want, res.Proto)
 		if bl.Num > 0 {
 			bl.Start = packetStart(rowStart(rows, live, lines[r].pi, partial), g)
 			if clip != "" && bl.Doubt == "" {
@@ -815,16 +815,16 @@ func busEmpty(res decode.Result, waits bool) string {
 	return "No packets on screen"
 }
 
-// busMatchText is the match bytes and how many of the listed packets hold them.
+// busMatchText is the match and how many of the listed packets meet it.
 // TRLC-LINKS: REQ-DSO-214
-func busMatchText(s *sv, toks []string, hits int) string {
+func busMatchText(s *sv, want busWant, hits int) string {
 	switch {
-	case len(toks) == 0:
+	case !want.any():
 		return "Match bytes: none yet"
 	case s.st.SerialMode != 0:
-		return join("TRIG ON ", matchWords(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
+		return join("TRIG ON ", want.words(), ": ", itoa(hits), " ", plural(hits, "packet"))
 	}
-	return join("match ", matchWords(toks), ": ", itoa(hits), " ", plural(hits, "packet"))
+	return join("match ", want.words(), ": ", itoa(hits), " ", plural(hits, "packet"))
 }
 
 // listedPackets counts the packets the list shows and gives their text, as
@@ -970,9 +970,9 @@ func busFacts(s *sv, rows []Packet, sel int, proto string) []wsview.Fact {
 	out := append(make([]wsview.Fact, 0, 5), wsview.Fact{Name: name, Value: line}) // and the start (busPane)
 	switch {
 	case s.decProto == framecalc.ProtoUART:
-		out = append(out, wsview.Fact{Name: "Baud", Value: join(itoa(s.decBaud), " · 8N1")})
+		out = append(out, wsview.Fact{Name: "Baud", Value: join(itoa(s.decBaud), " · ", uartFraming(s.decParity, s.decLayer))})
 	case s.decProto == framecalc.ProtoSPI:
-		out = append(out, wsview.Fact{Name: "Mode", Value: strconv.Itoa(b2ic(s.decCPOL)<<1 | b2ic(s.decCPHA))})
+		out = append(out, wsview.Fact{Name: "Mode", Value: strconv.Itoa(b2ic(s.decCPOL)<<1|b2ic(s.decCPHA)) + choose(s.modeGuess, ", a guess", "")})
 	case s.decProto == framecalc.ProtoLIN, s.decProto == framecalc.ProtoModbus, rateProto(s.decProto):
 		out = append(out, wsview.Fact{Name: "Bit rate", Value: qty(float64(s.decBaud), "bit/s", 4)})
 	}
@@ -995,13 +995,13 @@ func busOffPane(s *sv, p *wsview.BusPane) {
 	failed := u.busFailed
 	switch {
 	case u.busDetecting:
-		p.Caption, p.CapCol = "AUTO: detecting the bus on CH1 and CH2...", wsview.Amber
+		p.Caption, p.CapCol = "AUTO: detecting the bus on "+channelsOf(s.chDisp, s.nch, " and ")+"...", wsview.Amber
 		p.Msg = []wsview.Span{{Text: "DETECTING... Run/Stop ends it", Col: wsview.Text}}
 	default:
 		p.Caption, p.CapCol = choose(failed, "no bus found - decode is off", "decode is off"), wsview.Dim
 		p.Msg = []wsview.Span{
 			{Text: choose(failed, "NO BUS FOUND", "DECODE IS OFF"), Col: wsview.Text},
-			{Text: choose(failed, "Push Adjust: try again", "Push Adjust: Auto-detect") + " - finds UART, I2C, SPI and more on CH1/CH2; it may change the time/div", Col: wsview.Amber},
+			{Text: choose(failed, "Push Adjust: try again", "Push Adjust: Auto-detect") + " - finds UART, I2C, SPI and more on " + channelsOf(s.chDisp, s.nch, "/") + "; it may change the time/div", Col: wsview.Amber},
 			{Text: "Or Utility: set the protocol, baud and lines by hand on the BUS sheet", Col: wsview.Dim},
 		}
 		if failed {
@@ -1049,9 +1049,9 @@ type busLineMem struct {
 }
 
 // busLineOf is list line ln of packet q, its bytes in mem (sel the selected packet, layered
-// with a layer, toks the match, proto the decoder's name).
+// with a layer, want the trigger's condition, proto the decoder's name).
 // TRLC-LINKS: REQ-DSO-214
-func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool, toks []string, proto string) wsview.BusLine {
+func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool, want busWant, proto string) wsview.BusLine {
 	bl := wsview.BusLine{Sel: ln.pi == sel, More: ln.more, Fault: q.Err, Bad: q.Bad()}
 	if ln.note {
 		bl.Note, bl.NoteErr = q.Note, q.NoteErr
@@ -1064,8 +1064,8 @@ func busLineOf(mem *busLineMem, ln busListLine, q Packet, sel int, layered bool,
 		if q.HasAddr { // as the web's list writes it
 			bl.Addr = analysis.AddrText(proto, q)
 		}
-		if len(toks) > 0 && tokMatch(toks, q) {
-			bl.Match = cut(matchWords(toks), 24)
+		if want.holds(q) {
+			bl.Match = cut(want.words(), 24)
 		}
 		if !q.Complete {
 			bl.Doubt = "Cut"
@@ -1127,7 +1127,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 	stops := streamStopText(s.decTrig, s.decValue)
 	switch {
 	case u.busDetecting:
-		p.Caption, p.CapCol = "STREAM: detecting the bus on CH1 and CH2...", wsview.Amber
+		p.Caption, p.CapCol = "STREAM: detecting the bus on "+channelsOf(s.chDisp, s.nch, " and ")+"...", wsview.Amber
 		p.Msg = []wsview.Span{
 			{Text: "DETECTING... Run/Stop ends it", Col: wsview.Text},
 			{Text: "The stream starts on the bus found.", Col: wsview.Dim},
@@ -1147,7 +1147,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 		p.Caption, p.CapCol = "STREAM: no bus decoded", wsview.Dim
 		p.Msg = []wsview.Span{
 			{Text: choose(u.busFailed, "NO BUS FOUND", "NO BUS DECODED"), Col: wsview.Text},
-			{Text: "Push Adjust: detect the bus on CH1/CH2 - the stream then starts on it", Col: wsview.Amber},
+			{Text: "Push Adjust: detect the bus on " + channelsOf(s.chDisp, s.nch, "/") + " - the stream then starts on it", Col: wsview.Amber},
 			{Text: "Utility or Menu On/Off: set the protocol, baud and lines by hand on the BUS sheet", Col: wsview.Dim},
 			{Text: "A stream decodes the bus into a transcript (Stream mode on the BUS sheet says how)", Col: wsview.Dim},
 		}
@@ -1166,7 +1166,7 @@ func (c *Controller) streamPaneText(s *sv) *wsview.BusPane {
 		p.Tool = idleTool(s)
 		return p
 	}
-	name := busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
+	name := s.busName()
 	p.Caption, p.CapCol = "STREAM  "+name, wsview.Text
 	p.Right = "stops " + stops
 	v, _ := c.StreamStatus()
@@ -1262,7 +1262,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	name := "no bus decoded"
 	if dec {
 		c.leaseEyeRaw() // between captures too: a deep raw record outlasts a lease renewed per capture
-		name = busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA)
+		name = s.busName()
 	}
 	// the frame's title says Eye diagram
 	p.Caption = upperFirst(name)
@@ -1332,8 +1332,7 @@ func (c *Controller) eyePane(s *sv) *wsview.EyePane {
 	if !math.IsNaN(cur.Width()) {
 		oh = join(mark(r.WidthBound, ">"), fixed(cur.Width(), 2), " UI")
 	}
-	z := float64(max(s.vert[ch].zoom, 1))
-	thV := ((th-128)/z)*voltsPerCode(s, ch) - s.offV[ch]*s.probe[ch]
+	thV := eyeVolts(s, ch, th)
 	p.Cursor = join("SAMPLE PT ", signed(u.eyeX, 2), " UI: opening ", ov, "     THRESHOLD ", si(thV, "V"), ": opening ", oh)
 	switch {
 	case s.st.Running && !at.IsZero() && c.now().Sub(at) > eyeHeldAfter:

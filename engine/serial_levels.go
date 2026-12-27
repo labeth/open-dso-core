@@ -313,6 +313,54 @@ func WholeUnits(p SerialParams) bool {
 	return ok
 }
 
+// SplitUnits is p with a match in units (as a page or SCPI sets it) in the
+// bytes the scope's editor holds, most significant first: JoinUnits undone. A
+// match in bytes, and one on a protocol of single bytes, stay as they are.
+// TRLC-LINKS: REQ-DSO-013
+func SplitUnits(p SerialParams) SerialParams {
+	if _, wide := unitWidths(p.Proto, 0); !wide || WholeUnits(p) {
+		return p
+	}
+	w := 2
+	switch p.Proto {
+	case SerSPDIF, SerARINC:
+		w = 3
+	case SerCJTAG:
+		w = 4
+	}
+	var out []PatternElem
+	for _, e := range PatternOf(p) {
+		n := w
+		if p.Proto == SerSWD { // the request and the acknowledge are bytes, the data word four
+			if n = 1; e.Value > 0xff {
+				n = 4
+			}
+		}
+		if e.Kind == PatternStart || e.Kind == PatternData && e.Mask == MILCommand {
+			n = 1
+		}
+		for k := n - 1; k >= 0; k-- {
+			b := e
+			if n > 1 {
+				b.Value, b.Mask = e.Value>>(8*k)&0xff, e.Mask>>(8*k)&0xff
+				if full := UnitMask(p) >> (8 * k) & 0xff; b.Mask == full {
+					b.Mask = 0xff // all the bits the unit has in this byte
+				}
+			}
+			out = append(out, b)
+		}
+	}
+	plain := len(p.Pattern) == 0
+	p.Pattern, p.Bytes = out, nil
+	if plain {
+		p.Pattern, p.Bytes = nil, make([]int, len(out))
+		for i, b := range out {
+			p.Bytes[i] = b.Value
+		}
+	}
+	return p
+}
+
 // joinPattern is a byte pattern as units of p's protocol: each run of data
 // (or error) bytes between the starts of frames in the widths of its units.
 // ok is false when a run makes no whole units, mixes data and errors in one,

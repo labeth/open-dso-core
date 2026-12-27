@@ -31,7 +31,7 @@ type undoRig struct {
 func newUndoRig(t *testing.T, chans int) *undoRig {
 	t.Helper()
 	b := halfake.New(halfake.Config{Channels: chans})
-	st := instrument.State{TimeDivS: 1e-3, Running: true}
+	st := instrument.State{TimeDivS: 1e-3, Running: true, Qual: instrument.TrigQual{PulseLvl: .5, SlopeLo: .2, SlopeHi: .8, VideoNeg: true}}
 	for range chans {
 		st.Channels = append(st.Channels, hal.Channel{On: true, VoltsDiv: 1, Probe: 1, Impedance: 1e6})
 	}

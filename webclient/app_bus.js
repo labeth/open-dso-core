@@ -525,6 +525,10 @@ $("stBytes").addEventListener("input", () => { busRenderedV = -1; busRenderTable
 function busSummary() {
   const el = $("stSum");
   const armed = stArmed(), pat = $("stBytes").value.trim() || "any unit";
+  // the transactions an I2C trigger takes: the fields are the scope's while it is armed there
+  const addr = $("stAddr").value.trim(), dir = { 0: " write", 1: " read" }[$("stRW").value] || "";
+  const i2c = dcfg.proto === "i2c" || dcfg.proto === "off" && stScopeProto === 2;
+  const at = !i2c || !addr && !dir ? "" : addr ? " in a" + (dir || " transfer") + (dir === " read" ? " from 0x" : " to 0x") + addr.replace(/^0x/i, "").toUpperCase() : " in a" + dir;
   let cls = "tsum", txt;
   const scopeProto = ["", "UART", "I²C", "SPI", "Manchester", "SENT", "CAN", "MIL-1553", "ARINC 429", "USB", "FlexRay",
     "LIN", "DMX512", "MIDI", "Modbus RTU", "1-Wire", "WS281x", "DHT", "HDMI-CEC", "J1850 VPW", "IR NEC", "IR Sony", "IR RC-5",
@@ -532,10 +536,10 @@ function busSummary() {
     "Miller", "Morse", "DCF77", "EM4100", "EM4305", "T55xx", "SWIM", "SDQ", "PJON", "DSI", "Qi", "SD card", "PDI", "cJTAG", "Maple",
     "Caliper", "IR multi"][stScopeProto] || "";
   if (!armed) txt = "Not armed — the trigger is " + trigTypeLabel((st && st.trig && st.trig.type) || ["edge", "pulse", "slope", "video"][(st && st.trig_type) || 0] || "edge") + " on " + chanName(((st && st.trig_source) || 0) + 1) + ".";
-  else if (dcfg.proto === "off" && !stOwn && scopeProto) { cls += " is-on"; txt = "Armed on the scope: triggering on " + pat + " in its " + scopeProto + " decode (decode here to list the packets)."; }
+  else if (dcfg.proto === "off" && !stOwn && scopeProto) { cls += " is-on"; txt = "Armed on the scope: triggering on " + pat + at + " in its " + scopeProto + " decode (decode here to list the packets)."; }
   else if (dcfg.proto === "off") { cls += " is-warn"; txt = "Armed, but decoding is off — choose a protocol."; }
   else if (stBandInactive()) { cls += " is-warn"; txt = "Armed, but inactive on this band (envelope, roll or stream)."; }
-  else { cls += " is-on"; txt = "Armed: triggering on " + pat + " in the " + $("decProto").selectedOptions[0].textContent + " decode."; }
+  else { cls += " is-on"; txt = "Armed: triggering on " + pat + at + " in the " + $("decProto").selectedOptions[0].textContent + " decode."; }
   if (el.className !== cls) el.className = cls;
   if (el.textContent !== txt) el.textContent = txt;
   // the same state, briefly, in SCOPE's trigger pane

@@ -72,6 +72,22 @@ func (c *Controller) startStream() {
 	c.runStream(false)
 }
 
+// stopHoldingImage ends the stream s and keeps the FPGA image it runs on loaded
+// for the one that follows.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func (c *Controller) stopHoldingImage(s Stream, wanted func() bool) {
+	if h, ok := c.eng.(interface {
+		HoldDecodedImage(ctx context.Context) error
+	}); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := h.HoldDecodedImage(ctx); err != nil {
+			c.logf("panel: stream: hold the decoded image: %v", err)
+		}
+		cancel()
+	}
+	stopWait(s, wanted)
+}
+
 // runStream is startStream. again: the stream under way read nothing, and
 // starts again on levels read afresh (checkStream) - on the ones it had where
 // the captures hold nothing of the bus either: it may be waiting for a rare
@@ -87,6 +103,7 @@ func (c *Controller) runStream(again bool) {
 	c.streamRefused = ""
 	if s != nil && refused == "" {
 		c.streamStarts++
+		c.streamBegins = gen
 	}
 	c.mu.Unlock()
 	if s == nil {
@@ -107,6 +124,9 @@ func (c *Controller) runStream(again bool) {
 		defer func() {
 			c.mu.Lock()
 			c.streamStarts--
+			if c.streamBegins == gen { // no later start, and no Stop
+				c.streamBegins = 0
+			}
 			c.mu.Unlock()
 		}()
 		t0 := time.Now()
@@ -127,16 +147,7 @@ func (c *Controller) runStream(again bool) {
 			})
 		}
 		if s.Active() { // started again: the image it runs on stays for the next
-			if h, ok := c.eng.(interface {
-				HoldDecodedImage(context.Context) error
-			}); ok {
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				if err := h.HoldDecodedImage(ctx); err != nil {
-					c.logf("panel: stream: hold the decoded image: %v", err)
-				}
-				cancel()
-			}
-			stopWait(s, current)
+			c.stopHoldingImage(s, current)
 		}
 		front := streamFront(c.snap())
 		if !c.streaming() || !current() {
@@ -149,7 +160,7 @@ func (c *Controller) runStream(again bool) {
 		had := c.frameSeq()
 		res, sampleS, ok := c.streamDecode(fresh, read, current)
 		sv := c.snap()
-		name := busName(sv.decProto, sv.decBaud, sv.decChA, sv.decChB, sv.decCPOL, sv.decCPHA)
+		name := sv.busName()
 		c.logf("panel: stream: %s read in %v", name, time.Since(t0).Round(time.Millisecond))
 		if !c.streaming() || !current() {
 			return // Stream went off, or decode did, or a newer start runs
@@ -207,6 +218,7 @@ func (c *Controller) runStream(again bool) {
 			err = s.Start(p, decTrigKinds[trig%3], value, name)
 		}
 		c.logf("panel: stream: started in %v", time.Since(t1).Round(time.Millisecond))
+		c.haltedStart(s)
 		switch {
 		case hal.Passes(err): // short of memory since it was looked at
 			if c.streaming() && current() {
@@ -270,9 +282,69 @@ func (c *Controller) awaitStream(s Stream, reason string, frames bool) {
 // streamWaits ends the reason of a stream that waits.
 const streamWaits = "; it starts by itself when it can"
 
-// streamRuns reports a stream that runs, or waits to: Run/Stop stops it.
+// streamRuns reports a stream that runs, starts, or waits to: Run/Stop stops
+// it.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
-func streamRuns(s Stream) bool { return s.Active() || s.Snapshot().Waits }
+func (c *Controller) streamRuns() bool {
+	if c.streamHolds() {
+		return true
+	}
+	c.mu.Lock()
+	s := c.stream
+	c.mu.Unlock()
+	return s != nil && s.Snapshot().Waits
+}
+
+// streamHolds reports that BUS's stream has the captures, or takes them in a
+// moment: one that reads the levels it starts on is neither active nor waiting,
+// for seconds.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
+func (c *Controller) streamHolds() bool {
+	if !c.streaming() {
+		return false
+	}
+	c.mu.Lock()
+	s, starts := c.stream, c.streamBegins != 0
+	c.mu.Unlock()
+	return starts || s.Active()
+}
+
+// haltStream is Stop while BUS shows its stream: the stream ends, one that
+// starts gives up, and one still waiting ends.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-212, REQ-DSO-228
+func (c *Controller) haltStream() {
+	c.mu.Lock()
+	s, starts := c.stream, c.streamBegins != 0
+	if starts {
+		c.streamGen++ // the start under way sees another one is asked for
+		c.streamBegins, c.streamHalted = 0, c.streamGen
+	}
+	c.mu.Unlock()
+	if s.Active() {
+		c.stopStream()
+		return
+	}
+	switch {
+	case s.Snapshot().Waits:
+		c.endWait(s)
+	case starts:
+		s.Refuse("stopped before it began")
+	default:
+		return
+	}
+	c.eng.SetRunning(false)
+}
+
+// haltedStart ends a stream whose start came through while Stop was pressed.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-212
+func (c *Controller) haltedStart(s Stream) {
+	c.mu.Lock()
+	halted := c.streamHalted != 0 && c.streamGen == c.streamHalted
+	c.mu.Unlock()
+	if halted {
+		s.Stop()
+	}
+}
 
 // endWait has stream s wait no more: the scope was stopped by hand.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
@@ -326,6 +398,9 @@ func (c *Controller) streamDecode(fresh bool, read AutoSource, current func() bo
 		c.eng.SetRunning(true)
 	}
 	res, sampleS, ok := read()
+	if !current() { // stopped while it looked: the scope stays stopped
+		return res, sampleS, ok
+	}
 	if !ok && !c.eng.Snapshot().Running { // a stopped stream's record decodes with other settings
 		c.eng.SetRunning(true)
 	}
@@ -583,7 +658,7 @@ func streamImageNote(hw Hardware, proto, baud int, loaded string) string {
 		want = "packet"
 	case proto > framecalc.ProtoFlexRay && proto != framecalc.ProtoMIDI:
 		want = "qualify" // the symbol trigger, its records decoded in software
-		if soft = hw.StreamMode(proto-1, baud, proto == framecalc.ProtoOneWire && baud >= 100000); soft == "gap-free" {
+		if soft = hw.StreamMode(proto-1, baud, proto == framecalc.ProtoOneWire && framecalc.OneWireOverdrive(baud)); soft == "gap-free" {
 			want = "stream"
 		}
 	}
@@ -608,7 +683,7 @@ func streamModeText(s *sv) string {
 	if s.streamMode != "" {
 		return s.streamMode
 	}
-	switch s.hw.StreamMode(s.decProto-1, s.decBaud, s.decProto == framecalc.ProtoOneWire && s.decBaud >= 100000) {
+	switch s.hw.StreamMode(s.decProto-1, s.decBaud, s.decProto == framecalc.ProtoOneWire && framecalc.OneWireOverdrive(s.decBaud)) {
 	case "gap-free":
 		return "gap-free, software decode of the continuous stream"
 	case "captures":
@@ -801,7 +876,7 @@ func (c *Controller) streamAdjustPush() {
 	case s.streamStopped:
 		c.startStream()
 	default:
-		c.stopStream()
+		c.haltStream()
 	}
 }
 
@@ -820,7 +895,7 @@ func (c *Controller) streamScrollJob(on bool) {
 	if v := s.Snapshot(); stopped {
 		c.streamList = true
 		if v.TriggerLine >= 0 {
-			c.streamTop = max(0, v.TriggerLine-streamListRows/2)
+			c.streamTop = v.Gone + max(0, v.TriggerLine-streamListRows/2)
 		}
 	}
 }
@@ -860,8 +935,8 @@ func (c *Controller) setDecoder(p int, keepTrig bool) error {
 	}
 	if p != prev {
 		// another bus: its framing and polarity are its own (a Modbus's even
-		// parity is no UART's), and a layer of the old bus reads nothing here
-		c.decParity, c.decInv, c.decDataBaud = "", false, 0
+		// parity is no UART's), so is its frames' length, and a layer of the old bus reads nothing here
+		c.decParity, c.decInv, c.decDataBaud, c.decBits = "", false, 0, 0
 		c.dropLayerLocked()
 	}
 	stop := p != prev && c.decMode == decModeStream
@@ -987,7 +1062,8 @@ func (c *Controller) streamCheck() error {
 func (c *Controller) StreamMode() bool { return c.streaming() }
 
 // StreamList reports whether a stopped stream shows its transcript list (not
-// the record's waveform) and the list's first line; -1 follows the newest.
+// the record's waveform) and the list's first line, counted from the stream's
+// first; -1 follows the newest.
 // TRLC-LINKS: REQ-DSO-018
 func (c *Controller) StreamList() (bool, int) {
 	c.mu.Lock()
@@ -1023,15 +1099,15 @@ func (c *Controller) toggleStreamList() {
 	if c.streamList {
 		c.streamTop = -1
 		if v.TriggerLine >= 0 {
-			c.streamTop = max(0, v.TriggerLine-streamListRows/2)
+			c.streamTop = v.Gone + max(0, v.TriggerLine-streamListRows/2)
 		}
 	}
 	c.mu.Unlock()
 }
 
 // scrollStreamList moves the transcript by lines: a stream under way holds
-// still where it is scrolled to (the newest lines go on below it), a stopped
-// stream's waveform opens its list.
+// still where it is scrolled to (the newest lines go on below it) for as long
+// as the transcript holds that line, a stopped stream's waveform opens its list.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
 func (c *Controller) scrollStreamList(lines int) {
 	s, stopped := c.streamStopped()
@@ -1044,12 +1120,12 @@ func (c *Controller) scrollStreamList(lines int) {
 	if stopped {
 		c.streamList = true
 	}
-	last := max(0, v.Lines-streamListRows)
-	top := c.streamTop
-	if top < 0 || top > last {
+	last := v.Gone + max(0, v.Lines-streamListRows)
+	top := max(c.streamTop, v.Gone) // from the oldest line held where the one shown is gone
+	if c.streamTop < 0 || top > last {
 		top = last
 	}
-	c.streamTop = min(max(top+lines, 0), last)
+	c.streamTop = min(max(top+lines, v.Gone), last)
 }
 
 // StreamStatus reports the decoded stream for /api/status; ok is false
@@ -1089,7 +1165,7 @@ func (c *Controller) StreamWindow(rows int) (streamwire.Page, bool) {
 	c.noteStreamRead()
 	c.mu.Lock()
 	s, ok := c.stream.(interface {
-		Window(rows, top int) streamwire.Page
+		Window(rows, line int) streamwire.Page
 	})
 	c.mu.Unlock()
 	if !ok {

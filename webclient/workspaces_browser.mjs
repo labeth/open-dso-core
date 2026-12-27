@@ -118,7 +118,7 @@ run(async (t) => {
   const went = await page.evaluate(() => { window.busWent = []; const f = busSetView; busSetView = (v, s) => { window.busWent.push(v); return f(v, s); }; return true; });
   await key("Alt+2");
   l = await list();
-  t.ok(went && l.items === "Packets* Eye diagram Stream Visual", "BUS again: its views, as F2 on the scope: " + l.items);
+  t.ok(went && l.items === "Packets* Eye diagram Stream Visual Log", "BUS again: its views, as F2 on the scope, and the page's Log: " + l.items);
   await page.click('#wsViews [data-view="visual"]');
   t.ok(await po.value("busView") === "visual" && (await page.evaluate(() => busWent.join())) === "visual", "a click takes Visual, without passing through Stream");
   await again("Alt+2", 1);
@@ -170,6 +170,7 @@ run(async (t) => {
   await po.click("refSaveA");
   await t.until(() => dot("compare"), "a shown reference puts a dot on COMPARE", 6000);
   await po.click("refClearA");
+  await po.click("refConfirmYes"); // it asks first
   await t.until(async () => !(await dot("compare")), "cleared: the COMPARE dot goes", 6000);
 
   // ---- panes resize the GL canvas -------------------------------------------------------

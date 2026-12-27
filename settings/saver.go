@@ -20,11 +20,15 @@ import (
 // window (default 2 s) and actually differs from what is on disk. A knob
 // sweep therefore costs one write, ~2–3 s after the last detent. Two writes lie
 // saveRest apart at least: each keeps a slow USB disk busy, and the program's
-// own file is on it. Run's end writes what is still owed.
+// own file is on it. The setup is the user's: while an activity has the scope
+// on settings of its own (While) nothing is looked at, and nothing written. The
+// caller of Run writes what is still owed at the end (Flush), once no such
+// activity runs any more.
 // TRLC-LINKS: REQ-DSO-293
 type Saver struct {
 	name   string // where the setup goes, for the log
 	snap   func() Settings
+	own    func() bool // the settings are the user's own now; nil: always
 	logf   func(string, ...any)
 	poll   time.Duration
 	settle time.Duration
@@ -61,6 +65,22 @@ func NewSaver(kv hal.KV, key string, snap func() Settings, logf func(string, ...
 	}
 }
 
+// While has the saver look at the setup only while own reports that it is the
+// user's own. Call it before Run.
+// TRLC-LINKS: REQ-DSO-293
+func (s *Saver) While(own func() bool) { s.own = own }
+
+// look is the setup now, ok if it is the user's own: before it was read and
+// after, as an activity may begin or end meanwhile.
+// TRLC-LINKS: REQ-DSO-293
+func (s *Saver) look() (cur Settings, ok bool) {
+	if s.own != nil && !s.own() {
+		return Settings{}, false
+	}
+	cur = s.snap()
+	return cur, s.own == nil || s.own()
+}
+
 // Prime takes the live setup as the stored one, at once: called right
 // after the restore, a change made before the first poll (a host that
 // connects as soon as the app serves) is then a change, not the baseline.
@@ -74,7 +94,7 @@ func (s *Saver) Prime() {
 	}
 }
 
-// Run polls until stop closes, then flushes any pending change.
+// Run polls until stop closes. What is not written by then is Flush's.
 // TRLC-LINKS: REQ-DSO-293
 func (s *Saver) Run(stop <-chan struct{}) {
 	t := time.NewTicker(s.poll)
@@ -82,7 +102,6 @@ func (s *Saver) Run(stop <-chan struct{}) {
 	for {
 		select {
 		case <-stop:
-			s.Flush()
 			return
 		case <-t.C:
 			s.step()
@@ -93,7 +112,10 @@ func (s *Saver) Run(stop <-chan struct{}) {
 // step is one poll: observe, debounce, maybe save.
 // TRLC-LINKS: REQ-DSO-293
 func (s *Saver) step() {
-	cur := s.snap()
+	cur, own := s.look()
+	if !own {
+		return
+	}
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -117,12 +139,19 @@ func (s *Saver) step() {
 
 // Flush writes immediately when the current state differs from the stored
 // one: the shutdown path, so a change still inside the debounce window
-// survives a supervisor's restart (SIGTERM, then a relaunch).
+// survives a supervisor's restart (SIGTERM, then a relaunch). While the state is
+// not the user's own, it is the last one seen that was.
 // TRLC-LINKS: REQ-DSO-293
 func (s *Saver) Flush() {
-	cur := s.snap()
+	cur, own := s.look()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !own {
+		if !s.primed {
+			return
+		}
+		cur = s.last
+	}
 	if s.primed && cur == s.saved {
 		return
 	}

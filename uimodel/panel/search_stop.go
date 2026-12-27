@@ -181,6 +181,10 @@ func (c *Controller) chooseMatch(toks []string) error {
 	return c.setMatchTokens(toks)
 }
 
+// errPanelBusy is the answer to a call from outside that the panel did not come
+// to in time.
+var errPanelBusy = errors.New("the panel is busy")
+
 // SettingComes is makeWay for a setting that reaches the instrument past the
 // panel (the page's controls, SCPI): once it returns nil the setting may be
 // made. It takes its turn after the keys pressed before it, so an AUTO just
@@ -189,7 +193,7 @@ func (c *Controller) chooseMatch(toks []string) error {
 func (c *Controller) SettingComes() error {
 	var err error
 	if !c.onPanel(func() { err = c.makeWay() }) {
-		return errors.New("the panel is busy")
+		return errPanelBusy
 	}
 	return err
 }

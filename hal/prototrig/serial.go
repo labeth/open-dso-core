@@ -47,6 +47,10 @@ type SerialParams struct {
 	// first line's is learned too, else Threshold.
 	ThresholdB float64 `json:"thresholdB,omitempty"`
 	HaveThrB   bool    `json:"haveThrB,omitempty"`
+	// ARINCCodes are ARINC 429's slicer levels in the codes of the record the
+	// threshold was read off (decode.ARINC429Codes; 0: the ones the bus trigger
+	// learned): a stream starts on them.
+	ARINCCodes uint32 `json:"-"`
 	// match spec:
 	Addr  int   `json:"addr"`  // i2c 7-bit address; <0 = any
 	RW    int   `json:"rw"`    // i2c: 0=write 1=read 2=any
@@ -96,7 +100,7 @@ func (p *SerialParams) Equal(o *SerialParams) bool {
 		p.CPOL == o.CPOL && p.CPHA == o.CPHA && p.MSB == o.MSB && p.IEEE == o.IEEE && p.TickNs == o.TickNs &&
 		p.Nibbles == o.Nibbles && p.DataBaud == o.DataBaud && p.Overdrive == o.Overdrive &&
 		p.Threshold == o.Threshold && p.HaveThr == o.HaveThr && p.ThresholdB == o.ThresholdB &&
-		p.HaveThrB == o.HaveThrB && p.Addr == o.Addr && p.RW == o.RW &&
+		p.HaveThrB == o.HaveThrB && p.ARINCCodes == o.ARINCCodes && p.Addr == o.Addr && p.RW == o.RW &&
 		sliceEqual(p.Bytes, o.Bytes) && sliceEqual(p.Pattern, o.Pattern)
 }
 

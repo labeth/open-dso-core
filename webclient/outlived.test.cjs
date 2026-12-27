@@ -39,6 +39,10 @@ function page(more) {
       now: () => p.now },
     // TRLC-LINKS: REQ-DSO-204
     $: (id) => els[id] || (els[id] = el()),
+    // TRLC-LINKS: REQ-DSO-301
+    numTyped: (id) => +p.c.$(id).value || 0,
+    // TRLC-LINKS: REQ-DSO-141
+    srNum: () => 20,
     // TRLC-LINKS: REQ-DSO-204
     setInterval: (f) => p.ticks.push(f),
     // TRLC-LINKS: REQ-DSO-204

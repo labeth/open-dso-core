@@ -245,7 +245,7 @@ func (c *Controller) editKeys(s *sv, r *row) []fkey {
 		c.endEdit()
 		var err error
 		if r.kind == wsview.Number {
-			err = r.setNumber(c, c.snap(), was)
+			err = r.setN(c, was) // as it stood: a width never set is 0, outside what can be typed
 		} else if r.get(c.snap()) != int(was) {
 			err = r.setEnum(c, c.snap(), int(was))
 		}
@@ -255,7 +255,7 @@ func (c *Controller) editKeys(s *sv, r *row) []fkey {
 		return err
 	}
 	out := []fkey{
-		{label: "Cancel", value: "back to " + old, run: cancel},
+		{label: labelCancel, value: "back to " + old, run: cancel},
 		{},
 		{},
 		{},
@@ -351,7 +351,8 @@ func (c *Controller) sheetPressF(i int) {
 	}
 	k := keys[i]
 	r := curRow(&s.ui)
-	if k.label != labelUndo && c.unusedRow(s, r) {
+	leaves := s.ui.edit && (k.label == labelCancel || k.label == labelDone) // an edit is left also on a row unused since it began
+	if k.label != labelUndo && !leaves && c.unusedRow(s, r) {
 		return
 	}
 	c.mu.Lock()
@@ -448,6 +449,9 @@ func (c *Controller) sheetAdjust(dir, steps int) {
 	default:
 		if s := c.snap(); s.ui.digits.on && s.ui.edit {
 			r := curRow(&s.ui)
+			if c.unusedRow(s, r) {
+				return
+			}
 			if err := c.digitTurn(s, r, dir*max(steps, 1)); err != nil {
 				c.toast(err.Error(), 2000*time.Millisecond)
 			}
@@ -557,6 +561,7 @@ func (c *Controller) sheetAdjustPush() {
 	s := c.snap()
 	r := curRow(&s.ui)
 	if c.unusedRow(s, r) {
+		c.endEdit() // of a row unused since it began
 		return
 	}
 	switch r.kind { //nolint:exhaustive // default: a value row toggles editing

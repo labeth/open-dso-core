@@ -19,6 +19,8 @@ const run=source.slice(source.indexOf('$("srFpga").onclick'));
  // TRLC-LINKS: REQ-DSO-141
  srStop(){},
  // TRLC-LINKS: REQ-DSO-141
+ srNum:()=>20,
+ // TRLC-LINKS: REQ-DSO-141
  srStatus:s=>message=s,
  // TRLC-LINKS: REQ-DSO-141
  srFpgaLevel:()=>({level:100,hysteresis:10}),

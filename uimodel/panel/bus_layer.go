@@ -69,7 +69,7 @@ func (c *Controller) setDecLayer(id string) error {
 		return fmt.Errorf("%s is a layer of %s: set Protocol first", l.Name, strings.ToUpper(l.Bus))
 	}
 	c.decLayer = id
-	framing := id == "sbus"
+	framing := id == layerSBUS
 	if framing {
 		c.decBaud, c.decParity, c.decInv = 100000, parityEven, true
 	}
@@ -214,7 +214,7 @@ func (c *Controller) selectedPacket() (Packet, bool) {
 // matchFromLayer sets the serial trigger's match to the selected packet's
 // transaction as its layer names it: the bus's bytes (an SPI flash READ's
 // command and address after the burst's start; an EEPROM's word address)
-// and, on I2C, the device address. The FPGA's matcher then decides the
+// and, on I2C, the device address and the direction. The FPGA's matcher then decides the
 // trigger.
 // TRLC-LINKS: REQ-DSO-248
 func (c *Controller) matchFromLayer() error {
@@ -233,16 +233,17 @@ func (c *Controller) matchFromLayer() error {
 	if err := c.chooseMatch(toks); err != nil {
 		return err
 	}
+	want := busWant{toks: toks, addr: -1, rw: 2}
 	if s.decProto == framecalc.ProtoI2C {
-		if err := c.setI2CAddr(addr); err != nil {
+		want.addr = addr
+		if addr >= 0 {
+			want.rw = b2ic(p.Read)
+		}
+		if err := c.setI2CSelect(func(p *engine.SerialParams) { p.Addr, p.RW = want.addr, want.rw }); err != nil {
 			return err
 		}
 	}
-	what := strings.Join(toks, " ")
-	if s.decProto == framecalc.ProtoI2C && addr >= 0 {
-		what = strings.TrimSpace(fmt.Sprintf("address %s %s", hexText(float64(addr)), what))
-	}
-	c.toast("Match from layer: "+what, 1800*time.Millisecond)
+	c.toast("Match from layer: "+want.words(), 1800*time.Millisecond)
 	return nil
 }
 
@@ -266,6 +267,9 @@ func (c *Controller) detectLayer(res decode.Result, valid int) string {
 	return l.Name + " (" + why + ")"
 }
 
+// layerSBUS is the S.BUS layer's ID.
+const layerSBUS = "sbus"
+
 // sbusHeader is an S.BUS frame's first byte, its frame start for the
 // hardware matcher: the UART matcher on S.BUS's framing fires on it.
 const sbusHeader = 0x0f
@@ -281,8 +285,8 @@ func sbusStart(p engine.SerialParams) bool {
 // its name, the UART framing it runs on after it.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-244
 func (c *Controller) busNameLocked() string {
-	if c.decProto == framecalc.ProtoUART && c.decLayer == "sbus" {
-		return fmt.Sprintf("S.BUS on C%d (UART %d 8E2, idle low)", c.decChA+1, c.decBaud)
+	if c.decProto == framecalc.ProtoUART && c.decLayer == layerSBUS {
+		return fmt.Sprintf("S.BUS on C%d (UART %d %s, idle low)", c.decChA+1, c.decBaud, uartFraming(c.decParity, c.decLayer))
 	}
-	return busName(c.decProto, c.decBaud, c.decChA, c.decChB, c.decCPOL, c.decCPHA)
+	return modeTold(busName(c.decProto, c.decBaud, c.decChA, c.decChB, c.decCPOL, c.decCPHA, uartFraming(c.decParity, c.decLayer)), c.auto.guess)
 }

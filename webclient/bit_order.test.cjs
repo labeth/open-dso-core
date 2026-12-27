@@ -35,6 +35,8 @@ for (const proto of ['manchester', 'spi']) {
   // TRLC-LINKS: REQ-DSO-202
   c.frameLen = (f) => ((f && (f.c1 || f.c2)) || []).length;
   vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
+  // TRLC-LINKS: REQ-DSO-207
+  c.decThrText = () => '';
   vm.runInContext(compute + params, c);
   c.computeDecode();
   const want = proto !== 'spi';

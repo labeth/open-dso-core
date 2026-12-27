@@ -223,13 +223,14 @@ func TestIdleLevelFromTheGap(t *testing.T) {
 		name string
 		sig  []uint8
 		want int
+		seen bool
 	}{
-		{"nothing but clocking, a few samples more high", clock(20, 50, 41, 20, 50), 0},
-		{"idling high between transfers", clock(400, 200, 40, 0, 0), 1},
-		{"idling low, the gap cut short by the record's end", clock(10, 200, 41, 110, 50), 0},
+		{"nothing but clocking, a few samples more high", clock(20, 50, 41, 20, 50), 0, false},
+		{"idling high between transfers", clock(400, 200, 40, 0, 0), 1, true},
+		{"idling low, the gap cut short by the record's end", clock(10, 200, 41, 110, 50), 0, true},
 	} {
-		if got := idleLevel(new(sliceChannel(c.sig, 0, false))); got != c.want {
-			t.Errorf("%s: idle %d, want %d", c.name, got, c.want)
+		if got, seen := idleLevel(new(sliceChannel(c.sig, 0, false))); got != c.want || seen != c.seen {
+			t.Errorf("%s: idle %d (seen %v), want %d (%v)", c.name, got, seen, c.want, c.seen)
 		}
 	}
 }

@@ -58,10 +58,6 @@
     // TRLC-LINKS: REQ-DSO-220
     "trig.holdoff": (v) => (v === 0 ? "Off" : si(v, "s")),
     // TRLC-LINKS: REQ-DSO-220
-    "ch1.offset": (v) => sgnSI(v, "V"),
-    // TRLC-LINKS: REQ-DSO-220
-    "ch2.offset": (v) => sgnSI(v, "V"),
-    // TRLC-LINKS: REQ-DSO-220
     "time.zoom_pos": (v) => String(Math.round(v * 10) / 10) + " %",
     // TRLC-LINKS: REQ-DSO-220
     "bus.stream_value": (v) => hexText(v),
@@ -76,7 +72,7 @@
   // fmtValue writes a number row's value as the scope would.
   // TRLC-LINKS: REQ-DSO-220
   function fmtValue(row, v) {
-    const f = FMT[row.ID];
+    const f = FMT[row.ID] || (/^ch\d\.offset$/.test(row.ID) ? (x) => sgnSI(x, "V") : null);
     if (f) return f(v);
     switch (row.Unit || "") {
       case "%": return String(v) + " %";
@@ -86,13 +82,43 @@
     }
   }
 
-  // pretty spaces a number from its unit for reading on a phone: "500us" ->
-  // "500 us", "+200mV" -> "+200 mV". Other texts stay as the scope writes them.
-  // TRLC-LINKS: REQ-DSO-220
+  // The rewriting of the scope's short texts, as its screen does it
+  // (render/shell_text.go shText; both are held to render/testdata/
+  // shell_texts.json): "C1 500us" reads "CH1 500 µs".
+  const WHOLE = { "C1-C2": "CH1−CH2", "C2-C1": "CH2−CH1", "-Width": "−Width" };
+  const WORDS = { C1: "CH1", C2: "CH2", C3: "CH3", C4: "CH4", dt: "Δt", dV: "ΔV", dV1: "ΔV CH1", dV2: "ΔV CH2", dV3: "ΔV CH3", dV4: "ΔV CH4",
+    TREMOLO: "Tremolo", VIBRATO: "Vibrato", C1xC2: "CH1×CH2" };
+  // One piece of a text: a number with its unit, a word, a sign. A letter, a
+  // digit, "_" and what is not ASCII are part of a word, and a word is taken
+  // whole, so a number or a name never starts inside one.
+  const PIECE = new RegExp([
+    "(\\d+(?:\\.\\d+)*)(?:(x)|([GMkmunp]?)(samples/s|bit/s|V/div|s/div|Sa/s|S/s|Vpp|Vrms|dBV|dBu|div|deg|dB|Bd|Hz|V|s|W))?(?![\\w\\u0080-\\uffff])",
+    "(Position < >)",
+    "([\\w\\u0080-\\uffff]+)",
+    "(---|\\+-| - |\\|d\\||\\.\\.\\.)",
+    "([/ ]us)(?![\\w\\u0080-\\uffff])",
+    "(-)(?=\\d)",
+  ].join("|"), "g");
+  const SIGNS = { "---": "—", "+-": "±", " - ": " – ", "|d|": " |Δ|", "...": "…" };
+
+  // pretty is a text of the scope as its screen writes it. What stands in
+  // quotes (match bytes, what was typed) stays as it is.
+  // TRLC-LINKS: REQ-DSO-220, REQ-DSO-311
   function pretty(text) {
     const s = String(text == null ? "" : text);
-    const m = /^([+-]?\d+(?:\.\d+)?(?:e[+-]\d+)?)([pnuµmkMG]?(?:V|s|Hz|b\/s|Bd))$/.exec(s);
-    return m ? m[1] + " " + m[2] : s;
+    return s.split(/("(?:[^"\\]|\\.)*")/).map((t, i) => (i % 2 ? t : WHOLE[t] || t.replace(PIECE, piece))).join("");
+  }
+
+  // piece is pretty's rewriting of one piece.
+  // TRLC-LINKS: REQ-DSO-220, REQ-DSO-311
+  function piece(all, num, times, pre, unit, knob, word, sign, us, minus, at, s) {
+    if (num) return num + (times ? "×" : unit === "deg" && !pre ? "°" : unit ? " " + (pre === "u" ? "µ" : pre) + unit : "");
+    if (knob) return "the Position knob";
+    if (word) return Object.prototype.hasOwnProperty.call(WORDS, word) ? WORDS[word] : word;
+    if (sign) return SIGNS[sign];
+    const before = at ? s[at - 1] : "";
+    if (us) return us[0] === "/" || /\d/.test(before) ? us[0] + "µs" : us;
+    return !before || " (=:".indexOf(before) >= 0 ? "−" : minus; // a figure's sign, no range
   }
 
   // compact is pretty without "/div" or trailing zeros, for a small button.
@@ -139,6 +165,25 @@
     return { value: t, text: fmtValue(row, t) };
   }
 
+  // sourceAndSlope splits a trigger source and slope choice ("CH3 Fall") in
+  // its two parts, null for another text.
+  // TRLC-LINKS: REQ-DSO-220
+  function sourceAndSlope(o) { return /^(CH?\d)\s+(\S+)$/.exec(o.Text); }
+
+  // otherEdge is the choice of the trigger's source and slope row one tap
+  // reaches: the next channel with the same slope (part 1), or the same
+  // channel's next slope (part 2); after the last comes the first.
+  // TRLC-LINKS: REQ-DSO-220
+  function otherEdge(row, part) {
+    const all = row.Options || [], i = all.findIndex((o) => o.Value === row.Value), now = i < 0 ? null : sourceAndSlope(all[i]);
+    if (!now) return null;
+    for (let k = 1; k < all.length; k++) {
+      const o = all[(i + k) % all.length], m = sourceAndSlope(o);
+      if (m && m[3 - part] === now[3 - part] && m[part] !== now[part]) return o;
+    }
+    return null;
+  }
+
   // turn is the value a clockwise (cw = +1) or counter-clockwise (-1) detent
   // reaches, n detents on.
   // TRLC-LINKS: REQ-DSO-220
@@ -165,6 +210,7 @@
     if (l === unit.toLowerCase()) return true;
     switch (unit) {
       case "Bd": return l === "baud" || l === "bps" || l === "b/s";
+      case "bit/s": return l === "bps" || l === "b/s";
       case "s": return l === "sec";
       case "V": return l === "volt" || l === "volts";
     }
@@ -263,7 +309,7 @@
 
   // The unit keys a number row's keypad gets (none for a row the scope
   // writes in hex: its keypad has A-F and 0x instead).
-  const UNIT_KEYS = { V: ["mV", "V"], s: ["ns", "us", "ms", "s"], "%": ["%"], "b/s": ["k", "M"], Hz: ["k", "M"] };
+  const UNIT_KEYS = { V: ["mV", "V"], s: ["ns", "us", "ms", "s"], "%": ["%"], "bit/s": ["k", "M"], Hz: ["k", "M"] };
 
   // TRLC-LINKS: REQ-DSO-220
   function unitKeys(row) {
@@ -413,7 +459,9 @@
   // ---- the model --------------------------------------------------------------------
 
   // index flattens /api/sheets: rows by id with their tab, the section they
-  // sit in (carried down from the header row) and the section's note.
+  // sit in (carried down from the header row) and the section's note, their
+  // texts as the scope's screen writes them (a preset stays as it is sent;
+  // raw are the choices' short texts, for the search).
   // TRLC-LINKS: REQ-DSO-220
   function index(sheets) {
     const rows = new Map(), tabs = [];
@@ -423,13 +471,16 @@
       for (const r of t.Rows || []) {
         if (r.Section) {
           const m = /^(.*?)\s*\((.*)\)\s*$/.exec(r.Section);
-          sec = m ? m[1] : r.Section;
-          note = m ? m[2].charAt(0).toUpperCase() + m[2].slice(1) : "";
+          sec = pretty(m ? m[1] : r.Section);
+          note = m ? pretty(m[2].charAt(0).toUpperCase() + m[2].slice(1)) : "";
         }
-        rows.set(r.ID, Object.assign({}, r, { tab: t.ID, tabName: t.Name, section: sec, sectionNote: note, sectionHead: !!r.Section }));
+        const x = Object.assign({}, r, { raw: (r.Options || []).map((o) => o.Text).join(" ") });
+        for (const k of ["Label", "Text", "Help", "Why"]) if (r[k] && !(k === "Text" && r.Kind === "bytes")) x[k] = pretty(r[k]);
+        for (const k of ["Options", "Actions"]) if (r[k]) x[k] = r[k].map((o) => Object.assign({}, o, { Text: pretty(o.Text) }));
+        rows.set(r.ID, Object.assign(x, { tab: t.ID, tabName: t.Name, section: sec, sectionNote: note, sectionHead: !!r.Section }));
         ids.push(r.ID);
       }
-      tabs.push({ id: t.ID, name: t.Name, title: t.Title, key: t.Key, rows: ids, notes: t.Notes || [] });
+      tabs.push({ id: t.ID, name: t.Name, title: t.Title, key: t.Key, rows: ids, notes: (t.Notes || []).map((n) => Object.assign({}, n, { Text: pretty(n.Text) })) });
     }
     return { rows, tabs };
   }
@@ -476,17 +527,19 @@
   const NAME = {
     "time.tdiv": "Time/div", "trig.level": "Trigger level", "trig.edge": "Trigger", "trig.mode": "Trigger mode",
     "trig.type": "Trigger type", "trig.holdoff": "Trigger holdoff", "time.trig_pos": "Trigger position",
-    "ch1.offset": "CH1 position", "ch2.offset": "CH2 position", "bus.match": "Match bytes", "bus.trigger_on": "Serial trigger",
+    "bus.match": "Match bytes", "bus.trigger_on": "Serial trigger",
     "bus.protocol": "Protocol", "view.fft_source": "FFT source", "view.view": "View", "curs.mode": "Cursors",
     "acq.mode": "Acquisition", "cmp.mask": "Mask test", "cmp.math": "Math", "time.zoom": "Zoom",
   };
 
-  // label is the name a row has on a tile, in History and in search.
+  // label is the name a row has on a tile, in History and in search; a
+  // channel's row says which channel's it is.
   // TRLC-LINKS: REQ-DSO-220
   function label(row) {
     if (!row) return "";
     if (NAME[row.ID]) return NAME[row.ID];
-    return (row.tab === "ch1" ? "CH1 " : row.tab === "ch2" ? "CH2 " : "") + row.Label.replace(/\s+/g, " ");
+    const ch = /^ch(\d)$/.exec(row.tab || ""), own = ch ? "CH" + ch[1] + " " : "";
+    return own + (ch && /\.offset$/.test(row.ID) ? "position" : row.Label.replace(/\s+/g, " "));
   }
 
   // words splits a query into lower-case words (a known phrase is one).
@@ -570,7 +623,7 @@
         const r = model.rows.get(id);
         order++;
         const name = (label(r) + " " + r.Label).toLowerCase();
-        const where = [t.name, t.title, r.section, r.sectionNote, id, (r.Options || []).map((o) => o.Text).join(" "),
+        const where = [t.name, t.title, r.section, r.sectionNote, id, r.raw, (r.Options || []).map((o) => o.Text).join(" "),
           (r.Presets || []).join(" "), (r.Actions || []).map((a) => a.Text).join(" ")].join(" ").toLowerCase();
         const help = String(r.Help || "").toLowerCase();
         let score = 0, all = true;
@@ -771,8 +824,8 @@
   function tools(segs) {
     const out = { adjust: { job: "", push: "" }, position: { job: "", push: "" }, zoom: "" };
     let cur = null;
-    for (const s of segs || []) {
-      const k = String(s.Knob || "");
+    for (const g of segs || []) {
+      const s = { Job: pretty(g.Job) }, k = String(g.Knob || "");
       if (k === "Adjust") cur = out.adjust, cur.job = s.Job;
       else if (k === "Position") cur = out.position, cur.job = s.Job;
       else if (k === "push" && cur) cur.push = s.Job;
@@ -790,7 +843,7 @@
   }
 
   const RC = {
-    g3, si, sgnSI, hex2, fmtValue, pretty, compact, near, neighbour, turn, CW_DOWN, parseNumber, numberHint, nearestLadder,
+    g3, si, sgnSI, hex2, fmtValue, pretty, compact, near, neighbour, otherEdge, turn, CW_DOWN, parseNumber, numberHint, nearestLadder,
     unitKeys, numKey, isHex, hexNumKey, parseMatch, quoteText, hexKey, MATCH_MAX, index, isSwitch, isSlot, SYN, NAME, label, words, within1, search,
     matchPlace, tracked, snapshot, diff, okEntry, History, ago, tools, turnWords, MERGE_MS,
   };

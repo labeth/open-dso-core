@@ -175,11 +175,17 @@ function mirrorOf(src, opts) {
       m.addEventListener("change", () => { src.checked = m.checked; src.dispatchEvent(new Event("change", { bubbles: true })); });
     } else {
       m.addEventListener("input", () => { src.value = m.value; src.dispatchEvent(new Event("input", { bubbles: true })); });
-      m.addEventListener("change", () => { src.value = m.value; src.dispatchEvent(new Event("change", { bubbles: true })); });
-      m.addEventListener("keydown", (ev) => {
-        if (ev.key !== "Enter") return;
-        src.value = m.value; src.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      // a field that refused or limited what was typed shows its value here too
+      // TRLC-LINKS: REQ-DSO-301
+      const commit = () => {
+        src._bad = m.validity.badInput; // the copy knows of a text that is no number; its value is ""
+        src.value = m.value;
+        src.dispatchEvent(new Event("change", { bubbles: true }));
+        src._bad = false;
+        if (m.value !== src.value) m.value = src.value;
+      };
+      m.addEventListener("change", commit);
+      m.addEventListener("keydown", (ev) => { if (ev.key === "Enter") commit(); });
     }
   } else {
     m = document.createElement("button");
@@ -300,14 +306,21 @@ let toastT = 0;
 // toast shows a one-line notice at the bottom of the workspace for a few seconds
 // (kind "warn" or "err" tints it). It is also an aria-live announcement.
 // TRLC-LINKS: REQ-DSO-219
-function toast(msg, kind) {
+function toast(msg, kind, act) {
   const el = $("toast");
   if (!el) return;
   el.textContent = msg;
+  if (act) { // one button: what label says, and the toast goes
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn"; b.textContent = act.label;
+    // TRLC-LINKS: REQ-DSO-219
+    b.onclick = () => { el.hidden = true; act.run(); };
+    el.append(" ", b);
+  }
   el.className = "toast" + (kind ? " is-" + kind : "");
   el.hidden = false;
   clearTimeout(toastT);
-  toastT = setTimeout(() => { el.hidden = true; }, Math.max(2600, Math.min(7000, msg.length * 70)));
+  toastT = setTimeout(() => { el.hidden = true; }, act ? 10000 : Math.max(2600, Math.min(7000, msg.length * 70)));
 }
 
 // ---- canvases -------------------------------------------------------------------

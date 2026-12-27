@@ -112,12 +112,12 @@ function specReadout() {
     const p = bode.pts || { freq: [] }, n = p.freq ? p.freq.length : 0;
     rows.push(["Points", String(n) + (bode.armed ? " · armed" : "")]);
     if (n) {
-      let pk = 0, f3 = -1;
-      for (let i = 0; i < n; i++) if (p.gain_db[i] > p.gain_db[pk]) pk = i;
-      for (let i = 1; i < n; i++) if (p.gain_db[i] < p.gain_db[0] - 3) { f3 = i; break; }
+      const pk = p.peak || 0; // found by the scope, as its own screen has them
+      // TRLC-LINKS: REQ-DSO-216
+      const edge = (name, i) => i >= 0 ? [name + " " + eng(p.freq[i], "Hz", 3) + ", " + p.phase_deg[i].toFixed(0) + "°"] : [];
       rows.push(["Range", eng(p.freq[0], "Hz", 3) + " – " + eng(p.freq[n - 1], "Hz", 3)],
         ["Peak gain", p.gain_db[pk].toFixed(2) + " dB at " + eng(p.freq[pk], "Hz", 3)],
-        ["−3 dB", f3 >= 0 ? "near " + eng(p.freq[f3], "Hz", 3) + ", " + p.phase_deg[f3].toFixed(0) + "°" : "—"]);
+        ["−3 dB", [...edge("low", p.low_3db), ...edge("high", p.high_3db)].join(" · ") || "—"]);
     }
     if (st && st.bode_mode > 0 && st.bode_valid) rows.push(["Live", eng(st.bode_freq_hz, "Hz", 3) + " · " + st.bode_gain_db.toFixed(2) + " dB · " + st.bode_phase_deg.toFixed(1) + "°"]);
   } else {
@@ -137,7 +137,8 @@ function specReadout() {
     }
     // the transform's rate, as the LCD's "fs": the record's, over the block mean
     if (spec && spec.fs > 0) rows.push(["Rate", engTrim(spec.fs, "S/s")]);
-    if (spec && spec.half < spec.points / 2) rows.push(["Band", "the decimation filter's"]);
+    if (spec && spec.band) rows.push(["Band", "the decimation filter's"]);
+    else if (spec && spec.mean > 1) rows.push(["Averaged", spec.mean + " samples a point: tones above " + eng(spec.nyq, "Hz", 3) + " fold back"]);
     if (v === "SPG" && spg.sg) rows.push(["Waterfall", spg.sg.rows + " / " + spg.sg.h + " rows, newest on top"]);
   }
   const html = rows.map(([a, b]) => `<tr><th>${a}</th><td>${escHTML(b)}</td></tr>`).join("");

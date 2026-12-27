@@ -195,6 +195,8 @@ func TestAnalysisKeysMoveWithEveryInput(t *testing.T) {
 			{"level", func(s *sv, _ *sample.Frame) { s.trigSaved = instrument.TrigLevelSaved{Word: s.trigSaved.Word + 1} }},
 			{"averages", func(s *sv, _ *sample.Frame) { s.st.AvgCount++ }},
 			{"high resolution", func(s *sv, _ *sample.Frame) { s.st.EresLen++ }},
+			{"bandwidth limit", func(s *sv, _ *sample.Frame) { s.bwl[0] = !s.bwl[0] }},
+			{"any other setting a reading depends on", func(s *sv, _ *sample.Frame) { s.st.ScaleGen++ }},
 		})},
 		{"eye", func(s *sv, f *sample.Frame) any { return eyeKeyOf(s, f, s.decChA, float64(s.decBaud)) }, slices.Concat(all, []in{
 			{"sample interval", func(_ *sv, f *sample.Frame) { f.SampleS *= 2 }},

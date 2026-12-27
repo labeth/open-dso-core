@@ -58,6 +58,8 @@ func TestSpectrumJSParity(t *testing.T) {
 	add("5us/div full rate (25000)", square(25000, 500, 3.3), 2e-9, 0, 0)
 	add("1us/div full rate (5000)", square(5000, 500, 7.1), 2e-9, 0, 0)
 	add("decimated 32 ns, filtered", square(1691, 31.25, 1.7), 32e-9, 0.1346/32e-9, 0)
+	add("1us/div, both channels (5512)", square(5512, 10, 3.3), 2e-9, 0, 0)
+	add("5us/div (25512)", square(25512, 25, 3.3), 2e-9, 0, 0)
 	add("long record (100000)", square(100000, 2000, 11), 2e-9, 0, 0)
 	add("band above Nyquist", square(4096, 64, 0), 32e-9, 1e9, 0)
 	add("decimated by the CIC3 alone", square(6000, 31.25, 1.7), 32e-9, .262/32e-9, 1/32e-9)

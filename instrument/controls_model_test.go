@@ -257,3 +257,16 @@ func TestPickingATypeEndsTheSerialTrigger(t *testing.T) {
 		}
 	}
 }
+
+// The video line is one the standard has, whoever sets it, and follows a
+// change of the standard: a trigger on line 600 of NTSC's 525 never fires.
+// TRLC-LINKS: REQ-DSO-011
+func TestTheVideoLineIsOneOfTheStandard(t *testing.T) {
+	m := New(twoChannels(), nil)
+	for _, x := range []struct{ std, line, want int }{{0, 600, 600}, {0, 700, 625}, {1, 600, 525}, {1, 525, 525}, {1, 0, 0}, {0, -3, 0}} {
+		m.SetVideoParams(x.std, x.line, true)
+		if q := m.State().Qual; q.VideoStd != x.std || q.VideoLine != x.want {
+			t.Errorf("standard %d line %d: standard %d line %d, want line %d", x.std, x.line, q.VideoStd, q.VideoLine, x.want)
+		}
+	}
+}

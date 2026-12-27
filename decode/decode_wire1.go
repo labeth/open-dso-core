@@ -850,6 +850,9 @@ func decodeQi(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 			}
 			if c[9].v != p || c[10].v != 1 {
 				bad = true
+				for i, b := range pkt { // the ones before it read right
+					o.add(px[i], px[i]+11*bit, hex2(b), kindData, b, true)
+				}
 				o.add(c[0].x0, c[10].x0+bit, "!"+hex2(v), kindParityError, v, true)
 				break
 			}

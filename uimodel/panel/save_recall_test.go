@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -61,25 +62,56 @@ func (m *slowSlots) SaveSetup(n int) error {
 	return m.memSlots.SaveSetup(n)
 }
 
-// A setup's save syncs three times on the panel's goroutine: the
-// next key waits for the stick. The picture and the captures do not: no lock
-// they take is held through it.
+// A setup's save syncs three times. It takes the settings of the press, and
+// neither the keys, nor the picture, nor the captures wait for the stick; the
+// notice says that it is being saved, and how it ended.
 // TRLC-LINKS: REQ-DSO-136
-func TestASlowSaveHoldsNeitherPictureNorCaptures(t *testing.T) {
+func TestASlowSaveHoldsNeitherKeysNorPicture(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newViewRig(t)
 		m := &slowSlots{memSlots{saved: map[int]bool{}}, make(chan struct{}), make(chan struct{})}
 		r.c.SetSetupMemory(m)
-		saved := make(chan error, 1)
-		go func() { saved <- r.c.saveSlot(3) }()
+		r.c.looping.Store(true)
+		defer r.c.looping.Store(false)
+		if err := r.c.saveSlot(3); err != nil { // a wait for the stick ends the test as a deadlock
+			t.Fatal(err)
+		}
 		<-m.in
-		r.show(fastUART()) // a held lock ends the test as a deadlock
+		if n := r.c.PanelStatus().Notice; n != "Setup 03: saving..." {
+			t.Errorf("under way: %q", n)
+		}
+		r.show(fastUART())
 		_ = r.c.HUD(2)
+		if err := r.c.saveSlot(4); !errors.Is(err, errSetupSaving) {
+			t.Errorf("a second save meanwhile: %v", err)
+		}
+		if err := r.c.recallSlot(3); !errors.Is(err, errSetupSaving) {
+			t.Errorf("a recall of it meanwhile: %v", err)
+		}
 		close(m.done)
-		if err := <-saved; err != nil || !m.saved[3] {
-			t.Errorf("the save: %v, %v", err, m.saved)
+		synctest.Wait()
+		if n := r.c.PanelStatus().Notice; !m.saved[3] || n != "Setup saved to slot 3" {
+			t.Errorf("the save: %v, %q", m.saved, n)
 		}
 	})
+}
+
+// failSlots is a store that cannot write.
+type failSlots struct{ memSlots }
+
+// TRLC-LINKS: REQ-DSO-136
+func (*failSlots) SaveSetup(int) error { return errors.New("no space left on device") }
+
+// A save that failed says why.
+// TRLC-LINKS: REQ-DSO-136
+func TestAFailedSaveSaysWhy(t *testing.T) {
+	c, _, _ := newC(t)
+	c.SetSetupMemory(&failSlots{memSlots{saved: map[int]bool{}}})
+	press(t, c, "saverecall")
+	pickKey(t, c, "Save")
+	if n := c.View().Notice; n != "Setup 01 not saved: no space left on device" {
+		t.Errorf("notice %q", n)
+	}
 }
 
 // PRINT saves through the hardcopy hook and shows the file name; without a
@@ -118,5 +150,17 @@ func TestSetupSummary(t *testing.T) {
 	}
 	if got := setupSummary(st, &boardLevels{}); got != "SPECTRUM  500us/div  C2^ 0V  C1 10V C2 500mV  UART  FFT" {
 		t.Fatalf("summary %q", got)
+	}
+}
+
+// The reason a recall failed is the store's, not always "empty".
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-072
+func TestARecallSaysTheStoresReason(t *testing.T) {
+	c, _, _ := newC(t)
+	c.SetSetupMemory(&memSlots{saved: map[int]bool{1: true}, bad: errors.New("setup 1 is damaged")})
+	press(t, c, "f2", "saverecall")
+	pickKey(t, c, "Recall")
+	if n := c.View().Notice; !strings.Contains(n, "setup 1 is damaged") || strings.Contains(n, "empty") {
+		t.Fatalf("notice %q", n)
 	}
 }

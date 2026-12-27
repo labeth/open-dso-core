@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -376,6 +377,25 @@ func testAutoInBusDropsTheOldMatch(t *testing.T) {
 	}
 }
 
+// An AUTO that is cancelled after it found another bus puts the match back with the
+// bus it was set for: one byte of a UART is no word of the MIL-STD-1553 found.
+// TRLC-LINKS: REQ-DSO-137, REQ-DSO-223
+func TestCancelledAutoPutsTheMatchBackWithItsBus(t *testing.T) {
+	c, _, _ := newEnvRig(t)
+	set(t, c, "bus.protocol", "UART")
+	want := []string{"55"}
+	if err := c.setMatchTokens(want); err != nil {
+		t.Fatal(err)
+	}
+	e := c.autoEntryNow()
+	c.autoClearMatch(e)
+	set(t, c, "bus.protocol", "1553")
+	c.droppedAuto(e)
+	if got := tokensOf(c.serialTrig().SerialConfig()); !slices.Equal(got, want) || c.snap().decProto != e.proto {
+		t.Errorf("after the cancelled AUTO the match is %q on protocol %d, want %q on %d", got, c.snap().decProto, want, e.proto)
+	}
+}
+
 // A message the screen holds none of whole (cut by its end) is measured on
 // slower timebases, up to messageLooks steps while a sampled record still
 // resolves its bits, and the timebase goes back: AUTO then frames the
@@ -591,5 +611,100 @@ func TestHDDetectionEndsTheSame(t *testing.T) {
 	r.c.edgeOnBus(r.c.snap())
 	if st := r.c.eng.Snapshot(); st.TrigSource != 2 || st.TrigType != 0 {
 		t.Errorf("the trigger is on CH%d, type %d", st.TrigSource+1, st.TrigType)
+	}
+}
+
+// What Auto could not tell it does not state: an SPI bus whose clock is never
+// seen at rest has no mode it found, and says which the decoder runs on until
+// one is set by hand.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-222
+func TestAutoSaysAModeItCouldNotTell(t *testing.T) {
+	spi := func(rest int) (c1, c2 []uint8) {
+		level := map[bool]uint8{true: 200, false: 50}
+		for i := range 40 {
+			for k := 7; k >= 0; k-- {
+				d := level[(i*37+11)>>k&1 == 1]
+				for h := range 2 { // the data move as the clock falls
+					for range 25 {
+						c1, c2 = append(c1, level[h == 1]), append(c2, d)
+					}
+				}
+			}
+			if i%4 == 3 {
+				for range rest {
+					c1, c2 = append(c1, 50), append(c2, 50)
+				}
+			}
+		}
+		return c1, c2
+	}
+	for _, c := range []struct {
+		rest int
+		want string
+	}{{400, "SPI mode 0 on C1/C2"}, {0, "SPI, mode not determined (read as mode 0), on C1/C2"}} {
+		r := newViewRig(t)
+		c1, c2 := spi(c.rest)
+		res := decode.Autodetect(c1, c2, 4e-8, "hex")
+		if !r.c.fillIn(res) || r.c.snapProto() != framecalc.ProtoSPI {
+			t.Fatalf("rest %d: found %s %s", c.rest, res.Proto, res.Src)
+		}
+		s := r.c.snap()
+		r.c.mu.Lock()
+		note := r.c.busNameLocked()
+		r.c.mu.Unlock()
+		if note != c.want || s.busName() != c.want {
+			t.Errorf("rest %d: %q and %q, want %q", c.rest, note, s.busName(), c.want)
+		}
+		set(t, r.c, "bus.spi_mode", "0")
+		if got := r.c.snap().busName(); got != "SPI mode 0 on C1/C2" {
+			t.Errorf("the mode set by hand: %q", got)
+		}
+	}
+}
+
+// A search names the channels it had: not the one that is off.
+// TRLC-LINKS: REQ-DSO-223
+func TestSearchNamesTheChannelsItHad(t *testing.T) {
+	for _, c := range []struct {
+		off  int
+		want string
+	}{{-1, "CH1 or CH2"}, {1, "CH1 (CH2 is off)"}, {0, "CH2 (CH1 is off)"}} {
+		ctl, _, _ := newC(t)
+		if c.off >= 0 {
+			ctl.SetTraceOn(c.off, false)
+		}
+		if got := ctl.channelsLooked(); got != c.want {
+			t.Errorf("channel %d off: %q, want %q", c.off, got, c.want)
+		}
+		ctl.mu.Lock()
+		ctl.ui.busDetecting = true
+		ctl.mu.Unlock()
+		p := &wsview.BusPane{}
+		busOffPane(ctl.snap(), p)
+		if want := "AUTO: detecting the bus on " + strings.Replace(c.want, " or ", " and ", 1) + "..."; p.Caption != want {
+			t.Errorf("channel %d off: %q, want %q", c.off, p.Caption, want)
+		}
+		ctl.mu.Lock()
+		ctl.ui.busDetecting = false
+		ctl.mu.Unlock()
+		p = &wsview.BusPane{}
+		busOffPane(ctl.snap(), p)
+		if want, got := " on "+strings.Replace(c.want, " or ", "/", 1)+";", fmt.Sprint(p); !strings.Contains(got, want) {
+			t.Errorf("channel %d off: the hint %q, want %q in it", c.off, got, want)
+		}
+	}
+}
+
+// A record of one UART message shows no pause between two: AUTO says that, not
+// that the bus has none.
+// TRLC-LINKS: REQ-DSO-223
+func TestAutoOnOneMessageSaysNoPauseWasSeen(t *testing.T) {
+	r := newViewRig(t)
+	set(t, r.c, "bus.protocol", "UART")
+	for idle, want := range map[float64]string{0: "no pause between UART messages seen on this record", 50e-6: "no idle between UART messages"} {
+		note, _, _ := r.c.frameTriggerAt(busMsgs{longest: 1e-3, idle: idle, highRun: 80e-6})
+		if !strings.Contains(note, want) {
+			t.Errorf("an idle of %g s: %q, want %q in it", idle, note, want)
+		}
 	}
 }

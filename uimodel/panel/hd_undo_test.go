@@ -332,13 +332,60 @@ func TestHDHowNoticesEnd(t *testing.T) {
 	h.saveSetup(1)
 	h.publish()
 	r.draw()
-	if r.v.Notice.Line2 != "Not saved" {
+	if r.v.Notice.Line1 != "Setup 1 not saved" || r.v.Notice.Line2 != "No room" {
 		t.Errorf("a failed save says %q", r.says())
 	}
 	r.tap(touchui.TargetNotice) // a failure that offers nothing: read, it goes
 	none("a failed save that was tapped", true)
 	if saves.saves != n+1 {
 		t.Error("the tap that took the notice away saved")
+	}
+}
+
+// The offer to write over a used setup or reference goes when its drawer closes
+// or changes, and after ten seconds: until then it would hide what the scope
+// says, and a later tap would write over the setup.
+// TRLC-LINKS: REQ-DSO-417
+func TestTheOfferToReplaceEnds(t *testing.T) {
+	synctest.Test(t, testTheOfferToReplaceEnds)
+}
+
+// testTheOfferToReplaceEnds is TestTheOfferToReplaceEnds in a bubble, whose clock skips the waits.
+// TRLC-LINKS: REQ-DSO-417
+func testTheOfferToReplaceEnds(t *testing.T) {
+	r := newHDHand(t)
+	if err := r.c.storeRef(0); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		drawer, says string
+		offer        func()
+	}{
+		{hdDrawSetups, "Setup 1 is in use", func() { r.h.setup(1, "save") }},
+		{hdDrawRef, "R1 is in use", func() { r.h.act("cmp.store_a", 0) }},
+	} {
+		for _, e := range []struct {
+			name string
+			do   func()
+			gone bool
+		}{
+			{"9 s", func() { r.later(9 * time.Second) }, false},
+			{"11 s", func() { r.later(11 * time.Second) }, true},
+			{"the drawer closed", func() { r.h.closeAll(); r.later(0) }, true},
+			{"another drawer", func() { r.open(hdDrawTime, 1); r.later(0) }, true},
+		} {
+			r.open(x.drawer, 1)
+			x.offer()
+			r.later(0)
+			if r.v.Notice.Line1 != x.says || r.v.Notice.Act == "" {
+				t.Fatalf("no offer: %q", r.says())
+			}
+			e.do()
+			if gone := r.v.Notice.Act == ""; gone != e.gone {
+				t.Errorf("%s, %s: gone %v, says %q", x.says, e.name, gone, r.says())
+			}
+			r.h.u.notice = hdNotice{}
+		}
 	}
 }
 

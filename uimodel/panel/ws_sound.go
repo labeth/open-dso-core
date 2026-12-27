@@ -480,7 +480,8 @@ func (c *Controller) SoundReport(api, marks bool) SoundReport {
 // soundAutoFit is AUTO in SOUND: each channel's V/div and offset fitted to
 // the stream, the signal about six divisions tall and centred (a clipped
 // channel steps two detents up first), settling between steps. Triggered
-// captures stay paused: the stream keeps running.
+// captures stay paused: the stream keeps running. Ended before it has fitted
+// them, it puts them back as every AUTO does.
 // TRLC-LINKS: REQ-DSO-273, REQ-DSO-266
 func (c *Controller) soundAutoFit(stop chan struct{}) {
 	e, ok := c.eng.(soundEngine)
@@ -488,6 +489,7 @@ func (c *Controller) soundAutoFit(stop chan struct{}) {
 		c.toast("AUTO: no audio stream here", autoNoticeFor)
 		return
 	}
+	entry := c.autoEntryNow()
 	e.LeaseSound(3 * time.Second)
 	var done, on [2]bool
 	fitted := "nothing: no channel is on"
@@ -501,6 +503,7 @@ func (c *Controller) soundAutoFit(stop chan struct{}) {
 	for try := 0; try < 8 && (!done[0] || !done[1]); try++ {
 		select {
 		case <-stop:
+			c.droppedAuto(entry)
 			return
 		case <-time.After(400 * time.Millisecond): // the front end settles, new samples come
 		}

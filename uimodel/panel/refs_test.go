@@ -205,3 +205,25 @@ func TestWebRefActionsAreTheScopes(t *testing.T) {
 		t.Fatalf("an unknown action: %+v", r)
 	}
 }
+
+// A plain screen stored in REF A is not the master any more; one in REF B
+// leaves the master, and undoing the replacement brings it back.
+// TRLC-LINKS: REQ-DSO-138, REQ-DSO-227
+func TestAPlainReferenceIsNoMaster(t *testing.T) {
+	c, _, _ := newC(t)
+	f := &sample.Frame{WinPoints: 1000, TriggerAt: 500, Traces: []sample.Trace{{Codes8: make([]uint8, 1000), Valid: 1000}, {Ch: 1, Codes8: make([]uint8, 1000), Valid: 1000}}}
+	c.SetFrameSource(func(fn func(*sample.Frame)) { fn(f) })
+	c.captureRefFrom(f, 0)
+	c.mu.Lock()
+	c.ui.hasMaster, c.ui.masterN = true, 64
+	c.mu.Unlock()
+	if err := c.storeRef(1); err != nil || !c.snap().ui.hasMaster {
+		t.Fatalf("REF B stored: %v, master %v", err, c.snap().ui.hasMaster)
+	}
+	if err := c.replaceRef(0); err != nil || c.snap().ui.hasMaster {
+		t.Fatalf("REF A replaced: %v, still called the master %v", err, c.snap().ui.hasMaster)
+	}
+	if err := c.replaceRef(0); err != nil || !c.snap().ui.hasMaster {
+		t.Fatalf("undone: %v, master %v", err, c.snap().ui.hasMaster)
+	}
+}

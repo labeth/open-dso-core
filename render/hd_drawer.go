@@ -348,6 +348,7 @@ type hdWordLook struct {
 	face hdFace
 	most int
 	ok   bool // every name fits
+	bare bool // no room for the pictures beside the names
 }
 
 // hdCondensed is the typeface for names that have no room in the user's.
@@ -687,6 +688,10 @@ func (d *HD) choice(w *hdDrawerRow) {
 		room -= hdIconW + 2
 	}
 	l := d.wordLook(ct.Options[:n], room, most)
+	if icons > 0 && !tall && !l.ok { // three slopes: the words, without their pictures
+		l = d.wordLook(ct.Options[:n], first.Dx()-4, most)
+		l.bare = true
+	}
 	for k := range n {
 		d.oneOption(w, &l, k, w.option(k), tall)
 	}
@@ -735,7 +740,7 @@ func (d *HD) oneOption(w *hdDrawerRow, l *hdWordLook, k int, b image.Rectangle, 
 	case icon != "" && tall:
 		d.icon(icon, x-10, b.Min.Y+9, ink)
 		y = b.Min.Y + 40
-	case icon != "":
+	case icon != "" && !l.bare:
 		room -= hdIconW + 2
 		s := ct.Options[k]
 		n := min(l.pen.width(l.face, s), room)
@@ -763,7 +768,7 @@ func hdOptionChannel(ct *touchui.Control, k int) (ch int, ok bool) {
 // hdOptionIcons are the pictures of the trigger's types and sides, by the row
 // and the word.
 var hdOptionIcons = map[string]map[string]string{
-	"trig.edge": {"Rising": "edge.rise", "Falling": "edge.fall", "High": "pulse.rise", "Low": "pulse.fall"},
+	"trig.edge": {"Rising": "edge.rise", "Falling": "edge.fall", "Either": "edge.both", "High": "pulse.rise", "Low": "pulse.fall"},
 	"trig.type": {
 		"Edge": "edge.rise", "Pulse width": "pulse", "Pulse": "pulse", "Slope": "slope", "Video": "video", "Window": "window", "Interval": "interval",
 		"Dropout": "dropout", "Runt": "runt", "Pattern": "pattern", "Qualified": "qualified", "Nth edge": "nth_edge", "Delay": "delay",

@@ -148,6 +148,37 @@ type Result struct {
 	// DataBaud is the bit rate a CAN FD bus switches to for its data, found
 	// or given (0: no frame switched, or none checked).
 	DataBaud int
+	// ARINCCodes are ARINC 429's slicer levels in the record's codes, as the
+	// hardware receiver takes them (ARINC429Codes); 0 for the other buses.
+	ARINCCodes uint32
+}
+
+// Faults tells the faulty spans of a decode from the others, asked for each in
+// order: what the packet lists, the decode lanes and the page all go by. An
+// unanswered address, a refused byte and a frame, parity or check error are
+// faults; the last byte of an I2C read, which the master itself leaves
+// unacknowledged to end it, is none.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+type Faults struct{ read, data bool }
+
+// Of reports whether s, the next span, is a fault.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func (f *Faults) Of(s *Span) bool {
+	switch s.Kind {
+	case kindStart, kindStop, kindSOF:
+		*f = Faults{}
+	case kindAddr:
+		f.data = false
+	case kindRW:
+		f.read = s.Text == "R"
+	case kindData:
+		f.data = true
+	case "nak":
+		return !f.read || !f.data
+	case kindFrameError, kindParityError, "crc-error":
+		return true
+	}
+	return false
 }
 
 // FeatureSamples is the shortest feature a decode's bus holds, in samples: a
@@ -344,6 +375,10 @@ var Names = map[string]string{
 type Roles struct {
 	ChA, ChB        int
 	CPOL, CPHA, MSB bool
+	// ModeGuess: the record tells SPI's mode only in part or not at all - its
+	// clock is never seen at rest, or its data move at either edge alike. CPOL
+	// and CPHA are those the decode ran on.
+	ModeGuess bool
 }
 
 // invertLogic is codes with high and low swapped (255-v).

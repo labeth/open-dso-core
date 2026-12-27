@@ -7,6 +7,8 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+
+	"github.com/labeth/open-dso-core/decode/synth"
 )
 
 // streamCase is a protocol's frame generator and decoder for the stream
@@ -546,5 +548,42 @@ func TestStreamDecoderStartedInsideAFrame(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A LIN or DMX512 frame whose break outlasts the stream's window is handed out
+// all the same, with its break: the window holds the end of it.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240, REQ-DSO-232
+func TestStreamReadsAFrameAfterALongBreak(t *testing.T) {
+	for _, c := range []struct {
+		proto  string
+		breakS float64
+		gen    func(w *synth.Line, breakS float64)
+		dec    func(a []uint8, ss float64) Result
+	}{
+		{"lin", 30e-3, func(w *synth.Line, b float64) { synth.LINFrame(w, 19200, b*19200, 0x12, []int{0xA5, 0x5A}, false) },
+			func(a []uint8, ss float64) Result { return LIN(a, ss, LINCfg{Baud: 19200}) }},
+		{"dmx512", 120e-3, func(w *synth.Line, b float64) { synth.DMXPacket(w, b*1e6, 12, 0, []int{1, 2, 3, 0x80}) },
+			func(a []uint8, ss float64) Result { return DMX512(a, ss, DMXCfg{}) }},
+	} {
+		const ss = 1e-6
+		_, longest, quiet, _ := StreamTiming(c.proto, 0)
+		w := synth.NewLine(1 / ss)
+		w.Idle(2 * quiet)
+		c.gen(w, 1e-3)
+		w.Idle(2 * quiet)
+		c.gen(w, c.breakS)
+		w.Idle(2 * quiet)
+		d := NewStreamDecoder(func(a, _ []uint8) Result { return c.dec(a, ss) }, int(quiet/ss), int((longest+quiet)/ss))
+		var got []string
+		codes := w.Codes()
+		for at := 0; at < len(codes); at += 3000 {
+			for _, f := range d.Push(codes[at:min(at+3000, len(codes))], nil) {
+				got = append(got, frameKey(f))
+			}
+		}
+		if len(got) != 2 || got[0] != got[1] {
+			t.Errorf("%s: a frame with a short break and one with a break of %g ms read as %q", c.proto, 1e3*c.breakS, got)
+		}
 	}
 }

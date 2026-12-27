@@ -12,6 +12,7 @@ const ListRows = 40
 type Page struct {
 	Lines       []string
 	Top, Total  int // first line shown, lines held
+	Gone        int // the older lines dropped for them since the stream started
 	TriggerLine int // -1 when unknown
 	Header      string
 }

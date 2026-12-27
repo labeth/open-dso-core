@@ -233,7 +233,8 @@ func applyEngine(s Settings, eng Engine, ext Extension, logf func(string, ...any
 	// type (the instrument model) gives the saved ones to the saved type.
 	eng.SetTrigType(s.Trigger.Type) // clamps to edge on out-of-range
 	eng.SetTrigSlope(s.Trigger.Rising)
-	eng.SetTrigSource(s.Trigger.Source) // clamps to the scope's channels
+	eng.SetTrigSource(s.Trigger.Source)        // clamps to the scope's channels
+	applyQualifiers(s.Trigger.Qualifiers, eng) // before the level: a share of the swing set takes a pulse trigger off its own
 	if ext != nil {
 		ext.ApplyTrigger(s.Trigger)
 	}
@@ -247,7 +248,6 @@ func applyEngine(s Settings, eng Engine, ext Extension, logf func(string, ...any
 	if rate, ok := eng.(interface{ SetPrecisionRate(float64) float64 }); ok && finite(s.Acq.PrecisionRateHz) && s.Acq.PrecisionRateHz > 0 {
 		rate.SetPrecisionRate(s.Acq.PrecisionRateHz)
 	}
-	applyQualifiers(s.Trigger.Qualifiers, eng)
 	if rs, ok := eng.(interface{ SetRollStream(bool) }); ok {
 		rs.SetRollStream(s.Acq.RollStream)
 	}

@@ -65,11 +65,15 @@ type tipScale struct {
 
 // volts is what code reads.
 // TRLC-LINKS: REQ-DSO-015, REQ-DSO-217, REQ-DSO-403
-func (t tipScale) volts(code uint8) float64 {
+func (t tipScale) volts(code uint8) float64 { return t.voltsAt(float64(code)) }
+
+// voltsAt is volts of a code between two.
+// TRLC-LINKS: REQ-DSO-015, REQ-DSO-217
+func (t tipScale) voltsAt(code float64) float64 {
 	if t.vpc == 0 { // grounded: 0, never a -0
 		return 0
 	}
-	return (float64(min(max(int(code)+t.shift, 0), 255))-sample.Mid8)*t.vpc - t.off
+	return (min(max(code+float64(t.shift), 0), 255)-sample.Mid8)*t.vpc - t.off
 }
 
 // tipVolts is how the codes of sig, channel ch's record in frame f, read in

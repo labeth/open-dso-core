@@ -127,117 +127,61 @@ function srModelFit(mean, K, sampleS, peaksLib, nPeaks) {
   };
 }
 
-// srMeasure computes the auto-measurement set over a stacked waveform —
-// the same semantics as the device's measure.Compute (internal/measure) but
-// over FLOAT codes, so the stack's sub-LSB precision carries through to the
-// readouts. codes: Float32Array with -1 gaps; vpc volts/code; offV applied
-// offset; dtS seconds per element. Returns the frame.m1-shaped object every
-// existing consumer (meas panel, autoset) already reads, or null.
+// srCouple is a stack's codes as its channel shows them: under AC coupling (1)
+// about the centre, under GND (2) a flat line there; -1 stays a gap.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-096
+function srCouple(codes, cpl) {
+  if (!codes || cpl !== 1 && cpl !== 2) return codes;
+  let sum = 0, n = 0;
+  for (let i = 0; i < codes.length; i++) if (codes[i] >= 0) { sum += codes[i]; n++; }
+  const by = n ? 128 - sum / n : 0, out = new Float32Array(codes.length);
+  for (let i = 0; i < codes.length; i++) out[i] = codes[i] < 0 ? -1 : cpl === 2 ? 128 : Math.max(0, Math.min(255, codes[i] + by));
+  return out;
+}
+
+// srRails are the ends of the converter a stack's codes came from: the frames' rail,
+// an 8-bit one's 6 and 253 otherwise (srClipped).
 // TRLC-LINKS: REQ-DSO-019
-function srMeasure(codes, vpc, offV, dtS) {
-  // Work on the contiguous filled run (gaps only at the ends in practice).
-  let a = 0, b = codes.length - 1;
+function srRails(rail) { return [Math.max(6, rail ? rail[0] + 0.5 : 0), Math.min(253, rail ? rail[1] - 0.5 : 255)]; }
+
+// srCut says which ends of the converter a stack reaches, in more than two of its
+// points: 1 the low one, 2 the high one, 3 both.
+// TRLC-LINKS: REQ-DSO-019
+function srCut(codes, rail) {
+  const [lo, hi] = srRails(rail);
+  let l = 0, h = 0;
+  for (let i = 0; i < codes.length; i++) { const v = codes[i]; if (v >= 0 && v <= lo) l++; else if (v >= hi) h++; }
+  return (l > 2 ? 1 : 0) + (h > 2 ? 2 : 0);
+}
+
+// srAsk is what the scope is asked to measure of a stack (POST /api/measure): its
+// codes as Q8.8 words, at most max of them, gaps at the ends left off and ones
+// inside bridged; how many points a word are, and the scale the codes were brought
+// into the words' range with (1 but for a compensated stack that leaves it). null
+// for too little.
+// TRLC-LINKS: REQ-DSO-019
+function srAsk(codes, max) {
+  let a = 0, b = codes.length - 1, lo = 0, hi = 255;
   while (a <= b && codes[a] < 0) a++;
   while (b >= a && codes[b] < 0) b--;
-  const n = b - a + 1;
-  if (n < 16) return null;
-  let cmin = Infinity, cmax = -Infinity, sum = 0, sum2 = 0, cnt = 0;
-  const hist = new Float64Array(256);
-  // A float32 code plus a half is exact in a double, so its floor is
-  // Math.round's answer (half up) without the call a sample.
-  const f32 = codes instanceof Float32Array;
-  for (let i = a; i <= b; i++) {
-    const v = codes[i];
-    if (v < 0) continue;
-    if (v < cmin) cmin = v;
-    if (v > cmax) cmax = v;
-    sum += v; sum2 += v * v; cnt++;
-    const h = f32 ? Math.floor(v + 0.5) : Math.round(v);
-    if (h >= 0 && h <= 255) hist[h]++;
-  }
-  if (!cnt) return null;
-  const mean = sum / cnt;
-  const variance = Math.max(0, sum2 / cnt - mean * mean);
-  // TRLC-LINKS: REQ-DSO-019
-  const toV = (code) => (code - 128) * vpc - offV;
-  // Top/base via histogram modes either side of the midpoint (mirrors
-  // measure.go — robust against overshoot ringing).
-  const mid = Math.round((cmin + cmax) / 2);
-  // TRLC-LINKS: REQ-DSO-019
-  const mode = (lo, hi) => {
-    let best = -1, bn = 0;
-    for (let c = Math.max(0, lo); c <= Math.min(255, hi); c++) if (hist[c] > bn) { best = c; bn = hist[c]; }
-    return best;
-  };
-  let topCode = mode(mid + 1, Math.ceil(cmax));
-  let baseCode = mode(Math.floor(cmin), mid);
-  if (topCode < 0) topCode = cmax;
-  if (baseCode < 0) baseCode = cmin;
-  const m = {
-    vpp: (cmax - cmin) * vpc,
-    vmax: toV(cmax), vmin: toV(cmin), vmean: toV(mean),
-    vrms: Math.hypot(toV(mean), Math.sqrt(variance) * vpc), // true RMS, DC included
-    vrms_ac: Math.sqrt(variance) * vpc,
-    vtop: toV(topCode), vbase: toV(baseCode),
-    vampl: (topCode - baseCode) * vpc,
-    overshoot: 0, preshoot: 0,
-    freq: 0, period: 0, duty: 0, rise_s: 0, fall_s: 0,
-    pos_width_s: 0, neg_width_s: 0, has_timing: false,
-  };
-  const amp = topCode - baseCode;
-  if (amp > 0) {
-    m.overshoot = (cmax - topCode) / amp * 100;
-    m.preshoot = (baseCode - cmin) / amp * 100;
-  }
-  if (amp < 8 || !(dtS > 0)) return m;
-  const run = codes.subarray ? codes.subarray(a, b + 1) : codes.slice(a, b + 1);
-  const mid50 = baseCode + 0.5 * amp;
-  const rise = srCrossings(run, mid50, true), fall = srCrossings(run, mid50, false);
-  if (rise.length >= 2) {
-    const period = (rise[rise.length - 1] - rise[0]) / (rise.length - 1) * dtS;
-    if (period > 0) { m.period = period; m.freq = 1 / period; m.has_timing = true; }
-  }
-  // Mean pulse widths by two-pointer merge (ascending lists).
-  // TRLC-LINKS: REQ-DSO-019
-  const width = (from, to) => {
-    let j = 0, s = 0, c = 0;
-    for (const f of from) {
-      while (j < to.length && to[j] <= f) j++;
-      if (j === to.length) break;
-      s += to[j] - f; c++;
+  if (b - a + 1 < 16) return null;
+  for (let i = a; i <= b; i++) if (codes[i] > hi) hi = codes[i];
+  const scale = Math.max(1, (hi - 128) / 127), step = Math.ceil((b - a + 1) / max);
+  const words = new Uint16Array(Math.floor((b - a) / step) + 1);
+  let last = codes[a];
+  for (let k = 0, i = a; k < words.length; k++, i += step) {
+    let v = codes[i];
+    if (v < 0) { // a bin nothing fell in: on the line between its neighbours
+      let j = i;
+      while (codes[j] < 0) j++;
+      v = last + (codes[j] - last) * (step / (j - i + step));
     }
-    return c ? s / c * dtS : 0;
-  };
-  m.pos_width_s = width(rise, fall);
-  m.neg_width_s = width(fall, rise);
-  if (m.has_timing && m.period > 0) m.duty = m.pos_width_s / m.period * 100;
-  // 10–90% rise/fall over the first clean edge.
-  const lo10 = baseCode + 0.1 * amp, hi90 = baseCode + 0.9 * amp;
-  // TRLC-LINKS: REQ-DSO-019
-  const edge = (rising) => {
-    const first = rising ? lo10 : hi90, second = rising ? hi90 : lo10;
-    for (let i = 1; i < run.length; i++) {
-      const p = run[i - 1], q = run[i];
-      const crossed = rising ? (p < first && q >= first) : (p > first && q <= first);
-      if (!crossed) continue;
-      const t1 = q === p ? i : (i - 1) + (first - p) / (q - p);
-      for (let j = i; j < run.length; j++) {
-        const c0 = run[j - 1], d0 = run[j];
-        if (rising ? d0 < first : d0 > first) break;
-        const crossed2 = rising ? (c0 < second && d0 >= second) : (c0 > second && d0 <= second);
-        if (crossed2) {
-          const t2 = d0 === c0 ? j : (j - 1) + (second - c0) / (d0 - c0);
-          return (t2 - t1) * dtS;
-        }
-      }
-    }
-    return 0;
-  };
-  m.rise_s = edge(true);
-  m.fall_s = edge(false);
-  return m;
+    last = v;
+    words[k] = Math.max(0, Math.min(65535, Math.round((128 + (v - 128) / scale) * 256)));
+  }
+  return { words, step, scale };
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { srModelFit, srMeasure };
+  module.exports = { srModelFit, srCouple, srRails, srCut, srAsk };
 }

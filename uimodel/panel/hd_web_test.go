@@ -329,7 +329,7 @@ func TestTouchPageHasEveryRow(t *testing.T) {
 }
 
 // goodText is what a value's text may look like.
-var goodText = regexp.MustCompile(`^−?[0-9]+(\.[0-9]+)?( [GMkmµnp]?(V|s|Hz|b/s|S/s|S|%|div|×|dB[A-Za-z]*))?$`)
+var goodText = regexp.MustCompile(`^−?[0-9]+(\.[0-9]+)?( [GMkmµnp]?(V|s|Hz|bit/s|S/s|S|%|div|×|dB[A-Za-z]*))?$`)
 
 // A value's text is the picture's: a real minus sign, a space and the unit, never a negative
 // zero, never an exponent, never nothing.
@@ -358,7 +358,7 @@ func TestTouchPageValueText(t *testing.T) {
 		{touchui.Value{ID: "trig.video_line", V: 625, Digits: 3}, "625"},
 		{touchui.Value{ID: "acq.sr_target", V: 100000, Digits: 3}, "100000"},
 		{touchui.Value{ID: "acq.sr_target", V: 4.5, Digits: 3}, "4.50"},
-		{touchui.Value{ID: "bus.bit_rate", V: 12e6, Unit: "b/s", Digits: 3}, "12.0 Mb/s"},
+		{touchui.Value{ID: "bus.bit_rate", V: 12e6, Unit: "bit/s", Digits: 3}, "12.0 Mbit/s"},
 		{touchui.Value{ID: "meas.1.rise", V: math.NaN(), Unit: "s", Digits: 4, Why: "not periodic"}, "not periodic"},
 	} {
 		if got := h.valueText(&x.v); got != x.want {
@@ -369,7 +369,7 @@ func TestTouchPageValueText(t *testing.T) {
 	ids := []string{"ch2.offset", "ch3.vdiv", "trig.level", "meas.4.min", "curs.a", "time.trig_pos", "snd.a4", "range.1", "x"}
 	for range 20000 {
 		v := touchui.Value{ID: ids[rnd.IntN(len(ids))], V: rnd.NormFloat64() * math.Pow(10, float64(rnd.IntN(24)-14)), Digits: 1 + rnd.IntN(5)}
-		v.Unit = []string{"", "V", "s", "Hz", "%", "div", "b/s"}[rnd.IntN(7)]
+		v.Unit = []string{"", "V", "s", "Hz", "%", "div", "bit/s"}[rnd.IntN(7)]
 		if v.Unit == "Hz" {
 			v.V = math.Abs(v.V)
 		}

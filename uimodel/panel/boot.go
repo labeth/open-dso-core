@@ -3,6 +3,8 @@
 package panel
 
 import (
+	"time"
+
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -28,7 +30,14 @@ func (c *Controller) SetBootTarget(t hal.BootTarget) {
 // bootNextLocked is the next power-up's row value; c.mu is held.
 // TRLC-LINKS: REQ-DSO-297
 func (c *Controller) bootNextLocked() int {
-	if c.bootTarget != nil && c.bootTarget.Next() == hal.BootVendor {
+	if c.bootTarget == nil {
+		return bootOpen
+	}
+	next := c.bootWant // being written
+	if next == "" {
+		next = c.bootTarget.Next()
+	}
+	if next == hal.BootVendor {
 		return bootVendor
 	}
 	return bootOpen
@@ -69,7 +78,51 @@ func bootRow() *row {
 			if v == bootVendor {
 				target = hal.BootVendor
 			}
-			return t.Set(target, "asked through the SYS sheet")
+			return c.setBoot(t, target)
 		},
+	}
+}
+
+// bootWhy is the reason that goes with a next boot set at the scope.
+const bootWhy = "asked through the SYS sheet"
+
+// setBoot sets the next power-up's target: a file, written off the panel goroutine,
+// for the keys go on while a slow card takes it. The row shows the choice at once;
+// the notice says when it could not be kept.
+// TRLC-LINKS: REQ-DSO-297
+func (c *Controller) setBoot(t hal.BootTarget, target string) error {
+	if !c.looping.Load() {
+		return t.Set(target, bootWhy)
+	}
+	c.mu.Lock()
+	running := c.bootWriting
+	c.bootWant, c.bootWriting = target, true
+	c.mu.Unlock()
+	if !running && !c.job(func() { c.writeBoot(t) }) {
+		return errPanelBusy // the scope is going off
+	}
+	return nil
+}
+
+// writeBoot writes the next boot's target until it is the one last asked for.
+// TRLC-LINKS: REQ-DSO-297
+func (c *Controller) writeBoot(t hal.BootTarget) {
+	for {
+		c.mu.Lock()
+		want := c.bootWant
+		c.mu.Unlock()
+		err := t.Set(want, bootWhy)
+		c.mu.Lock()
+		if c.bootWant != want { // turned on meanwhile
+			c.mu.Unlock()
+			continue
+		}
+		c.bootWant, c.bootWriting = "", false
+		if err != nil {
+			c.logf("panel: next boot: %v", err)
+			c.toastLocked("Next boot not changed: "+cut(err.Error(), 70), 4*time.Second)
+		}
+		c.mu.Unlock()
+		return
 	}
 }

@@ -653,11 +653,12 @@ func launchEdges(c *clockInfo, d *sliced) (fall, rise int) {
 // twice the median run, a clock's runs being even - else the level it holds
 // most, low when neither holds a run more: a screen of nothing but clocking
 // holds both alike, and a vote of 12759 samples to 12753 read a mode 0 clock
-// as mode 3. Low is SPI's usual idle (mode 0).
+// as mode 3. Low is SPI's usual idle (mode 0). seen reports such a gap: without
+// one the level is a guess.
 // TRLC-LINKS: REQ-DSO-018
-func idleLevel(s *sliced) int {
+func idleLevel(s *sliced) (level int, seen bool) {
 	if !s.ok {
-		return 0
+		return 0, false
 	}
 	median := 0
 	if len(s.edges) >= 3 {
@@ -665,7 +666,7 @@ func idleLevel(s *sliced) int {
 		median, longest, at = levelRunStats(s)
 		if longest > 2*median {
 			if l := s.levels()[min(at+longest/2, s.n-1)]; l == 0 || l == 1 {
-				return int(l)
+				return int(l), true
 			}
 		}
 	}
@@ -679,9 +680,9 @@ func idleLevel(s *sliced) int {
 		}
 	}
 	if hi > lo+median {
-		return 1
+		return 1, false
 	}
-	return 0
+	return 0, false
 }
 
 // levelRunStats is the median of a line's runs between edges and the
@@ -1058,7 +1059,7 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 				}
 				return settle()
 			}
-			cpol := idleLevel(&clk[ci].s)
+			cpol, rests := idleLevel(&clk[ci].s)
 			// Data launched on the falling edge is sampled on the rising one
 			// (modes 0 and 3, CPHA = CPOL), on the rising edge on the falling
 			// one (modes 1 and 2); without a clear majority both are tried.
@@ -1068,6 +1069,7 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 			} else if rise >= 2*fall+2 {
 				cphas = []bool{cpol == 0}
 			}
+			guess := !rests || len(cphas) > 1
 			for _, cpha := range cphas {
 				for _, msb := range []bool{true, false} { // msb first on a binary tie (SPI default)
 					order, mode := "LSB", cpol<<1
@@ -1080,7 +1082,7 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 					consider(SPI(chans[ci], chans[di], colTimeS,
 						SPICfg{CPOL: cpol == 1, CPHA: cpha, MSB: msb, Format: format}),
 						fmt.Sprintf("CLK %s DATA %s mode %d %s", chName(ci), chName(di), mode, order),
-						Roles{ChA: ci, ChB: di, CPOL: cpol == 1, CPHA: cpha, MSB: msb})
+						Roles{ChA: ci, ChB: di, CPOL: cpol == 1, CPHA: cpha, MSB: msb, ModeGuess: guess})
 				}
 			}
 		}

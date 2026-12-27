@@ -9,7 +9,7 @@ const src = fs.readFileSync('app_decode.js', 'utf8'), els = {};
 const clk = [], data = [];
 for (const b of "1010010100111100") for (let i = 0; i < 10; i++) { clk.push(i < 5 ? 20 : 230); data.push(b === "1" ? 230 : 20); }
 for (let i = 0; i < 100; i++) { clk.push(20); data.push(20); }
-const c = { frame: { c1: clk.slice(30), c2: data.slice(30) }, dcfg: { proto: "spi", clk: 1, data: 2, cpol: 0, cpha: 0, msb: true, fmt: "hex", auto: true, line: 1 }, asked: null,
+const c = { DEC_CLOCKED: [], frame: { c1: clk.slice(30), c2: data.slice(30) }, dcfg: { proto: "spi", clk: 1, data: 2, cpol: 0, cpha: 0, msb: true, fmt: "hex", auto: true, line: 1 }, asked: null,
   // TRLC-LINKS: REQ-DSO-207
   frameDtS: () => 1e-7,
   // TRLC-LINKS: REQ-DSO-207
@@ -21,6 +21,10 @@ const c = { frame: { c1: clk.slice(30), c2: data.slice(30) }, dcfg: { proto: "sp
   // TRLC-LINKS: REQ-DSO-207
   decodeMore: () => ({ ok: true, proto: "midi", text: "40 90", bytes: [0x40, 0x90], meta: {},
     spans: [{ i0: 0, i1: 50, text: "40", kind: "data", val: 0x40 }, { i0: 200, i1: 250, text: "90", kind: "start" }, { i0: 200, i1: 250, text: "90", kind: "data", val: 0x90 }] }) };
+// TRLC-LINKS: REQ-DSO-207
+c.curScale = () => ({ vpc: 1, off: 0 });
+// TRLC-LINKS: REQ-DSO-207
+c.curVolts = (v) => v;
 vm.createContext(c);
 // TRLC-LINKS: REQ-DSO-202
 c.frameLen = (f) => ((f && (f.c1 || f.c2)) || []).length;

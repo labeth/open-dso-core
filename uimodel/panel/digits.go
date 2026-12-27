@@ -80,7 +80,7 @@ func (d digitEdit) text(s *sv, r *row) (string, int) {
 	}
 	exp, pre := 0, ""
 	switch unit { // the units that take an SI prefix
-	case "s", "V", "Hz", "b/s":
+	case "s", "V", "Hz", "bit/s":
 		exp = 3 * floorDiv(lead, 3)
 		for _, p := range siSteps {
 			if math.Abs(p.scale/pow10(exp)-1) < 1e-6 {
@@ -119,7 +119,7 @@ func (d digitEdit) text(s *sv, r *row) (string, int) {
 func digitText(s *sv, r *row, at int) string {
 	u := r.unitFor(s)
 	switch u {
-	case "s", "V", "Hz", "b/s":
+	case "s", "V", "Hz", "bit/s":
 		return si(pow10(at), u)
 	}
 	return strconv.FormatFloat(pow10(at), 'f', max(0, -at), 64) + u

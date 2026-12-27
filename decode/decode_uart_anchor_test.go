@@ -3,6 +3,7 @@
 package decode
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -78,5 +79,41 @@ func TestUARTAnchorFramesBackToBackTraffic(t *testing.T) {
 	off := UART(w, 1/(115200.0*spb), UARTCfg{Baud: 115200, Anchor: 5, HasAnchor: true})
 	if plain.Text != off.Text {
 		t.Fatalf("an anchor on idle changed the decode: %q vs %q", off.Text, plain.Text)
+	}
+}
+
+// The frames before a match cost each the same, whatever the traffic before
+// it: 4096 of them are read without copying the ones already read each time.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-018
+func TestUARTAnchorChainIsLinear(t *testing.T) {
+	const spb, frames = 8, 4200
+	msg := make([]int, frames)
+	for i := range msg {
+		msg[i] = i * 7 & 0xff
+	}
+	w := uartBackToBack(msg, 1, 30, spb)
+	sl := sliceChannel(w, 0, false)
+	cfg := UARTCfg{Baud: 115200, Anchor: float64(30*spb+(frames-1)*10*spb) + 9.5*spb, HasAnchor: true}
+	reads := 0
+	frameAt := func(start int) (Span, int, bool) {
+		reads++
+		return Span{I0: start, I1: start + 10*spb - 1, Kind: kindData}, 0, true
+	}
+	var chain []Span
+	runtime.GC()
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	chain = uartAnchorChain(sl, cfg, spb, 8, 0, frameAt)
+	runtime.ReadMemStats(&m1)
+	if len(chain) != 4096 || reads != 4096 {
+		t.Fatalf("%d frames of %d reads, want 4096", len(chain), reads)
+	}
+	for i := 1; i < len(chain); i++ {
+		if chain[i].I0-chain[i-1].I0 != 10*spb {
+			t.Fatalf("frame %d at %d after one at %d", i, chain[i].I0, chain[i-1].I0)
+		}
+	}
+	if got := m1.TotalAlloc - m0.TotalAlloc; got > 1<<20 {
+		t.Fatalf("%d bytes allocated for 4096 frames", got)
 	}
 }

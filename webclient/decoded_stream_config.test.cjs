@@ -15,6 +15,8 @@ const c = {
   setInterval: () => 0,
   // TRLC-LINKS: REQ-DSO-206
   stParams: () => ({...auto}),
+  // TRLC-LINKS: REQ-DSO-206
+  stRefusal: (p) => (p.pattern.some(u => u.kind === 4) ? 'no errors here' : ''),
   dcfg: {result: null}, frame: null,
   // TRLC-LINKS: REQ-DSO-206
   frameDtS: () => 2e-9};
@@ -50,6 +52,17 @@ c.frameDtS = () => 1e-6;
 assert.equal(c.dsConfig().packet.ticks, Math.round(125e6 * 256 / 500000), 'CAN at 500 kbit/s from 2 samples a bit of 1 us');
 // TRLC-LINKS: REQ-DSO-206
 c.frameDtS = () => 2e-9;
+
+// an I2C START is followed by its address byte: SOF 12 asks for all three
+// TRLC-LINKS: REQ-DSO-206
+c.stParams = () => ({...auto, proto: 2, chB: 1, bytes: [], pattern: [{kind: 1, value: 0, mask: 0}, {kind: 2, value: 0x12, mask: 0xff}]});
+c.dcfg.result = {ok: true, meta: {threshold: 128, colsPerClock: 50}};
+const i2cSOF = c.dsConfig().sequence;
+assert.deepEqual(JSON.parse(JSON.stringify([i2cSOF.length, i2cSOF.elements])), [3, [{kind: 1, value: 0, mask: 0}, {kind: 2, value: 0x100, mask: 0x100}, {kind: 2, value: 0x12, mask: 0x1ff}]], 'I2C SOF 12');
+
+// TRLC-LINKS: REQ-DSO-206
+c.stParams = () => ({...auto, proto: 2, chB: 1, bytes: [], pattern: [{kind: 4, value: 0, mask: 0}]});
+assert.throws(() => c.dsConfig(), /no errors here/, 'what the receivers never send is refused in words');
 
 // The newest frame unread (the BUS entry's detect stepped the timebase): the last decode that read this
 // bus gives the figures, with its own sample interval; another line's does not.

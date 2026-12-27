@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/sample"
@@ -583,7 +584,8 @@ func (c *Controller) specZoom(s *sv) bool {
 }
 
 // specCaption is SPECTRUM's caption: the source, its span, the window
-// with its resolution bandwidth, and the noise floor.
+// with its resolution bandwidth, the noise floor and, of a record averaged down,
+// from where tones fold back into the span.
 // TRLC-LINKS: REQ-DSO-216
 func specCaption(s *sv, sp framecalc.Spec, floor float64) string {
 	rbw := qty(sp.RBWHz, "Hz", 3)
@@ -595,7 +597,11 @@ func specCaption(s *sv, sp framecalc.Spec, floor float64) string {
 	if strings.HasPrefix(lvl, "-") {
 		lvl = join("−", lvl[1:])
 	}
-	return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV")
+	fold := ""
+	if sp.Mean > 1 && sp.SpanHz >= sp.EffNyq {
+		fold = " · folds above " + qty(sp.SpanHz, "Hz", 3)
+	}
+	return join("CH", itoa(s.fftSrc+1), " · ", sp.Win.Name(), " · RBW ", rbw, " · floor ", lvl, " dBV", fold)
 }
 
 // bodePane fills the pane with the Bode sweep around the marker.
@@ -644,7 +650,7 @@ func bodeSweep(s *sv, p *wsview.SpecPane, pts []engine.BodePoint) {
 			Level: levelText(q.GainDB, "dB"), Rel: phaseText(q.PhaseDeg), Sel: i0+r == mi,
 		})
 	}
-	pk, lower, upper := bodeBand(pts)
+	pk, lower, upper := analysis.BodeBand(len(pts), func(i int) float64 { return pts[i].GainDB })
 	p.Readout = append(p.Readout,
 		wsview.Span{Text: fmt.Sprintf("start %.1fdB", uimodel.ZeroAt(pts[0].GainDB, 1)), Col: wsview.Text},
 		wsview.Span{Text: fmt.Sprintf("peak %.1fdB %s", uimodel.ZeroAt(pts[pk].GainDB, 1), si(pts[pk].FreqHz, "Hz")), Col: wsview.Text})
@@ -668,30 +674,6 @@ func bodeSweep(s *sv, p *wsview.SpecPane, pts []engine.BodePoint) {
 	p.Marker = line
 	p.HasMark, p.MarkHz = true, m.FreqHz
 	p.MarkText = qty(m.FreqHz, "Hz", 3)
-}
-
-// bodeBand is the peak of a sweep and the first points beside it, below and
-// above in frequency, that lie more than 3 dB under it; -1 for a side the sweep
-// does not reach. The points stand in the order of frequency.
-// TRLC-LINKS: REQ-DSO-216
-func bodeBand(pts []engine.BodePoint) (peak, lower, upper int) {
-	for i := range pts {
-		if pts[i].GainDB > pts[peak].GainDB {
-			peak = i
-		}
-	}
-	lower, upper = peak, peak
-	under := func(i int) bool { return pts[i].GainDB < pts[peak].GainDB-3 }
-	for lower >= 0 && !under(lower) {
-		lower--
-	}
-	for upper < len(pts) && !under(upper) {
-		upper++
-	}
-	if upper == len(pts) {
-		upper = -1
-	}
-	return peak, lower, upper
 }
 
 // wrapDeg is a difference of two phases the short way round: -180 to 180.

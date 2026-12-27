@@ -45,6 +45,7 @@ func (c *Controller) DefaultSetup() {
 	c.eng.SetMemDepth(0) // the scope chooses, as at power-on
 	c.eng.SetHoldoff(0)
 	c.clearMask()
+	c.snd.dropArm()
 	c.snd.update(func(s *SoundSettings) { *s = defaultSoundSettings() }) // SOUND's settings; its V/oct table and drift log stay
 	if e, ok := c.eng.(interface{ SetZoneMode(int) }); ok {
 		e.SetZoneMode(0)

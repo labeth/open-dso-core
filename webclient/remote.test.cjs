@@ -89,6 +89,41 @@ function withRow(model, id, v, t) {
 }
 
 // ---- formatting --------------------------------------------------------------------------
+test("the trigger tile's two buttons reach every channel and every slope", () => {
+  const Options = [];
+  for (let ch = 0; ch < 4; ch++) Options.push({ Value: 2 * ch, Text: "CH" + (ch + 1) + " Rise" }, { Value: 2 * ch + 1, Text: "CH" + (ch + 1) + " Fall" });
+  let r = { Options, Value: 1 };
+  const seen = [];
+  for (let k = 0; k < 4; k++) { r = { Options, Value: RC.otherEdge(r, 1).Value }; seen.push(r.Value); }
+  assert.deepEqual(seen, [3, 5, 7, 1], "the next channel, the same slope");
+  assert.equal(RC.otherEdge(r, 2).Text, "CH1 Rise");
+  assert.equal(RC.otherEdge({ Options: Options.slice(0, 2), Value: 0 }, 1), null, "one channel: nothing to go to");
+});
+
+test("the scope's texts read on the phone as on its screen", () => {
+  for (const [raw, want] of JSON.parse(require("node:fs").readFileSync(require("node:path").join(__dirname, "../render/testdata/shell_texts.json"), "utf8"))) {
+    assert.equal(RC.pretty(raw), want);
+    assert.equal(RC.pretty(want), want, "rewritten once more it stays");
+  }
+  assert.equal(RC.pretty('Match "C1 5us" on C1'), 'Match "C1 5us" on CH1', "bytes and typed text stay");
+  const m = RC.index(sheets()), edge = m.rows.get("trig.edge");
+  assert.equal(edge.Text, "CH1 Rise");
+  assert.deepEqual(edge.Options.map((o) => o.Text), ["CH1 Rise", "CH1 Fall", "CH2 Rise", "CH2 Fall"]);
+  assert.deepEqual(m.rows.get("trig.holdoff").Presets, ["Off", "100 us", "1 ms"], "a preset is sent as the scope names it");
+  assert.equal(RC.search(m, "c2 fall")[0].id, "trig.edge", "the short names are still found");
+  assert.equal(RC.search(m, "ch2")[0].id, "trig.edge");
+  assert.equal(RC.index({ Tabs: [{ ID: "bus", Rows: [{ ID: "bus.match", Label: "Match", Kind: "bytes", Text: "C1" }] }] }).rows.get("bus.match").Text, "C1", "a match's byte is no channel");
+  assert.equal(RC.unitKeys({ Unit: "s" })[1], "us", "the key types what the scope reads");
+});
+
+test("a row of any channel says whose it is", () => {
+  for (const n of [1, 2, 3, 4]) {
+    assert.equal(RC.label({ ID: "ch" + n + ".vdiv", Label: "V/div", tab: "ch" + n }), "CH" + n + " V/div");
+    assert.equal(RC.label({ ID: "ch" + n + ".offset", Label: "Offset", tab: "ch" + n }), "CH" + n + " position");
+    assert.equal(RC.fmtValue({ ID: "ch" + n + ".offset", Unit: "V" }, 0.2), "+200mV");
+  }
+});
+
 test("si writes three figures with an SI prefix, as the LCD does", () => {
   assert.equal(RC.si(500e-6, "s"), "500us");
   assert.equal(RC.si(1.25, "V"), "1.25V");
@@ -96,7 +131,7 @@ test("si writes three figures with an SI prefix, as the LCD does", () => {
   assert.equal(RC.si(0, "V"), "0V");
   assert.equal(RC.si(0.0439078, "V"), "43.9mV");
   assert.equal(RC.si(999.6, "Hz"), "1kHz", "the prefix boundary is rounding-aware");
-  assert.equal(RC.si(115200, "b/s"), "115kb/s");
+  assert.equal(RC.si(115200, "bit/s"), "115kbit/s");
   assert.equal(RC.si(2e-9, "s"), "2ns");
   assert.equal(RC.sgnSI(0.2, "V"), "+200mV");
   assert.equal(RC.sgnSI(-0.2, "V"), "-200mV");
@@ -115,13 +150,13 @@ test("fmtValue follows each row's own format", () => {
   assert.equal(RC.fmtValue({ ID: "trig.video_line", Unit: "" }, 10), "10");
 });
 test("pretty spaces numbers from units; compact drops /div and trailing zeros", () => {
-  assert.equal(RC.pretty("500us"), "500 us");
+  assert.equal(RC.pretty("500us"), "500 µs");
   assert.equal(RC.pretty("+200mV"), "+200 mV");
-  assert.equal(RC.pretty("115kb/s"), "115 kb/s");
+  assert.equal(RC.pretty("115kbit/s"), "115 kbit/s");
   assert.equal(RC.pretty("0V"), "0 V");
-  for (const same of ["50 %", "3.50 div", "Off", "C1 Rise", "0x50", "any byte", "Any"]) assert.equal(RC.pretty(same), same);
+  for (const same of ["50 %", "3.50 div", "Off", "0x50", "any byte", "Any"]) assert.equal(RC.pretty(same), same);
   assert.equal(RC.compact("3.50 div"), "3.5 div");
-  assert.equal(RC.compact("500 us/div"), "500 us");
+  assert.equal(RC.compact("500 us/div"), "500 µs");
   assert.equal(RC.compact("1.0 V"), "1 V");
 });
 
@@ -176,7 +211,8 @@ test("parseNumber reads SI text in the row's unit, with the device's errors", ()
   assert.equal(RC.parseNumber("", "V").error, "empty value");
   assert.equal(RC.parseNumber("3x", "").error, 'unit "x" does not fit (want a plain number)');
   assert.equal(RC.parseNumber("2,5V", "V").value, 2.5, "a comma is the decimal point on a European keyboard");
-  assert.equal(RC.parseNumber("115,2k", "b/s").value, 115200);
+  assert.equal(RC.parseNumber("115,2k", "bit/s").value, 115200);
+  for (const u of ["kbit/s", "kb/s", "kbps"]) assert.equal(RC.parseNumber("500" + u, "bit/s").value, 500e3, "a rate typed with another name of its unit");
   assert.equal(RC.parseNumber("1,2,3", "").error, 'unit ",2,3" does not fit (want a plain number)', "two commas are not a decimal point");
   assert.equal(RC.parseNumber("57,600", "Bd").error, 'the comma in "57,600" reads two ways: type it without the comma, or with a point',
     "a comma before three digits could be a thousands separator: refused, not guessed");
@@ -199,7 +235,7 @@ test("numberHint checks the range and says when the scope takes the nearest step
   assert.ok(RC.numberHint(l, "").empty);
   const t = m.rows.get("time.tdiv");
   assert.equal(RC.numberHint(t, "200us").note, "", "a step");
-  assert.equal(RC.numberHint(t, "300us").note, "the scope takes the nearest step, 200 us");
+  assert.equal(RC.numberHint(t, "300us").note, "the scope takes the nearest step, 200 µs");
   assert.equal(RC.numberHint(m.rows.get("trig.holdoff"), "off").value, 0, "holdoff takes Off");
   assert.equal(RC.numberHint(m.rows.get("bus.i2c_address"), "any").value, -1, "the I2C address takes Any");
 });
@@ -373,7 +409,7 @@ test("History books a change with old and new values, newest first", () => {
   assert.deepEqual(rows.map((r) => r.id).sort(), ["ch1.probe", "ch1.vdiv"]);
   const e = h.add("phone", rows, { primary: "ch1.probe" }, 1000);
   assert.equal(e.rows[0].id, "ch1.probe", "the row the user changed first, its side effect after it");
-  assert.equal(e.rows[0].old.text, "1x");
+  assert.equal(e.rows[0].old.text, "1×");
   assert.equal(e.rows[0].neu.text, "10x");
   assert.ok(e.undoable && e.primary && !e.single);
   assert.equal(h.list.length, 1);

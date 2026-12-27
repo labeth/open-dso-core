@@ -285,6 +285,7 @@ function decodeCJTAG(a, b, colTimeS, cfg) {
       o.add(r, r, "", "sof", 0, false);
       o.add(r, r, "ESC6", "rw", 6, false);
     }
+    if (e >= 8 || e === 6) { ti = 0; to = 0; nb = 0; } // a scan it cuts is none, and its bits are not the next one's
     const tmsc = lvM(r);
     if (mode === OAC) {
       oacp++;

@@ -380,16 +380,16 @@ func (fr frames) wide(q webserver.FrameQuery, dst *wire.Frame, with func(func(*s
 				continue
 			}
 			if f.Reads(st.Running, st.ScaleGen) {
-				tr.Meas = traceMeas(f, &own, cpl).WithClip(low, high)
+				tr.Meas = measure.View{VoltsPerCode: own.Scale.PerCode * own.Format.Unit8()}.Said(traceMeas(f, at, &own, cpl).WithClip(low, high))
 			}
 		}
 	})
 }
 
-// traceMeas measures one trace on its 8-bit view at its own codes a
-// division, in volts at the probe tip.
+// traceMeas measures f's trace at, scaled as t is, on its 8-bit view at its own
+// codes a division, in volts at the probe tip.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-164
-func traceMeas(f *sample.Frame, t *sample.Trace, cpl int) *measure.Result {
+func traceMeas(f *sample.Frame, at int, t *sample.Trace, cpl int) *measure.Result {
 	cpd := t.CodesPerDiv8()
 	if !(cpd > 0) || !(t.Scale.PerCode != 0) {
 		return nil
@@ -397,7 +397,7 @@ func traceMeas(f *sample.Frame, t *sample.Trace, cpl int) *measure.Result {
 	unit := t.Format.Unit8()
 	vpc := t.Scale.PerCode * unit
 	off := -(float64(t.Format.Mid) - t.Scale.Zero) * t.Scale.PerCode
-	return measure.TraceOfFrame(f, t, vpc, off+t.Scale.OffsetV, cpl)
+	return measure.View{VoltsPerCode: vpc, OffV: off + t.Scale.OffsetV, SampleS: f.SampleS, Coupling: cpl}.Measure(f, at)
 }
 
 // couplingName is a coupling as the wire names it.
@@ -606,22 +606,15 @@ func (s *Scope) buildReply(f *sample.Frame, q ReplyQuery, b *wire.ReplyBuf) wire
 	inv := sc.Inverted() // measure what the inverted trace shows
 	key := shape.MeasKey{Seq: f.Seq, Cpl1: cpl[0], Cpl2: cpl[1], Vpc: vpc, Off: moff, SampleS: f.SampleS, Inv: inv, Scale: f.ScaleGen}
 	mv := s.meas.Get(key, q.MeasThrottle, func() shape.MeasVal {
-		codes, moff := measuredCodes(f, [2][]uint8{c1, c2}, lent, moff, vpc)
-		of := func(ch int) *measure.Result {
-			return channelMeas(f, ch, codes[ch], vpc[ch], moff[ch], cpl[ch])
+		var v shape.MeasVal
+		of := func(ch int) (*measure.Result, bool) {
+			w := measure.View{VoltsPerCode: vpc[ch], OffV: moff[ch], SampleS: f.SampleS, Coupling: cpl[ch], Invert: inv[ch]}
+			low, high := traceClips(f, ch) // the raw rail state, before the coupling
+			return w.Said(w.Ends(w.Measure(f, ch).WithClip(low, high))), low || high
 		}
-		v := shape.MeasVal{M1: of(0), M2: of(1), Seq: f.Seq, EdgeRead: engine.EdgeRead(f)}
-		// the raw rail state, before the coupling
-		low1, high1 := traceClips(f, 0)
-		low2, high2 := traceClips(f, 1)
-		v.Clip1, v.Clip2 = low1 || high1, low2 || high2
-		v.M1, v.M2 = v.M1.WithClip(low1, high1), v.M2.WithClip(low2, high2)
-		if inv[0] {
-			v.M1 = v.M1.Inverted()
-		}
-		if inv[1] {
-			v.M2 = v.M2.Inverted()
-		}
+		v.M1, v.Clip1 = of(0)
+		v.M2, v.Clip2 = of(1)
+		v.Seq, v.EdgeRead = f.Seq, engine.EdgeRead(f)
 		return v
 	})
 	rep.M1, rep.M2, rep.Clip1, rep.Clip2 = mv.M1, mv.M2, mv.Clip1, mv.Clip2
@@ -696,43 +689,6 @@ func wholeRecord(rep *wire.FrameReply, f *sample.Frame, b *wire.ReplyBuf, c [2][
 	if precision {
 		rep.Q1, rep.Q2 = b.Words[0], b.Words[1]
 	}
-}
-
-// channelMeas measures channel ch of f in codes, as measuredCodes gave them, at
-// vpc volts a code and offset off under coupling cpl.
-// TRLC-LINKS: REQ-DSO-164, REQ-DSO-010
-func channelMeas(f *sample.Frame, ch int, codes []uint8, vpc, off float64, cpl int) *measure.Result {
-	part := func(sig []uint8, q []uint16) *measure.Result {
-		if q == nil && f.Flags.Has(sample.Roll) { // the codes had their gaps' share in the mean taken off
-			sig = dsp.CoupleDisplay(sig, cpl)
-		}
-		m := measure.ComputeAcquisition(sig, q, vpc, off, f.SampleS, cpl, f.Cond.Guard)
-		if f.Content == sample.PeakPairs {
-			m = m.OfEnvelope(f, ch, sig, vpc, off, f.SampleS, cpl)
-		}
-		return m
-	}
-	if f.Traces[ch].Absent() { // the flat line as it is
-		return part(codes, nil)
-	}
-	return measure.OfFrame(f, codes, lineWords(f, ch), part)
-}
-
-// measuredCodes are f's codes c and offsets off as they are measured. Lent
-// codes are as read: their transform goes into the offset. A precision record
-// is measured on its words, which know the coupling.
-// TRLC-LINKS: REQ-DSO-164
-func measuredCodes(f *sample.Frame, c [2][]uint8, lent [2]wire.LentSamples, off, vpc [2]float64) (codes [2][]uint8, moff [2]float64) {
-	for ch := range lent {
-		switch {
-		case len(lineWords(f, ch)) == f.Len(), lent[ch].Line > 0:
-		case lent[ch].Flat:
-			c[ch] = grounded[:min(len(c[ch]), len(grounded))]
-		default:
-			off[ch] -= float64(lent[ch].Shift) * vpc[ch]
-		}
-	}
-	return c, off
 }
 
 // nowScales is optional on Scales: a scope whose Config has no Instrument says

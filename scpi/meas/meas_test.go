@@ -57,7 +57,7 @@ func TestReadings(t *testing.T) {
 		t.Fatal(du.Legacy(c), wd.Legacy(c), fr.Legacy(c))
 	}
 	// Clipped, only what the cut leaves whole is answered.
-	r = &measure.Result{HasTiming: true, Freq: 1e6, Period: 1e-6, Vpp: 2, RiseS: 1e-9, FallS: 1e-9}
+	r = &measure.Result{HasTiming: true, Freq: 1e6, Period: 1e-6, Vpp: 2, Duty: 50, RiseS: 1e-9, FallS: 1e-9, PosWidthS: 5e-7, NegWidthS: 5e-7}
 	for i := range Params {
 		p := &Params[i]
 		_, whole := p.Reading(r)
@@ -73,5 +73,43 @@ func TestReadings(t *testing.T) {
 	}
 	if len(Params) != 18 {
 		t.Fatal(len(Params))
+	}
+}
+
+// Of a single step the overshoot is told, and of a single pulse the width: neither
+// needs a period, and the screen shows both.
+// TRLC-LINKS: REQ-DSO-024
+func TestReadingsOfOneEdge(t *testing.T) {
+	step := make([]uint8, 1000)
+	for i := range step {
+		step[i] = 60
+		if i >= 500 {
+			step[i] = 160
+		}
+	}
+	for i, c := range []uint8{110, 172, 165, 156, 162} {
+		step[500+i] = c
+	}
+	pulse := make([]uint8, 1000)
+	for i := range pulse {
+		pulse[i] = 60
+		if i >= 400 && i < 600 {
+			pulse[i] = 160
+		}
+	}
+	for name, x := range map[string]struct {
+		sig  []uint8
+		want float64
+	}{"OVSP": {step, 12}, "PWID": {pulse, 200e-9}} {
+		r := measure.Compute(x.sig, .04, 0, 1e-9)
+		p, _ := Lookup(name)
+		v, ok := p.Reading(r)
+		if !ok || math.Abs(v/x.want-1) > .02 || v != r.Value(p.ID) || r.HasTiming {
+			t.Errorf("%s: %g %v, want %g, as the screen's %g", name, v, ok, x.want, r.Value(p.ID))
+		}
+		said := measure.View{VoltsPerCode: .04}.Said(r)
+		if _, no := said.Of(p.ID); no {
+			t.Errorf("%s: the page is told there is none", name)
+		}
 	}
 }

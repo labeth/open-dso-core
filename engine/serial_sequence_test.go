@@ -52,6 +52,57 @@ func TestMatchSequence(t *testing.T) {
 	if ok, _ := MatchSequence(i2c, SerialParams{Proto: SerI2C, Addr: 0x24, RW: 1, Pattern: []PatternElem{{Kind: 2, Value: 1, Mask: 0xff}}}); ok {
 		t.Fatal("I2C direction ignored")
 	}
+	// A START and the first byte after its address, in a transaction asked for.
+	open1, one := PatternElem{Kind: PatternStart}, PatternElem{Kind: PatternData, Value: 1, Mask: 0xff}
+	i2c[6].I0 = 9
+	for _, c := range []struct {
+		addr, rw int
+		pat      []PatternElem
+		ok       bool
+		at       int
+	}{
+		{0x24, 0, []PatternElem{open1, one}, true, 9},
+		{-1, 2, []PatternElem{open1, one}, true, 0},
+		{0x24, 0, []PatternElem{open1}, true, 9},
+		{0x24, 1, []PatternElem{open1}, false, -1},
+		{0x24, 0, []PatternElem{open1, {Kind: PatternData, Value: 2, Mask: 0xff}}, false, -1},
+		{-1, 2, []PatternElem{{Kind: PatternData, Value: 2, Mask: 0xff}, open1, one}, false, -1}, // a STOP between them
+	} {
+		if ok, at := MatchSequence(i2c, SerialParams{Proto: SerI2C, Addr: c.addr, RW: c.rw, Pattern: c.pat}); ok != c.ok || at != c.at {
+			t.Errorf("I2C %+v at address %d, direction %d: %v at %d, want %v at %d", c.pat, c.addr, c.rw, ok, at, c.ok, c.at)
+		}
+	}
+}
+
+// What each bus's receivers never send is refused in words, and nothing else:
+// the general image's UART receiver and the one on the samples report bytes and
+// errors, I2C's a START and bytes, MIL-1553's words and errors, the symbol
+// trigger a frame's start and bits.
+// TRLC-LINKS: REQ-DSO-013
+func TestSerialRefusal(t *testing.T) {
+	sof, bad, unit := PatternElem{Kind: PatternStart}, PatternElem{Kind: PatternError}, PatternElem{Kind: PatternData, Value: 1, Mask: 0xff}
+	cmd := PatternElem{Kind: PatternData, Value: MILCommand, Mask: MILCommand}
+	for _, d := range SerialDecoderList() {
+		noSOF := d.ID == SerUART || d.ID == SerMIDI || d.ID == SerMIL1553
+		noERR := d.ID == SerI2C || d.ID >= SerLIN && d.ID != SerMIDI
+		for _, c := range []struct {
+			pat     []PatternElem
+			refused bool
+		}{
+			{[]PatternElem{unit}, false},
+			{[]PatternElem{sof, unit}, noSOF},
+			{[]PatternElem{unit, sof}, noSOF || d.ID >= SerLIN},
+			{[]PatternElem{bad}, noERR},
+			{[]PatternElem{cmd}, d.ID != SerMIL1553},
+		} {
+			if why := SerialRefusal(SerialParams{Proto: d.ID, Pattern: c.pat}); (why != "") != c.refused {
+				t.Errorf("%s %+v: %q, refused must be %v", d.Name, c.pat, why, c.refused)
+			}
+		}
+	}
+	if why := SerialRefusal(SerialParams{Pattern: []PatternElem{bad}}); why != "" {
+		t.Errorf("no bus: %q", why)
+	}
 }
 
 // The frame a frame-start trigger fires in opens at its SOF, SYNC or START,

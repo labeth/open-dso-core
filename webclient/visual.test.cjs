@@ -406,6 +406,38 @@ function uartWave(packets, baud, dt, stop, breakS) {
   assert.equal(s.cap, null, "read gap-free: no capture's events");
 }
 
+// ---- what the stream lost: said, and no note or key held for its end
+{
+  const src = fs.readFileSync("app_visual.js", "utf8");
+  let page = null;
+  const e = { ...c, vis: { proto: "midi", s: c.visNew("midi"), stream: { next: 10, busy: false, base: NaN, anchor: {}, lastS: 0, rate: 0, on: false, frame: null, gone: 0, lost: 0 } },
+    document: { hidden: false }, performance, STATUS_WAIT_MS: 1, console, VIS_KINDS: c.__.VIS_KINDS };
+  // TRLC-LINKS: REQ-DSO-278
+  Object.assign(e, { within: () => ({}), busScopeStreaming: () => true, visSound: () => {}, visShown: () => false, setInterval: () => {},
+    // TRLC-LINKS: REQ-DSO-278
+    fetch: async () => ({ ok: true, json: async () => page }) });
+  vm.createContext(e);
+  const at = src.indexOf("// visLossText is");
+  vm.runInContext(src.slice(src.indexOf("const VIS_ORD_HZ"), src.indexOf("// visAskStream puts")) + src.slice(at, src.indexOf("// visSide writes")), e);
+  const S = e.vis.stream, held = () => e.vis.s.held.size;
+  (async () => {
+    page = { base: 0, next: 11, lines: [{ i: 10, s: 0, n: "", v: [0x90, 60, 100] }] };
+    await e.visStreamTick();
+    assert.equal(held(), 1);
+    assert.equal(e.visLossText(S), "");
+    // the scope let ten lines go before this read: the note's end was there, maybe
+    page = { base: 21, next: 22, lines: [{ i: 21, s: 1000, n: "", v: [0x90, 62, 100] }] };
+    await e.visStreamTick();
+    assert.deepEqual([...e.vis.s.held.values()].map((n) => n.note), [62], "the note held before the lines that left");
+    assert.match(e.visLossText(S), /10 older lines not read/);
+    // a loss on the scope, between two lines
+    page = { base: 21, next: 25, lines: [{ i: 22, s: 2000, n: "", v: [0x90, 64, 100] }, { i: 23, s: 3000, n: "LOST 12", v: [] }, { i: 24, s: 4000, n: "", v: [0x90, 65, 100] }] };
+    await e.visStreamTick();
+    assert.deepEqual([...e.vis.s.held.values()].map((n) => n.note), [65]);
+    assert.match(e.visLossText(S), /lost 12 on the scope/);
+  })().catch((err) => { console.error(err); process.exit(1); });
+}
+
 // ---- gap-free: the scope's stream lines (as the bench's buses streamed them)
 // gathered into frames and read by each bus that streams
 {
