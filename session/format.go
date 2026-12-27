@@ -238,6 +238,10 @@ func (s *Session) Validate() error {
 	seen := map[string]bool{}
 	relays := false
 	for i, st := range s.Steps {
+		if st == nil {
+			errs = append(errs, fmt.Errorf("step %d: none", i+1))
+			continue
+		}
 		k := st.Kind()
 		if k == "" {
 			errs = append(errs, fmt.Errorf("step %d: want exactly one action", i+1))

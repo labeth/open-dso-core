@@ -104,7 +104,7 @@ func decodeOf(d uimodel.Display) *CaptureDecode {
 // order they are set: the timebase, then each channel's front end, then
 // the trigger.
 var ReplayRows = []string{
-	"time.tdiv", "time.pos",
+	"time.tdiv", "time.trig_pos",
 	"ch1.on", "ch1.probe", "ch1.coupling", "ch1.vdiv", "ch1.offset",
 	"ch2.on", "ch2.probe", "ch2.coupling", "ch2.vdiv", "ch2.offset",
 	"ch3.on", "ch3.probe", "ch3.coupling", "ch3.vdiv", "ch3.offset",
@@ -235,8 +235,8 @@ func headOf(b []byte) (frameHead, bool) {
 	if len(b) < 8 || string(b[:4]) != string(wire.FrameMagic2[:]) {
 		return h, false
 	}
-	n := int(binary.LittleEndian.Uint32(b[4:8]))
-	return h, 8+n <= len(b) && json.Unmarshal(b[8:8+n], &h) == nil
+	n := binary.LittleEndian.Uint32(b[4:8]) // past an int of 32 bits in a damaged frame
+	return h, uint64(n) <= uint64(len(b)-8) && json.Unmarshal(b[8:8+n], &h) == nil
 }
 
 // headerSeq is a frame's sequence number, 0 when b is not a frame.
@@ -423,6 +423,9 @@ func (f *CaptureFile) Replay(ctx context.Context, c *Client) (Snapshot, []string
 				want.SampleS, want.TriggerAt, got)
 		}
 		sleep(ctx, 200*time.Millisecond)
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
 	}
 	got, _, err := f.ReplayReport(ctx, c)
 	if err != nil {
