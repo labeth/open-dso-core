@@ -14,13 +14,7 @@
 // TRLC-LINKS: REQ-DSO-018
 function decodeMIL1553(codes, colTimeS, cfg) {
   cfg = cfg || {};
-  if (cfg.inverted) {
-    const inv = new Float64Array(codes.length); // a loop, not Array.from's call a sample
-    for (let i = 0; i < codes.length; i++) { const x = codes[i]; inv[i] = x < 0 ? x : 255 - x; }
-    codes = inv;
-    cfg = Object.assign({}, cfg);
-    if (cfg.threshold != null) cfg.threshold = 255 - cfg.threshold;
-  }
+  if (cfg.inverted) { codes = turnedOver(codes); cfg = turnedCfg(cfg); }
   const minSPB = 3;
   const S = sliceChannel(codes, cfg);
   if (!S.ok) return fail("mil1553", S.reason);
@@ -52,7 +46,8 @@ function decodeMIL1553(codes, colTimeS, cfg) {
     T = (n2 > 0 && n2 * 8 >= nBase) ? 2 * base : base;
   }
   if (!isFinite(T) || !(T >= minSPB)) return fail("mil1553", T.toFixed(1) + " samples/bit; need >= " + minSPB);
-  return decodeMIL1553At(S, T, colTimeS).res;
+  const r = decodeMIL1553At(S, T, colTimeS).res;
+  return r;
 }
 
 // mil1553HeldSync reports whether edge k, after a level held longer than a

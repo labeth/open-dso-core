@@ -27,12 +27,33 @@ function renderSoon() {
     // decode is the heaviest per-frame work; refresh it at most ~8×/s (the
     // overlay a few frames stale is imperceptible). Skipped entirely when off —
     // the proto→off change clears the overlay once, so it stays clear.
-    if (dcfg.proto !== "off" && now - _lastDecodeMs > 120) { computeDecode(); _lastDecodeMs = now; }
-    if (full || !plotHeld()) redraw(); else updateStatusLine();
-    updateMeas();
-    updateCursors();
-    if (typeof wsTick === "function") wsTick(now); // the shown workspace's readouts (stats, spectrum, difference)
+    if (dcfg.proto !== "off" && now - _lastDecodeMs > 120) { _lastDecodeMs = now; layer("the decode", computeDecode); }
+    if (full || !plotHeld()) layer("the plot", redraw); else layer("the status line", updateStatusLine);
+    layer("the readings", updateMeas);
+    layer("the cursors' readings", updateCursors);
+    if (typeof wsTick === "function") layer("the workspace", () => wsTick(now)); // the shown workspace's readouts (stats, spectrum, difference)
   });
+}
+
+const layerFaults = new Set(); // the layers whose last drawing failed
+
+// layer draws one part of the picture, what, and keeps a fault in it from the
+// rest: one decoder's stood the trace, the readings and the cursors still. The
+// fault is told once, until the part is drawn again.
+// TRLC-LINKS: REQ-DSO-071, REQ-DSO-219
+function layer(what, draw) {
+  const saved = typeof ctx !== "undefined" && ctx && ctx._sv ? ctx._sv.length : 0;
+  try {
+    draw();
+    layerFaults.delete(what);
+  } catch (e) {
+    if (typeof ctx !== "undefined" && ctx && ctx._sv) while (ctx._sv.length > saved) ctx.restore(); // the scale and clip it left
+    if (typeof GLR !== "undefined" && GLR && GLR.unclip) GLR.unclip();
+    if (layerFaults.has(what)) return;
+    layerFaults.add(what);
+    console.error("drawing " + what + ":", e);
+    toast("A fault in drawing " + what + ": " + (e && e.message || e) + ". The rest goes on.", "err");
+  }
 }
 
 // plotHeld reports a view that a new display frame does not change: the
@@ -43,37 +64,44 @@ function plotHeld() { return view.mode === "SPG" || view.mode === "BODE" || (vie
 
 // TRLC-LINKS: REQ-DSO-071
 function redraw() {
-  refreshAria(); // keep aria-pressed in sync with view toggles (which call redraw)
-  updateStatusLine(); // time/div follows the zoom → keep it live, not just per status poll
+  layer("the buttons", refreshAria); // keep aria-pressed in sync with view toggles (which call redraw)
+  layer("the status line", updateStatusLine); // time/div follows the zoom → keep it live, not just per status poll
   glBeginFrame(ink("plot")); // clear the scope's WebGL frame; ctx routes every draw to the GPU
-  if (view.mode === "SPG") { drawSpgMain(); glEndFrame(); return; }   // SPECTRUM's waterfall (app_views.js)
-  if (view.mode === "BODE") { drawBodeMain(); glEndFrame(); return; } // SPECTRUM's Bode plot (app_views.js)
-  if (view.mode === "XY") { drawXY(); drawCursors(); drawBoxZoom(ctx); glEndFrame(); return; }
-  if (view.mode === "FFT") { drawFFT(); drawBoxZoom(ctx); glEndFrame(); drawNav(); return; }
+  drawView();
+  glEndFrame();       // flush the scope batch; #nav is its own canvas, drawn after
+  if (view.mode === "FFT" || view.mode === "YT") layer("the overview", drawNav);
+}
+
+// drawView draws the shown view's layers, back to front.
+// TRLC-LINKS: REQ-DSO-071
+function drawView() {
+  // TRLC-LINKS: REQ-DSO-071
+  const box = () => layer("the zoom box", () => drawBoxZoom(ctx)), cursors = () => layer("the cursors", drawCursors);
+  if (view.mode === "SPG") { layer("the waterfall", drawSpgMain); return; }   // SPECTRUM's waterfall (app_views.js)
+  if (view.mode === "BODE") { layer("the Bode plot", drawBodeMain); return; } // SPECTRUM's Bode plot (app_views.js)
+  if (view.mode === "XY") { layer("X-Y", drawXY); cursors(); box(); return; }
+  if (view.mode === "FFT") { layer("the spectrum", drawFFT); box(); return; }
   if (view.persist && GLR && frame && !frame.is_env) {
     // Afterglow: grid + refs paint on the screen; the live traces accumulate
     // (with per-frame fade) in a GL framebuffer that is then composited over the
     // grid; channel/trigger markers sit on top. See R.persistFade/Composite.
-    drawGrid(ctx); drawRefs(ctx);
+    layer("the grid", () => { drawGrid(ctx); drawRefs(ctx); });
     GLR.persistFade(0.14);
-    for (const n of chanNums().reverse()) if (view["c" + n]) drawTrace(ctx, frame["c" + n], chanColor(n), chanZoom(n), chanInv(n));
-    drawMath(ctx);
+    layer("the traces", () => {
+      for (const n of chanNums().reverse()) if (view["c" + n]) drawTrace(ctx, frame["c" + n], chanColor(n), chanZoom(n), chanInv(n));
+      drawMath(ctx);
+    });
     GLR.persistComposite();
-    drawChannelMarkers(ctx); drawTrigMarkers(ctx);
-    drawYTPeaks(ctx); drawDecode(ctx); drawCursors(); drawSrGate();
-    if (window.zm) drawZones(ctx);
-    drawBoxZoom(ctx); glEndFrame(); drawNav();
-    return;
+    layer("the markers", () => { drawChannelMarkers(ctx); drawTrigMarkers(ctx); });
+  } else {
+    layer("the traces", () => drawYT(ctx));
   }
-  drawYT(ctx);
-  drawYTPeaks(ctx);
-  drawDecode(ctx);
-  drawCursors();
-  drawSrGate();
-  if (window.zm) drawZones(ctx);
-  drawBoxZoom(ctx);
-  glEndFrame();       // flush the scope batch; #nav is its own canvas, drawn after
-  drawNav();
+  layer("the peaks", () => drawYTPeaks(ctx));
+  layer("the decode's lane", () => drawDecode(ctx));
+  cursors();
+  layer("the gate", drawSrGate);
+  if (window.zm) layer("the zones", () => drawZones(ctx));
+  box();
 }
 
 // updateMeas refreshes the measurement readouts the shown workspace has: SCOPE's

@@ -374,14 +374,25 @@ function uartSyncIn(spans, S, SPB, frameBits, confirm, idle) {
   return true;
 }
 
+// An inverted line is read turned over: turnedOver is its codes, turnedCfg its
+// settings with the threshold. A channel that is off has no codes to turn:
+// sliceChannel says so.
+// TRLC-LINKS: REQ-DSO-018
+function turnedOver(codes) {
+  if (!codes) return codes;
+  const out = new Float64Array(codes.length); // a loop, not Array.from's call a sample
+  for (let i = 0; i < codes.length; i++) { const x = codes[i]; out[i] = x < 0 ? x : 255 - x; }
+  return out;
+}
+// TRLC-LINKS: REQ-DSO-018
+function turnedCfg(cfg) {
+  return Object.assign({}, cfg, cfg.threshold != null ? { threshold: 255 - cfg.threshold } : null);
+}
+
 // TRLC-LINKS: REQ-DSO-018
 function decodeUART(codes, colTimeS, cfg) {
   cfg = cfg || {};
-  if (cfg.inverted) {
-    codes = Array.from(codes, x => x < 0 ? x : 255 - x);
-    cfg = Object.assign({}, cfg);
-    if (cfg.threshold != null) cfg.threshold = 255 - cfg.threshold;
-  }
+  if (cfg.inverted) { codes = turnedOver(codes); cfg = turnedCfg(cfg); }
   const bits = cfg.bits || 8, parity = cfg.parity || "none", idle = cfg.idle != null ? cfg.idle : 1;
   if (bits < 1 || bits > 16) return fail("uart", "data bits out of range (1..16)"); // guard shift/mask math
   const lsb = (cfg.bitOrder || "lsb") === "lsb", minSPB = cfg.minSPB || 3, guard = cfg.guard != null ? cfg.guard : 4;
@@ -516,12 +527,7 @@ function uartAnchorChain(S, cfg, spb, dataBits, guard, idle, frameAt) {
 // TRLC-LINKS: REQ-DSO-018
 function decodeI2C(scl, sda, colTimeS, cfg) {
   cfg = cfg || {};
-  if (cfg.inverted) {
-    scl = Array.from(scl, x => x < 0 ? x : 255-x);
-    sda = Array.from(sda, x => x < 0 ? x : 255-x);
-    cfg = Object.assign({}, cfg);
-    if (cfg.threshold != null) cfg.threshold = 255-cfg.threshold;
-  }
+  if (cfg.inverted) { scl = turnedOver(scl); sda = turnedOver(sda); cfg = turnedCfg(cfg); }
   const fmt = cfg.fmt || "hex";
   const CL = sliceChannel(scl, cfg), DA = sliceChannel(sda, cfg);
   if (!CL.ok) return fail("i2c", "SCL " + CL.reason);
@@ -582,12 +588,7 @@ function decodeI2C(scl, sda, colTimeS, cfg) {
 // TRLC-LINKS: REQ-DSO-018
 function decodeSPI(clk, data, colTimeS, cfg) {
   cfg = cfg || {};
-  if (cfg.inverted) {
-    clk = Array.from(clk, x => x < 0 ? x : 255-x);
-    data = Array.from(data, x => x < 0 ? x : 255-x);
-    cfg = Object.assign({}, cfg);
-    if (cfg.threshold != null) cfg.threshold = 255-cfg.threshold;
-  }
+  if (cfg.inverted) { clk = turnedOver(clk); data = turnedOver(data); cfg = turnedCfg(cfg); }
   const cpol = cfg.cpol ? 1 : 0, cpha = cfg.cpha ? 1 : 0, msb = (cfg.bitOrder || "msb") === "msb";
   const fmt = cfg.fmt || "hex";
   const CK = sliceChannel(clk, cfg), DA = sliceChannel(data, cfg);
@@ -787,4 +788,4 @@ function decode(frame, cfg) {
 
 if (typeof module !== "undefined" && module.exports)
   module.exports = { KINDS, fmtByte, fmtWord, frameDtS, frameLen, frameSpanS, sliceChannel, logicAt, decodeUART, decodeI2C, decodeSPI, decode, cutEdges,
-    snapRate };
+    snapRate, turnedOver, turnedCfg };
