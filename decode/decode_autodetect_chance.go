@@ -14,8 +14,9 @@ func chanceReading(r Result, s *sliced) bool {
 	case protoUART:
 		return uartOffCells(r, s) || (len(r.Bytes) < 8 && r.SPB > 0 && uartFragment(r, s))
 	case protoManchester:
-		// every bit alike is a square wave (a stepper's STEP pulses)
-		return len(r.Bytes) > 0 && sameBits(r.Bytes)
+		// every bit alike is a square wave (a stepper's STEP pulses), and so
+		// is one whose ramp slips a half period once (FF 00 00)
+		return bitTurns(r.Bytes) <= 1
 	case protoIRRC5:
 		return rc5AllOnes(r) || rc5OffHalves(r, s)
 	case protoI2C:
@@ -24,15 +25,20 @@ func chanceReading(r Result, s *sliced) bool {
 	return false
 }
 
-// sameBits reports bytes that are all 0x00 or all 0xFF.
+// bitTurns is how often the bits of b, the high one first, change.
 // TRLC-LINKS: REQ-DSO-018
-func sameBits(b []int) bool {
+func bitTurns(b []int) int {
+	n, last := 0, -1
 	for _, v := range b {
-		if v != b[0] {
-			return false
+		for k := 7; k >= 0; k-- {
+			bit := v >> k & 1
+			if last >= 0 && bit != last {
+				n++
+			}
+			last = bit
 		}
 	}
-	return b[0] == 0 || b[0] == 0xff
+	return n
 }
 
 // uartRuns calls f with each run of the line at the level UART's start bit

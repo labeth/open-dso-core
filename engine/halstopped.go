@@ -324,6 +324,15 @@ func (c *HALCycle) forgetStopped() {
 	c.stopped = stoppedRecord{content: c.stopped.content}
 }
 
+// recordOverrun tells the stopped record that a session has the acquisition
+// memory now: a read of it that is due would find the session's words, not the
+// record, so none is made, and what is held of it stays as it is shown.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-018
+func (c *HALCycle) recordOverrun() {
+	r := &c.stopped
+	r.due, r.starved, r.tries, r.lost = false, false, 0, true
+}
+
 // letHeldGo ends the cycle's hold on the stopped record's memory: the frame
 // shown and the one as read, which may be one.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-295

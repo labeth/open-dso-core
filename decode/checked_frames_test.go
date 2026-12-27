@@ -25,6 +25,33 @@ func TestFlexRayCutFrameIsFlagged(t *testing.T) {
 	js.check(t)
 }
 
+// A FlexRay frame longer than the record is marked as cut, and its header, whose
+// CRC checks, still names the bus: at 1us/div a screen holds a 10 Mbit/s frame's
+// first bytes. One with a damaged header names none.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-073, REQ-DSO-214
+func TestFlexRayFrameLongerThanTheRecordNamesTheBus(t *testing.T) {
+	var js jsVecs
+	cfg := map[string]any{"bitrate": 10000000}
+	for _, bad := range []bool{false, true} {
+		frame := flexFrameBytes(0x123, 5, false, false, []int{1, 2, 3, 4, 5, 6, 7, 8})
+		if bad {
+			frame[1] ^= 4
+		}
+		whole := flexrayWave([][]int{frame}, 20, 8)
+		for bits := 90; bits <= 174; bits += 7 { // from past the header to within the frame's CRC
+			w := whole[:20*bits]
+			r := js.add(w, nil, 5e-9, cfg, FlexRay(w, 5e-9, FlexRayCfg{Bitrate: 10000000}))
+			if len(r.Bytes) < 5 || len(r.Bytes) >= len(frame) {
+				t.Fatalf("%d bits hold %d bytes of the frame", bits, len(r.Bytes))
+			}
+			if r.OK == bad || !strings.Contains(r.Text, "!") {
+				t.Errorf("header damaged %v, %d bits of the frame: ok %v %q", bad, bits, r.OK, r.Text)
+			}
+		}
+	}
+	js.check(t)
+}
+
 // Digital silence on S/PDIF decodes: its subframes, all of zeros.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-073, REQ-DSO-235
 func TestSPDIFSilence(t *testing.T) {

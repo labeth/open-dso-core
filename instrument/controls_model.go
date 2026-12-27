@@ -66,7 +66,7 @@ func (m *Model) Snapshot() Stats {
 	}
 	st, run, published, be := m.wantStats, m.run, m.published, m.backends
 	trig, bz, count := m.trig, m.busy, m.count
-	st.RateNote = m.rateNote
+	st.RateNote, st.HoldoffMostS = m.rateNote, m.holdoffMost()
 	if m.want.Mode == hal.PeakDetect {
 		st.PeakNote = m.peakNote
 	}
@@ -361,7 +361,7 @@ func (m *Model) SetTrigLevel(v float64) {
 // SetHoldoff stages the running type's holdoff (0: off) and returns it.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (m *Model) SetHoldoff(sec float64) float64 {
-	sec = ClampHoldoff(sec)
+	sec = ClampHoldoff(sec, m.MaxHoldoff())
 	m.set(func(s *State) { s.Trigger.Running().HoldoffS = sec })
 	return sec
 }

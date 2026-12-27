@@ -140,19 +140,20 @@ function decodeFlexRay(codes, colTimeS, cfg) {
     const anchorFSS = e.x;
     const frameSpans = [{ i0: prev.i, i1: e.i, text: "TSS", kind: "start" }];
     const frameBytes = [], frameToks = [];
-    let anchor = anchorFSS + T, lastByteEnd = e.i;
+    let anchor = anchorFSS + T, lastByteEnd = e.i, cut = false; // cut: the record ends within the frame
     for (let b = 0; b < maxBytes; b++) {
       anchor = resync(anchor);
       // A valid BSS is HIGH then LOW. Anything else — FES (low,high), idle
       // (high,high), or running off the end — ends the frame.
-      if (logicAt(S, anchor + 0.5 * T) !== 1 || logicAt(S, anchor + 1.5 * T) !== 0) break;
+      const h = logicAt(S, anchor + 0.5 * T), l = logicAt(S, anchor + 1.5 * T);
+      if (h !== 1 || l !== 0) { cut = h < 0 || (h === 1 && l < 0); break; }
       let val = 0, eof = false;
       for (let d = 0; d < 8; d++) {           // 8 data bits, MSB-first
         const bit = logicAt(S, anchor + (2.5 + d) * T);
         if (bit < 0) { eof = true; break; }
         val = (val << 1) | bit;
       }
-      if (eof) break;                         // trailing byte truncated by the record end — drop it
+      if (eof) { cut = true; break; }         // trailing byte truncated by the record end — drop it
       let i0 = Math.round(anchor), i1 = Math.round(anchor + 10 * T) - 1;
       if (i0 < 0) i0 = 0;
       if (i1 >= S.n) i1 = S.n - 1;
@@ -169,7 +170,7 @@ function decodeFlexRay(codes, colTimeS, cfg) {
     // Header bonus: the first 5 bytes are the FlexRay header —
     // flags(5) frameID(11) payloadLen(7) headerCRC(11) cycle(6) = 40 bits,
     // MSB-first. Emit a note span (kind "addr") right after the TSS.
-    let crcOK = false, fcrcOK = false, channel = ""; // the channel the frame CRC checks for
+    let crcOK = false, fcrcOK = false, cutOK = false, channel = ""; // the channel the frame CRC checks for
     if (frameBytes.length >= 5) {
       let hdr = 0;
       for (let hb = 0; hb < 5; hb++) hdr = hdr * 256 + (frameBytes[hb] & 0xff); // 40-bit value
@@ -199,7 +200,7 @@ function decodeFlexRay(codes, colTimeS, cfg) {
       // so a consumer never treats the (still-extracted) bytes as trustworthy.
       let kind = "addr";
       if (!crcOK) { kind = "frame-error"; note = "!CRC " + note; }
-      else if (frameBytes.length !== want) { kind = "frame-error"; note = "!LEN " + note; }
+      else if (frameBytes.length !== want) { kind = "frame-error"; note = "!LEN " + note; cutOK = cut && frameBytes.length < want; }
       else if (!fcrcOK) { kind = "frame-error"; note = "!FCRC " + note; }
       frameSpans.splice(1, 0, { i0: frameSpans[1].i0, i1: frameSpans[5].i1, text: note, kind, val: frameID });
       frameToks.unshift("[" + note + "]");
@@ -210,7 +211,7 @@ function decodeFlexRay(codes, colTimeS, cfg) {
       toks.push("|");
     }
     frames++;
-    if (crcOK && fcrcOK) goodFrames++;
+    if (crcOK && (fcrcOK || cutOK)) goodFrames++;
     for (const s of frameSpans) spans.push(s);
     for (const t of frameToks) toks.push(t);
     for (const bb of frameBytes) bytes.push(bb);
@@ -221,7 +222,8 @@ function decodeFlexRay(codes, colTimeS, cfg) {
   let baud = cfg.bitrate || 0;
   if (colTimeS > 0) baud = snapRate(Math.round(1 / (T * colTimeS)), [2.5e6, 5e6, 10e6]);
   // OK requires at least one frame whose header CRC-11 AND frame CRC-24 both
-  // verify. Framed-but-bad-CRC frames are still returned (flagged) in spans/bytes
+  // verify, or whose header does and the record ends before the frame (the bus
+  // is FlexRay, the frame marked as cut). Framed-but-bad-CRC frames are still returned (flagged) in spans/bytes
   // for display, but never make OK true on their own — a corrupted frame must not
   // read as a confident frame.
   return { ok: goodFrames > 0, error: goodFrames > 0 ? null : "no CRC-valid FlexRay frame", proto: "flexray",

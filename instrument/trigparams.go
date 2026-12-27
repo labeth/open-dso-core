@@ -381,7 +381,7 @@ func commonParams() []paramDef {
 			func(c *TrigConfig, i int) { c.Coupling = couplings[i] }),
 		boolParam("noise_reject", func(c *TrigConfig) *bool { return &c.NoiseReject }),
 		numParam("holdoff", "s", func(c *TrigConfig) *float64 { return &c.HoldoffS },
-			func(c *TrigConfig) { c.HoldoffS = ClampHoldoff(c.HoldoffS) }),
+			func(c *TrigConfig) { c.HoldoffS = ClampHoldoff(c.HoldoffS, math.Inf(1)) }),
 	}
 }
 

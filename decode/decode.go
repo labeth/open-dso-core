@@ -274,6 +274,21 @@ func ShortestRun(codes []uint8) int {
 	return run
 }
 
+// MedianRun is the middle one of the runs between a line's edges, in samples; 0
+// for a line of under eight edges.
+// TRLC-LINKS: REQ-DSO-214
+func MedianRun(codes []uint8) float64 {
+	s := sliceChannel(codes, 0, false)
+	if !s.ok || len(s.edges) < 8 {
+		return 0
+	}
+	runs := make([]float64, 0, len(s.edges))
+	for k := 1; k < len(s.edges); k++ {
+		runs = append(runs, float64(s.edges[k].i-s.edges[k-1].i))
+	}
+	return medianOf(runs)
+}
+
 // EnvelopeRun bounds, from an ordered peak-detect envelope (each bucket's
 // extremes as a pair in time order, sampleS apart), how far apart a line's
 // edges are where it is busy: when most buckets that swing across the line

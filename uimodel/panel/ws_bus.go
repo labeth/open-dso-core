@@ -2222,7 +2222,38 @@ func (c *Controller) noBusNote(none string) string {
 	if peak {
 		return none + " (peak detect records extremes at this time/div, not samples: Normal, then again)"
 	}
+	if !s.st.Running && c.linesOutrun() {
+		return none + ": the line changes faster than this stopped record's samples show - Run, a faster time/div, then again"
+	}
 	return none
+}
+
+// outrunSamples is the run, in samples, under which half a line's runs make it
+// one that the record's samples cannot follow: the decoders want three a bit.
+const outrunSamples = 3
+
+// linesOutrun reports a bus line on screen that changes faster than the
+// record's samples show: its envelope swings in one bucket after another
+// (decode.EnvelopeRun), or half the runs between its edges are shorter than
+// outrunSamples. A burst whose samples average to a level shows neither.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) linesOutrun() bool {
+	runs, _, _ := c.envelopeRuns(false, func(*sample.Frame, bool) bool { return true })
+	out := slices.ContainsFunc(runs[:], func(r float64) bool { return r > 0 })
+	if c.frameFn == nil || out {
+		return out
+	}
+	c.frameFn(func(f *sample.Frame) {
+		lines := c.linesHeld(f)
+		if len(lines) == 0 || f.Content == sample.PeakPairs || f.Flags.Has(sample.Envelope) {
+			return
+		}
+		for _, ch := range lines {
+			run := decode.MedianRun(f.Codes8(ch)[:f.Len()])
+			out = out || run > 0 && run < outrunSamples
+		}
+	})
+	return out
 }
 
 // noChannel reports a running scope that samples no channel: it captures nothing.

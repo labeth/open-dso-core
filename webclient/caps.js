@@ -473,7 +473,8 @@ function setChanOptions(el, base, seg) {
   if (seg) mirrorRebuild(el);
 }
 
-// trigLists offers the trigger sources and types the scope has.
+// trigLists offers the trigger sources and types the scope has, and holdoffs up to
+// its longest.
 // TRLC-LINKS: REQ-DSO-204
 function trigLists() {
   const src = $("source");
@@ -494,6 +495,8 @@ function trigLists() {
       mirrorRebuild(src);
     }
   }
+  const hold = $("holdoff"), most = (caps.trigger.holdoff_s || [])[1];
+  if (hold && most > 0) hold.max = String(most);
   const tt = $("ttype");
   if (tt) {
     for (const b of tt.querySelectorAll(":scope > button[data-value]")) {

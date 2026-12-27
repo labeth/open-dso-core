@@ -133,10 +133,10 @@ func (c *Controller) runStream(again bool) {
 		if fresh {
 			after = c.frameSeq()
 		}
-		read := func() (decode.Result, float64, bool) {
+		read := func(ok func(*sample.Frame) bool) (decode.Result, float64, bool) {
 			st := c.eng.Snapshot()
 			return c.decodeOnScreenIf(func(f *sample.Frame) bool {
-				return searchable(f) && (after == 0 || f.Seq > after) && !otherCapture(&st, f)
+				return searchable(f) && (after == 0 || f.Seq > after) && !otherCapture(&st, f) && ok(f)
 			})
 		}
 		if s.Active() { // started again: the image it runs on stays for the next
@@ -150,8 +150,8 @@ func (c *Controller) runStream(again bool) {
 			c.awaitStream(s, err.Error(), false)
 			return
 		}
-		had := c.frameSeq()
-		res, sampleS, ok := c.streamDecode(fresh, read, current)
+		l := c.streamDecode(fresh, read, current)
+		res, sampleS, ok := l.res, l.sampleS, l.ok
 		sv := c.snap()
 		name := sv.busName()
 		c.logf("panel: stream: %s read in %v", name, time.Since(t0).Round(time.Millisecond))
@@ -167,13 +167,13 @@ func (c *Controller) runStream(again bool) {
 		c.streamQuiet.front, c.streamQuiet.moved, c.streamQuiet.health = front, "", streamHealth{}
 		c.mu.Unlock()
 		if !ok && !again {
-			if c.frameSeq() < had+streamFrames && c.eng.Snapshot().Running {
+			if (l.moved || l.came < streamFrames) && c.eng.Snapshot().Running {
 				// a scope just restarted, or one that waits for its trigger: that
 				// the bus is not there is not known
-				c.awaitStream(s, "decoded stream: no captures come to read the levels of "+name+" from", true)
+				c.awaitLevels(s, name, l)
 				return
 			}
-			s.Refuse(c.noBusNote("no " + name + " decoded on screen"))
+			s.Refuse(c.noLevelsNote(name, l.at))
 			return
 		}
 		if err != nil {
@@ -399,40 +399,58 @@ func (c *Controller) checkWaiting(s Stream) {
 	c.startStream()
 }
 
+// levelSource decodes the frame on screen with the decoder settings, if ok
+// accepts it.
+type levelSource func(ok func(*sample.Frame) bool) (decode.Result, float64, bool)
+
 // streamDecode is the decode a stream's levels are read from: of the capture
 // on screen (fresh: of the next ones), else of a sampled record, else of one
-// of the captures that come in streamDecodeWait, once its levels have settled.
+// of the captures that come in streamDecodeWait, once its levels have settled;
+// and where the time/div set shows none of the bus, of captures at one that does
+// (lookForLevels).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-222, REQ-DSO-228
-func (c *Controller) streamDecode(fresh bool, read AutoSource, current func() bool) (decode.Result, float64, bool) {
+func (c *Controller) streamDecode(fresh bool, from levelSource, current func() bool) (l levelLook) {
 	if fresh {
 		c.eng.SetRunning(true)
 	}
-	res, sampleS, ok := read()
+	read := func() (decode.Result, float64, bool) { return from(func(*sample.Frame) bool { return true }) }
+	had := c.frameSeq()
+	l.res, l.sampleS, l.ok = read()
 	if !current() { // stopped while it looked: the scope stays stopped
-		return res, sampleS, ok
+		return l
 	}
-	if !ok && !c.eng.Snapshot().Running { // a stopped stream's record decodes with other settings
+	if !l.ok && !c.eng.Snapshot().Running { // a stopped stream's record decodes with other settings
 		c.eng.SetRunning(true)
 	}
-	if !ok {
+	if !l.ok && c.showsBus(c.snap()) {
 		all := func(*sample.Frame, bool) bool { return true }
-		l := c.detectWith(true, false, all, read, decimatedWait)
-		res, sampleS, ok = l.res, l.sampleS, l.found
-	}
-	// the frame on screen may hold none of a sparse bus's frames (AUTO's
-	// liveness frame between an SD card's commands): the next ones, a
-	// moment longer, before the stream is refused
-	for end := time.Now().Add(streamDecodeWait); !ok && time.Now().Before(end) && c.streaming() && current(); {
-		seq := c.frameSeq()
-		for next := time.Now().Add(400 * time.Millisecond); c.frameSeq() == seq && time.Now().Before(next) && current(); {
-			time.Sleep(20 * time.Millisecond)
+		d := c.detectWith(true, false, all, read, decimatedWait)
+		l.res, l.sampleS, l.ok = d.res, d.sampleS, d.found
+		// the frame on screen may hold none of a sparse bus's frames (AUTO's
+		// liveness frame between an SD card's commands): the next ones, a
+		// moment longer, before another time/div is looked at
+		for end := time.Now().Add(streamDecodeWait); !l.ok && time.Now().Before(end) && c.streaming() && current(); {
+			seq := c.frameSeq()
+			for next := time.Now().Add(400 * time.Millisecond); c.frameSeq() == seq && time.Now().Before(next) && current(); {
+				time.Sleep(20 * time.Millisecond)
+			}
+			l.res, l.sampleS, l.ok = read()
 		}
-		res, sampleS, ok = read()
 	}
-	if ok {
-		res, sampleS = c.settledDecode(res, sampleS, read, current)
+	if l.ok {
+		l.res, l.sampleS = c.settledDecode(l.res, l.sampleS, read, current)
+		return l
 	}
-	return res, sampleS, ok
+	came := c.frameSeq() - had
+	if l.untrig = c.waitingForTrigger(c.snap()); c.frameFn == nil || l.untrig {
+		l.came = came
+		return l
+	}
+	l = c.lookForLevels(from, current)
+	if len(l.at) == 0 {
+		l.came = came
+	}
+	return l
 }
 
 // streamSettle is the least time between the two captures a stream's levels

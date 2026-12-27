@@ -243,7 +243,7 @@ func applyEngine(s Settings, eng Engine, ext Extension, logf func(string, ...any
 	}
 	eng.SetMemDepth(s.Acq.MemDepth) // 0: the scope chooses; clamps to the backend's range
 	if finite(s.Trigger.HoldoffS) {
-		eng.SetHoldoff(s.Trigger.HoldoffS) // clamps [0, 10] s
+		eng.SetHoldoff(s.Trigger.HoldoffS) // clamps to [0, the longest the board's trigger takes]
 	}
 	if rate, ok := eng.(interface{ SetPrecisionRate(float64) float64 }); ok && finite(s.Acq.PrecisionRateHz) && s.Acq.PrecisionRateHz > 0 {
 		rate.SetPrecisionRate(s.Acq.PrecisionRateHz)

@@ -25,7 +25,7 @@ func ReachableTrigCaps(b Board) TrigCaps {
 }
 
 // Union is c with what o adds: o's nodes that c lacks, its protocols and
-// sources, and the larger stage count. c's own nodes keep their limits.
+// sources, the larger stage count and the longer holdoff. c's own nodes keep their limits.
 // c is not changed.
 // TRLC-LINKS: REQ-DSO-011
 func (c TrigCaps) Union(o TrigCaps) TrigCaps {
@@ -42,6 +42,7 @@ func (c TrigCaps) Union(o TrigCaps) TrigCaps {
 	}
 	out.MaxStages = max(c.MaxStages, o.MaxStages)
 	out.Reset = c.Reset || o.Reset
+	out.MaxHoldoffS = max(c.MaxHoldoffS, o.MaxHoldoffS)
 	out.Protocols = slices.Clone(c.Protocols)
 	for _, p := range o.Protocols {
 		if !slices.Contains(out.Protocols, p) {

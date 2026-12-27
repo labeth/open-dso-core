@@ -164,7 +164,7 @@ func Manchester(codes []uint8, colTimeS float64, cfg ManchesterCfg) Result {
 		// periods the half-gap quantizes across two integers (T/2=2.5 -> {2,3}), and
 		// a tighter window would keep only the 2s and bias it low. The next cluster
 		// (T) sits a full factor of 2 away, so ±0.5 never bleeds in.
-		T = 2 * shortGapCluster(gaps, 0.5)
+		T = manchesterPeriod(S.edges, 2*shortGapCluster(gaps, 0.5))
 	}
 	if math.IsInf(T, 0) || math.IsNaN(T) || !(T >= minSPB) {
 		return Result{Proto: protoManchester, Error: fmt.Sprintf("%.1f samples/bit; need >= %g", T, minSPB)}
@@ -337,4 +337,24 @@ func decodeManchesterAt(sl sliced, T float64, cfg ManchesterCfg, bits int, colTi
 		OK: true, Proto: protoManchester, Spans: spans, Text: strings.Join(toks, " "),
 		Bytes: bytesOut, Baud: baud, SPB: T, Thr: sl.threshold,
 	}, frames, totalGood
+}
+
+// manchesterPeriod is the bit period near T that the bursts' whole lengths
+// give, each gap counted in half bits: the mean of the short gaps alone is off
+// by half a percent where an edge falls between two samples, and a frame of 72
+// bits then ends in coding violations it does not have.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func manchesterPeriod(edges []edge, T float64) float64 { //nolint:gocritic // T is the bit period in samples, the name the decoder's comments use
+	sum, halves := 0.0, 0.0
+	for k := 1; k < len(edges); k++ {
+		g := edges[k].x - edges[k-1].x
+		if n := math.Floor(2*g/T + 0.5); n >= 1 && n <= 2 {
+			sum += g
+			halves += n
+		}
+	}
+	if fit := 2 * sum / halves; math.Abs(fit-T) <= 0.05*T { // false for no gap at all
+		return fit
+	}
+	return T
 }

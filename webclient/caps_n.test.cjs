@@ -142,3 +142,11 @@ function ctx(extra) {
   c.sendTrigLevel(0.3).then(() => assert.deepEqual(sent, ['{"control":"triglevel","ch":2,"value_v":0.3}'], "C3's level in volts"));
 }
 process.on("exit", (code) => { if (code === 0) console.log("ALL PASS"); });
+
+// the holdoff's field ends at the scope's longest: 10 s or the SDS800X HD's 30 s
+for (const most of [10, 30]) {
+  const hold = { max: "10" };
+  const c = ctx({ $: (id) => (id === "holdoff" ? hold : null), most });
+  vm.runInContext("caps.trigger = Object.assign({}, caps.trigger, { holdoff_s: [0, most] }); trigLists();", c);
+  assert.equal(hold.max, String(most), "holdoff up to " + most + " s");
+}

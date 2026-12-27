@@ -2,12 +2,17 @@
 
 package instrument
 
-import "math"
+import (
+	"math"
+
+	"github.com/labeth/open-dso-core/hal"
+)
 
 // The clamps a controller's trigger and acquisition settings go through,
 // whichever scope and controller (ADR-INSTRUMENT-CLAMPS): the SDS1000CML+'s.
 
-// The holdoff's and the average's ranges.
+// The holdoff's and the average's ranges. MaxHoldoffS is the longest holdoff of a
+// board whose trigger names none (hal.TrigCaps.MaxHoldoffS): Model.MaxHoldoff.
 const (
 	MaxHoldoffS = 10
 	MaxAverages = 256
@@ -57,14 +62,23 @@ func ClampEresLen(l int) int {
 	return max(3, (min(l, MaxEresLen)-1)|1)
 }
 
-// ClampHoldoff clamps a holdoff to [0, MaxHoldoffS] seconds; one that is
-// not a number is off.
+// ClampHoldoff clamps a holdoff to [0, most] seconds; one that is not a
+// number is off.
 // TRLC-LINKS: REQ-DSO-011
-func ClampHoldoff(sec float64) float64 {
+func ClampHoldoff(sec, most float64) float64 {
 	if !(sec > 0) {
 		return 0
 	}
-	return math.Min(sec, MaxHoldoffS)
+	return math.Min(sec, most)
+}
+
+// HoldoffMost is the longest holdoff a trigger of capabilities c takes, seconds.
+// TRLC-LINKS: REQ-DSO-011
+func HoldoffMost(c hal.TrigCaps) float64 {
+	if c.MaxHoldoffS > 0 {
+		return c.MaxHoldoffS
+	}
+	return MaxHoldoffS
 }
 
 // ClampAverages clamps an average's frame count to [1, MaxAverages].

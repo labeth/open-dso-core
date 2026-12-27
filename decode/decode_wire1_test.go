@@ -14,7 +14,7 @@ import (
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-253
 func TestPJONFieldsCutBeforeLongHeader(t *testing.T) {
 	var o wireOut
-	if pjonFields(&o, []int{0x2a, 0x40, 0x00, 0x07}, []float64{0, 9, 18, 27}, 1) {
+	if pjonFields(&o, []int{0x2a, 0x40, 0x00, 0x07}, []float64{0, 9, 18, 27}, 1, false) {
 		t.Fatal("a cut frame checks")
 	}
 	if len(o.spans) != 4 || o.spans[3].Kind != "frame-error" {

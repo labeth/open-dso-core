@@ -87,10 +87,22 @@ function decodeManchester(codes, colTimeS, cfg) {
     // ±0.5 window (not ±0.35): absorb the {2,3} quantization spread at small T.
     for (const g of gaps) if (Math.abs(g - hp) <= 0.5 * hp) { sum += g; cnt++; }
     if (cnt) hp = sum / cnt;
-    T = 2 * hp;
+    T = manchesterPeriod(S.edges, 2 * hp);
   }
   if (!isFinite(T) || !(T >= minSPB)) return fail("manchester", T.toFixed(1) + " samples/bit; need >= " + minSPB);
   return decodeManchesterAt(S, T, cfg, bits, colTimeS).res;
+}
+
+// manchesterPeriod mirrors decode_manchester.go manchesterPeriod.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+function manchesterPeriod(edges, T) {
+  let sum = 0, halves = 0;
+  for (let k = 1; k < edges.length; k++) {
+    const g = edges[k].x - edges[k - 1].x, n = Math.floor(2 * g / T + 0.5);
+    if (n >= 1 && n <= 2) { sum += g; halves += n; }
+  }
+  const fit = 2 * sum / halves;
+  return Math.abs(fit - T) <= 0.05 * T ? fit : T;
 }
 
 // decodeManchesterAt segments the edges into frames and decodes each at bit

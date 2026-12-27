@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/labeth/open-dso-core/hal"
@@ -103,6 +104,54 @@ func TestHALCycleRunsTheBoardsSession(t *testing.T) {
 	c.Close()
 	if !fs.closed {
 		t.Fatal("the cycle's close did not end the session")
+	}
+}
+
+// A record whose read is due when a session takes the acquisition is not in the
+// board any more: once the session ends without a record of its own, none is read
+// and nothing is told as a fault. (After a stream the scope logged "stopped record:
+// record is not frozen" three times and said that the memory did not give it.)
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-018
+func TestASessionTakesTheStoppedRecordsMemory(t *testing.T) {
+	fs := &fakeSession{}
+	m := instrument.New(loopState(hal.Auto), nil)
+	_, c := NewHALLoop(HALConfig{Board: sessionBoard{halfake.New(halfake.Config{}), fs}, Instrument: m})
+	c.Open()
+	ctx := context.Background()
+	if _, ok := c.Plan(ctx); !ok {
+		t.Fatal("no capture planned")
+	}
+	c.stopped.due = true
+	fs.active = true
+	fs.host.SetRunning(false)
+	c.Claim(ctx)
+	fs.active = false
+	if c.Claim(ctx) {
+		t.Fatal("the ended session still takes the pass")
+	}
+	if p, ok := c.Plan(ctx); ok || c.stopped.due {
+		t.Fatalf("a stopped record is read after the session: %+v", p)
+	}
+}
+
+// An arm refused for what passes by itself, an image loaded between the plan and
+// the arm, is planned again without a word; refused again, it is logged.
+// TRLC-LINKS: REQ-DSO-008
+func TestAPassingArmRefusalIsPlannedAgainQuietly(t *testing.T) {
+	var log []string
+	_, c := NewHALLoop(HALConfig{Board: halfake.New(halfake.Config{}), Instrument: instrument.New(loopState(hal.Auto), nil), IdleWait: 1,
+		Logf: func(f string, a ...any) { log = append(log, fmt.Sprintf(f, a...)) }})
+	c.Open()
+	if _, ok := c.Plan(context.Background()); !ok || c.gen == 0 {
+		t.Fatal("no capture planned")
+	}
+	log = nil
+	c.ArmFailed(hal.RefuseNow("the trigger", "another image was loaded"))
+	if len(log) != 0 || c.gen != 0 {
+		t.Fatalf("refused once: log %q, plan kept %v", log, c.gen != 0)
+	}
+	if c.ArmFailed(hal.RefuseNow("the trigger", "another image was loaded")); len(log) != 1 {
+		t.Errorf("refused again: log %q", log)
 	}
 }
 

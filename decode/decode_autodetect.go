@@ -423,12 +423,10 @@ func scoreResult(r Result) float64 { //nolint:gocyclo // one self-contained rule
 		}
 		return float64(c[0]*120 + len(r.Bytes)*4 - c[1]*30 - c[2]*30)
 	case protoFlexRay:
-		// The header note span is "addr" only when the header CRC-11 verified.
+		// The header note span is "addr" only when the frame checks; where none
+		// is, OK stands on the header CRC-11 of a frame the record cuts.
 		c := kinds(kindAddr, kindFrameError)
-		if c[0] == 0 {
-			return -1e9
-		}
-		return float64(c[0]*400 + len(r.Bytes)*2 - c[1]*50)
+		return float64(max(c[0], 1)*400 + len(r.Bytes)*2 - c[1]*50)
 	}
 	return scoreProto(r)
 }
@@ -902,7 +900,10 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 		}
 		consider(CANFD(chans[k], colTimeS, CANFDCfg{}), chName(k), line(k))
 		consider(MIL1553(chans[k], colTimeS, MIL1553Cfg{}), chName(k), line(k))
-		consider(ARINC429(chans[k], colTimeS, ARINC429Cfg{}), chName(k), line(k))
+		arinc := ARINC429(chans[k], colTimeS, ARINC429Cfg{})
+		consider(arinc, chName(k), line(k))
+		words := arinc.count(kindAddr, kindFrameError)
+		arincLine := scoreResult(arinc) > 0 && words[0]-words[1] >= 2
 		consider(USBLS(chans[k], colTimeS, USBLSCfg{}), chName(k), line(k))
 		consider(FlexRay(chans[k], colTimeS, FlexRayCfg{}), chName(k), line(k))
 		if t := timingOf(clk[k].s, colTimeS); t.maxLow > t.maxHigh { // a line resting low: the buses that rest high, inverted
@@ -912,6 +913,11 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 		// LIN through S/PDIF, each by its own check (decode_autodetect_proto.go)
 		considerLines(chans[k], &clk[k].s, colTimeS, format, uartBaud[k], func(r Result) {
 			step()
+			// ARINC 429 words, each of 32 pulses and a parity that checks, also
+			// read as Miller messages of a few bits, which nothing checks
+			if r.Proto == protoMiller && arincLine {
+				return
+			}
 			// the line that clocks the other is a clock, its duty moved
 			// by noise and slow edges: no PWM, and its bursts no Miller
 			// line code (an MDIO bus's MDC, cut to a frame)

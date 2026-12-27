@@ -44,15 +44,15 @@ func TestHoldoffStepsToNearestSettingInRequestedDirection(t *testing.T) {
 	}{
 		{0.0025, 1, 0.005}, {0.0025, -1, 0.002}, {0.001, 1, 0.002}, {0.001, -1, 0.0005}, {0, -1, 0}, {1, 1, 2}, {10, 1, 10},
 	} {
-		if got := nextHoldoff(tc.current, tc.direction, false); got != tc.want {
+		if got := nextHoldoff(holdoffSteps(10), tc.current, tc.direction, false); got != tc.want {
 			t.Errorf("holdoff %g dir %d: %g, want %g", tc.current, tc.direction, got, tc.want)
 		}
 	}
 	// A press wraps past the ends, not stuck at the top.
-	if got := nextHoldoff(10, 1, true); got != 0 {
+	if got := nextHoldoff(holdoffSteps(10), 10, 1, true); got != 0 {
 		t.Errorf("press past 10 s: %g, want Off", got)
 	}
-	if got := nextHoldoff(0, -1, true); got != 10 {
+	if got := nextHoldoff(holdoffSteps(10), 0, -1, true); got != 10 {
 		t.Errorf("press below Off: %g, want 10 s", got)
 	}
 }

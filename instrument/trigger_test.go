@@ -201,6 +201,38 @@ func TestTrigTypeRefusedByCaps(t *testing.T) {
 	}
 }
 
+// The holdoff ends at the longest the board's trigger takes, whoever sets it: the
+// panel, a parameter, a whole state such as a saved setup's; 10 s where the board
+// names none.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func TestTheHoldoffEndsAtTheBoardsLongest(t *testing.T) {
+	for _, c := range []struct{ board, want float64 }{{0, 10}, {30, 30}} {
+		for name, set := range map[string]func(*Model) error{
+			"the panel": func(m *Model) error { m.SetHoldoff(100); return nil },
+			"a parameter": func(m *Model) error {
+				return m.Change(func(s *State) error { return s.SetTrigParam(TrigEdge, "holdoff", ParamValue{Num: 100}) })
+			},
+			"a state": func(m *Model) error {
+				return m.Change(func(s *State) error { s.Trigger.Configs[TrigEdge].HoldoffS = 100; return nil })
+			},
+		} {
+			m := New(fourChannels(), nil)
+			m.SetTrigCaps(func() hal.TrigCaps {
+				return hal.TrigCaps{Nodes: map[hal.TrigNode]hal.NodeCaps{hal.NodeEdge: {}}, MaxStages: 1, MaxHoldoffS: c.board}
+			})
+			if err := set(m); err != nil {
+				t.Fatal(err)
+			}
+			if got := m.State().Trigger.Configs[TrigEdge].HoldoffS; got != c.want {
+				t.Errorf("board's longest %g s, by %s: %g s, want %g", c.board, name, got, c.want)
+			}
+			if got := m.Snapshot().HoldoffMostS; got != c.want {
+				t.Errorf("board's longest %g s: told as %g", c.board, got)
+			}
+		}
+	}
+}
+
 // The shared accessors follow the running type: a protocol's data line, a
 // pattern's first term.
 // TRLC-LINKS: REQ-DSO-011

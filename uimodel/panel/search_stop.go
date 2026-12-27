@@ -38,7 +38,8 @@ func (c *Controller) searchAnew() { c.searchDrop.Store(false) }
 // way the change comes in - a key, a knob, a finger, a remote's row, the page's
 // controls, SCPI: the settings go back to what they were, and then the change
 // is made on them (makeWay). It is never dropped without a word. What only
-// moves a selection, or shows another view, changes no setting.
+// moves a selection, or shows another view, changes no setting. The time/div the
+// levels of a stream are read at makes way the same way (giveBackTdiv).
 
 // stopsAuto reports a key that ends AUTO, and leavesSearch one that ends a
 // search for a bus without it (a menu works beside that one, and a setting
@@ -84,6 +85,9 @@ func (c *Controller) leaveKnob(name string) (busy bool) {
 	auto, search, open := c.autosetBusy, c.ui.busDetecting, c.ui.open
 	c.mu.Unlock()
 	moves := c.knobMoves(name)
+	if !moves {
+		c.giveBackTdiv()
+	}
 	switch {
 	case !auto && !search, moves && (!auto || name == KnobAdjust):
 		return false
@@ -100,6 +104,7 @@ func (c *Controller) leaveKnob(name string) (busy bool) {
 // that it or the search did not end in time, which is said.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-214, REQ-DSO-223
 func (c *Controller) leave(key string) (busy bool) {
+	c.giveBackTdiv()
 	c.mu.Lock()
 	auto, search := c.autosetBusy, c.ui.busDetecting
 	c.mu.Unlock()
@@ -119,6 +124,7 @@ func (c *Controller) leave(key string) (busy bool) {
 // back as they were; busy reports one that did not end in time.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-214, REQ-DSO-223
 func (c *Controller) endWork() (busy bool) {
+	c.giveBackTdiv()
 	c.mu.Lock()
 	if !c.autosetBusy && !c.ui.busDetecting {
 		c.mu.Unlock()
@@ -150,6 +156,7 @@ var errStillBusy = errors.New("Auto did not end in time: nothing was changed") /
 // read.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-212, REQ-DSO-214, REQ-DSO-223
 func (c *Controller) makeWay() error {
+	c.giveBackTdiv()
 	c.mu.Lock()
 	work := c.autosetBusy || c.ui.busDetecting
 	c.mu.Unlock()

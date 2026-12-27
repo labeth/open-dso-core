@@ -167,7 +167,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 	var bytesOut []int
 	var toks []string
 	frames := 0
-	goodFrames := 0 // frames with valid header AND frame CRCs (OK gates on this)
+	goodFrames := 0 // frames that check (OK gates on this)
 	consumedUntil := -1
 
 	// Scan rising edges for a TSS->FSS boundary: a rising edge preceded by a LOW
@@ -198,11 +198,13 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 		var frameToks []string
 		anchor := anchorFSS + T
 		lastByteEnd := e.i
+		cut := false // the record ends within the frame
 		for range maxBytes {
 			anchor = resync(anchor)
 			// A valid BSS is HIGH then LOW. Anything else — FES (low,high), idle
 			// (high,high), or running off the end — ends the frame.
-			if logicAt(&S, anchor+0.5*T) != 1 || logicAt(&S, anchor+1.5*T) != 0 {
+			if h, l := logicAt(&S, anchor+0.5*T), logicAt(&S, anchor+1.5*T); h != 1 || l != 0 {
+				cut = h < 0 || (h == 1 && l < 0)
 				break
 			}
 			val, eof := 0, false
@@ -215,6 +217,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 				val = (val << 1) | bit
 			}
 			if eof { // trailing byte truncated by the record end — drop it
+				cut = true
 				break
 			}
 			i0 := int(math.Round(anchor))
@@ -245,7 +248,8 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 		// MSB-first. Emit a note span (kind "addr") right after the TSS.
 		crcOK := false
 		fcrcOK := false
-		channel := "" // the channel the frame CRC checks for
+		cutOK := false // the record ends within a frame that has more to come
+		channel := ""  // the channel the frame CRC checks for
 		if len(frameBytes) >= 5 {
 			var hdr uint64
 			for hb := range 5 {
@@ -289,6 +293,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 			case len(frameBytes) != want:
 				kind = kindFrameError
 				note = "!LEN " + note
+				cutOK = cut && len(frameBytes) < want
 			case !fcrcOK:
 				kind = kindFrameError
 				note = "!FCRC " + note
@@ -307,7 +312,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 			toks = append(toks, "|")
 		}
 		frames++
-		if crcOK && fcrcOK {
+		if crcOK && (fcrcOK || cutOK) {
 			goodFrames++
 		}
 		spans = append(spans, frameSpans...)
@@ -324,7 +329,8 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 		baud = snapRate(int(math.Round(1.0/(T*colTimeS))), 2.5e6, 5e6, 10e6)
 	}
 	// OK requires at least one frame whose header CRC-11 AND frame CRC-24 both
-	// verify. Frames that framed correctly but failed either CRC are still
+	// verify, or whose header does and the record ends before the frame: the bus
+	// is FlexRay, the frame marked as cut. Frames that framed correctly but failed either CRC are still
 	// returned (flagged) in Spans/Bytes so the UI can show them, but they never
 	// make OK true on their own — a corrupted frame must not read as a
 	// confident, valid FlexRay frame.
