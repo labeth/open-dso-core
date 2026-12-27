@@ -339,6 +339,9 @@ func (c *Controller) need() needKey {
 	return k
 }
 
+// decodeAhead works a frame's decode out for framecalc to keep.
+var decodeAhead = func(f *sample.Frame, p framecalc.DecodeParams, at framecalc.Focus) { framecalc.DecodeAt(f, p, at) }
+
 // OnFrame analyses a newly published frame for the active workspace. It is
 // idempotent per frame (the accumulating figures take a frame once) and
 // cheap when nothing needs it. It must not read frames through the frame
@@ -361,10 +364,22 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	c.amu.Unlock()
 	s := c.snapLent()
 	defer s.release()
+	g := geom{
+		valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS,
+		peak: f.Content == sample.PeakPairs, storedS: f.StoredS(), bandHz: f.Cond.BandwidthHz,
+	}
+	if s.ui.ws == wsview.Bus && (f.ContentID != 0 || f.Seq != 0) { // else it is not kept
+		// A long record's decode takes seconds on a slow scope: it is worked out
+		// here, with no lock held, and busFrame finds it done.
+		c.amu.Lock()
+		at := c.busFocus(&c.ana, g, s, k)
+		c.amu.Unlock()
+		decodeAhead(f, decodeParamsOf(s), at)
+	}
 	var finish bool
 	c.amu.Lock()
 	a := &c.ana
-	if k != (frameKey{}) && k == a.key && need == a.need && (need.ws != wsview.Bus || framecalc.Covers(a.res, a.g.valid, a.busFor, c.busFocus(a, s, k))) {
+	if k != (frameKey{}) && k == a.key && need == a.need && (need.ws != wsview.Bus || framecalc.Covers(a.res, a.g.valid, a.busFor, c.busFocus(a, a.g, s, k))) {
 		c.amu.Unlock() // another render path (a screenshot) analysed it meanwhile
 		c.trigFreqOwed(f)
 		return
@@ -381,10 +396,7 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 		}
 	}
 	a.key, a.need, a.at = k, need, s.now
-	a.g = geom{
-		valid: framecalc.Valid(f), winCols: f.WinPoints, edgeX: f.TriggerAt, sampleS: f.SampleS, tdivS: f.Snapshot.TdivS,
-		peak: f.Content == sample.PeakPairs, storedS: f.StoredS(), bandHz: f.Cond.BandwidthHz,
-	}
+	a.g = g
 	if g := a.g.valid; g > 0 { // the cursors' zoomed screen: its pan is a fraction of the record
 		c.curRecords.Store(math.Float64bits(float64(g) / float64(max(min(f.WinPoints, g), 1))))
 		c.curTdiv.Store(math.Float64bits(f.Snapshot.TdivS))

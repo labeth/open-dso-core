@@ -34,7 +34,7 @@ func TestAFaultInAKeyLeavesThePanel(t *testing.T) {
 			t.Error("stuck")
 		}
 		c.inject <- func() { c.amu.Lock(); panic("a fault with a lock held") }
-		time.Sleep(10 * time.Second)
+		time.Sleep((lockMost + 1) * lockLook)
 		if !c.Stuck() {
 			t.Error("a panel left locked is not told")
 		}

@@ -84,6 +84,7 @@ func TestAFaultBesideThePanelIsTold(t *testing.T) {
 	told := func(c *Controller) bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
+		c.sayFaultLocked() // as the next read for a picture does: the lock may have been busy
 		return c.ui.notice == "A fault in the scope's program ended this" && !c.ui.busDetecting && !c.autosetBusy
 	}
 	detectWith(t, func(*sample.Frame, string, [2]int, func()) decode.Result { panic("index out of range") })

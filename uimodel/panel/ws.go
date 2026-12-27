@@ -334,6 +334,7 @@ func (c *Controller) snapInto(s *sv) {
 		}
 	}
 	c.mu.Lock()
+	c.sayFaultLocked()
 	if shower { // the instrument state's: a page or SCPI may have switched one
 		c.chDisp = on
 	}

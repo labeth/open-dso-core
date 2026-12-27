@@ -70,6 +70,7 @@ var jobsOfTheUsersSettings = []string{
 	"boot.go func() { c.writeBoot(t) }", // writes the next boot's file
 	"decode_auto.go autoDecode",         // which is work itself
 	"jobs.go func() {",                  // work's own
+	"jobs.go look",                      // looks at the locks a fault may have left held
 	"mask.go func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) }",
 	"panel_dispatch.go func() { c.soundKept(stop) }",
 	"save_recall.go func() {", // the screenshot

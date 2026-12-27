@@ -225,7 +225,7 @@ type Controller struct {
 	// UI state (ADR-TASK-WORKSPACES): written by the panel goroutine, read by
 	// the LCD renderer and the remote, guarded by mu. inject runs API-driven
 	// panel events on the panel goroutine so dispatch stays single-threaded.
-	mu     sync.Mutex
+	mu     panelLock
 	ui     uiState
 	snd    *soundSvc        // SOUND's settings and service (sound.go)
 	clock  func() time.Time // nil: time.Now (tests drive notices with their own)
@@ -250,7 +250,7 @@ type Controller struct {
 
 	// Per-frame analysis for the panes (OnFrame), guarded by amu. Lock order:
 	// amu may be taken without mu held only; mu may be taken under amu.
-	amu sync.Mutex
+	amu panelLock
 	ana anaState
 
 	// The remote's snapshot and long-poll (remote.go), guarded by rmu.
@@ -295,6 +295,8 @@ type Controller struct {
 	searchMu       sync.Mutex             // one bus search at a time (findBus steps the timebase)
 	searchDrop     atomic.Bool            // the bus search under way is to end (dropSearch)
 	stuck          atomic.Bool            // a fault left the panel locked (Stuck)
+	faulted        atomic.Bool            // a fault is not yet said on the screen (Fault)
+	faults         atomic.Int64           // the faults whose locks are not looked at yet (Fault)
 	autoSearch     atomic.Bool            // the next bus search is AUTO's own (runBusAuto)
 	searchOwn      bool                   // the running bus search is AUTO's own (guarded by searchMu)
 	decGen         uint64                 // counts the protocol settings (set, recalled, defaulted, locked): a search's result stands only if none came meanwhile

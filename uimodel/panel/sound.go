@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/labeth/open-dso-core/engine"
@@ -144,7 +143,7 @@ type stripPoint struct {
 type soundSvc struct {
 	c *Controller
 
-	mu   sync.Mutex
+	mu   panelLock
 	set  SoundSettings
 	info engine.SoundInfo
 	tick uint64 // service ticks run: the tuner and the meters take turns

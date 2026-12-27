@@ -5,153 +5,180 @@ package panel
 import (
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/sample"
+	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
 
-// Looks a stepped watch waits through after a fault, and with none heard of.
-const (
-	stepMost = 10
-	stepEver = 100
-)
+// The tests run on a clock of their own (synctest), which stands while anything is
+// under way: a slow machine changes nothing. They act between two looks.
 
-// steppedWatch is the watch on a panel's locks that looks when the test says so: no
-// clock runs in it, so a slow machine changes nothing.
-type steppedWatch struct {
-	look   chan time.Time
-	got    chan int // how many locks the look under way has had
-	done   chan struct{}
-	stop   chan struct{}
-	faults atomic.Uint64
-}
+// noticeOf is the notice on the screen.
+// TRLC-LINKS: REQ-DSO-1101
+func noticeOf(c *Controller) string { return c.snap().ui.notice }
 
-// stepWatch runs the watch on c's locks.
+// watched runs the watch on c's locks half a look before now's next one, and returns
+// the faults it hears of and how to end it.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
-func stepWatch(c *Controller) *steppedWatch {
-	s := &steppedWatch{look: make(chan time.Time), got: make(chan int, 8), done: make(chan struct{}), stop: make(chan struct{})}
-	s.faults.Store(3) // before the watch began
-	began := make(chan struct{}, 1)
-	w := lockWatch{look: s.look, most: stepMost, ever: stepEver, got: func(n int) { s.got <- n }, heard: func() uint64 {
-		defer func() {
-			select {
-			case began <- struct{}{}:
-			default:
-			}
-		}()
-		return s.faults.Load()
-	}}
-	go func() { defer close(s.done); c.watchLocks(s.stop, w) }()
-	<-began // a fault from here on is a new one
-	return s
-}
-
-// looks has the watch look up to n times, and returns how often it did before it
-// found a lock that is never let go. A look may still be under way then: it can count
-// a fault that comes right after.
-func (s *steppedWatch) looks(n int) int {
-	for i := range n {
-		select {
-		case s.look <- time.Time{}:
-		case <-s.done:
-			return i
-		}
-	}
-	return n
-}
-
-// until waits until the look under way has had n locks.
-func (s *steppedWatch) until(t *testing.T, n int) {
-	t.Helper()
-	for {
-		select {
-		case had := <-s.got:
-			if had == n {
-				return
-			}
-		case <-s.done:
-			t.Fatal("a lock that is let go passes for a stuck panel")
-		}
-	}
-}
-
-// end ends the watch, and fails the test if it found a stuck panel.
-func (s *steppedWatch) end(t *testing.T, c *Controller) {
-	t.Helper()
-	close(s.stop)
-	<-s.done
-	if c.Stuck() || !c.SettingsOwn() {
-		t.Fatal("a lock that work holds long passes for a stuck panel")
-	}
+func watched(c *Controller) (faults *atomic.Uint64, end func()) {
+	faults = new(atomic.Uint64)
+	faults.Store(3) // before the watch began
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() { defer close(done); c.watchLocks(stop, faults.Load) }()
+	time.Sleep(lockLook / 2)
+	return faults, func() { close(stop); <-done }
 }
 
 // A lock that work holds long is no fault: how long it was held before a fault does
 // not count, and the scope is not started again when one comes late in a long
-// analysis. Nor is it for a fault that was over when the watch last got the locks.
+// analysis. Nor is it for a fault that was over when the watch last found it free.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-294
 func TestALockHeldByLongWorkIsNoFault(t *testing.T) {
-	c, _, _ := newC(t)
-	s := stepWatch(c)
-	all := len(c.locks())
-	for i, l := range c.locks() {
-		s.faults.Add(1) // kept, with nothing left held
-		s.looks(1)
-		s.until(t, all)
-		l.Lock()
-		s.looks(1)
-		if i > 0 {
-			s.until(t, i) // it waits for l now
+	synctest.Test(t, func(t *testing.T) {
+		c, _, _ := newC(t)
+		faults, end := watched(c)
+		for _, l := range c.locks() {
+			faults.Add(1) // kept, with nothing left held
+			time.Sleep(2 * lockLook)
+			l.Lock()
+			time.Sleep(5 * lockMost * lockLook) // and no fault since
+			faults.Add(1)
+			time.Sleep((lockMost - 1) * lockLook)
+			l.Unlock()
 		}
-		s.looks(5 * stepMost) // far past most, and no fault since
-		s.faults.Add(1)
-		s.looks(stepMost - 2)
-		l.Unlock()
-		s.until(t, all)
-	}
-	s.end(t, c)
+		end()
+		if c.Stuck() || !c.SettingsOwn() {
+			t.Fatal("a lock that work holds long passes for a stuck panel")
+		}
+	})
 }
 
-// The waits for two locks are not one: each is let go in time after a fault, both
-// together take longer.
+// A lock that every look finds held, but by another each time, is let go: a busy lock
+// is no fault, to the watch and to Fault.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-294
-func TestLocksHeldOneAfterTheOtherAreNoFault(t *testing.T) {
-	c, _, _ := newC(t)
-	s := stepWatch(c)
-	locks := c.locks()
-	for _, l := range locks {
-		l.Lock()
-	}
-	s.faults.Add(1)
-	s.looks(1)
-	for i, l := range locks {
-		s.looks(stepMost - 2)
-		l.Unlock()
-		s.until(t, i+1)
-	}
-	s.end(t, c)
+func TestABusyLockIsNoFault(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, _, _ := newC(t)
+		faults, end := watched(c)
+		c.amu.Lock()
+		faults.Add(1)
+		c.Fault()
+		for range 3 * lockMost {
+			time.Sleep(lockLook)
+			c.amu.Unlock() // no look comes between the two
+			c.amu.Lock()
+		}
+		c.amu.Unlock()
+		end()
+		if c.Stuck() {
+			t.Fatal("a busy lock passes for a stuck panel")
+		}
+	})
 }
 
-// A lock that a fault left held is found, and so is one whose fault nobody hears of,
-// later; neither sooner than the rule says. The scope can end then: its settings are
-// not read again.
+// A harmless fault while work holds a lock long does not start the scope again, and
+// Fault holds up nobody: it returns at once, and the screen says the fault once its
+// lock is free.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func TestAFaultDuringLongWorkIsOnlySaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, _, _ := newC(t)
+		for i, l := range c.locks() {
+			c.toast("", 0)
+			l.Lock()
+			from := time.Now()
+			for range 3 { // one that comes again
+				c.Fault()
+			}
+			if took := time.Since(from); took != 0 {
+				t.Errorf("lock %d: Fault held its goroutine up for %v", i, took)
+			}
+			time.Sleep((lockMost - 1) * lockLook)
+			l.Unlock()
+			if n := noticeOf(c); n != "A fault in the scope's program ended this" {
+				t.Errorf("lock %d: the screen says %q", i, n)
+			}
+			time.Sleep(3 * lockMost * lockLook)
+			if c.Stuck() {
+				t.Fatalf("lock %d: a fault beside long work passes for a stuck panel", i)
+			}
+		}
+	})
+}
+
+// A lock that a fault left held is found, by the watch and by Fault without it, and so
+// is one whose fault nobody hears of, later; neither sooner than the rule says. The
+// scope can end then: its settings are not read again.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-293, REQ-DSO-294
 func TestALockNobodyLetsGoOfIsFound(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		n     uint64 // the faults heard of
+		watch bool
+		fault func(c *Controller, heard *atomic.Uint64)
 		looks int
-	}{{"heard of", 1, stepMost}, {"not heard of", 0, stepEver}} {
+	}{
+		{"heard of by the watch", true, func(_ *Controller, heard *atomic.Uint64) { heard.Add(1) }, lockMost},
+		{"told to Fault alone", false, func(c *Controller, _ *atomic.Uint64) { c.Fault() }, lockMost},
+		{"not heard of", true, func(*Controller, *atomic.Uint64) {}, lockEver},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _, _ := newC(t)
-			c.amu.Lock()
-			s := stepWatch(c)
-			s.faults.Add(tc.n)
-			if n := s.looks(2 * stepEver); n != 1+tc.looks { // the first begins to wait
-				t.Errorf("found after %d looks, not %d", n, 1+tc.looks)
-			}
-			if !c.Stuck() || c.SettingsOwn() {
-				t.Errorf("stuck %v, the settings can be read %v", c.Stuck(), c.SettingsOwn())
-			}
-			<-c.End() // with the lock held
-			c.amu.Unlock()
+			synctest.Test(t, func(t *testing.T) {
+				c, _, _ := newC(t)
+				faults, end := new(atomic.Uint64), func() {}
+				if tc.watch {
+					faults, end = watched(c)
+				}
+				c.amu.Lock()
+				tc.fault(c, faults)
+				time.Sleep(time.Duration(tc.looks)*lockLook - lockLook/4)
+				if c.Stuck() {
+					t.Error("found too soon")
+				}
+				time.Sleep(lockLook)
+				if !c.Stuck() || c.SettingsOwn() {
+					t.Errorf("stuck %v, the settings can be read %v", c.Stuck(), c.SettingsOwn())
+				}
+				<-c.End() // with the lock held
+				end()
+				c.amu.Unlock()
+			})
 		})
+	}
+}
+
+// The decode of a record is worked out before the analysis takes its lock: on a slow
+// scope a long one's takes seconds, and the screen's readers and the watch on the
+// locks wait for that lock.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-1101
+func TestADecodeHoldsNoLock(t *testing.T) {
+	c, _, _ := newC(t)
+	c.decProto, c.ui.ws = framecalc.ProtoUART, wsview.Bus
+	const n = 1 << 20
+	codes := make([]uint8, n)
+	for i := range codes {
+		codes[i] = uint8(60 + 140*(i/5*7919>>3&1))
+	}
+	f := &sample.Frame{WinPoints: n, SampleS: 1e-8, AcqDecim: 1, Content: sample.RawFullRate, Seq: 1 << 40, Traces: []sample.Trace{{Codes8: codes, Valid: n}}}
+	f.Snapshot.TdivS = n * 1e-9
+	var held atomic.Bool
+	defer func(was func(*sample.Frame, framecalc.DecodeParams, framecalc.Focus)) { decodeAhead = was }(decodeAhead)
+	decodeAhead = func(f *sample.Frame, p framecalc.DecodeParams, at framecalc.Focus) {
+		if c.amu.TryLock() {
+			c.amu.Unlock()
+		} else {
+			held.Store(true)
+		}
+		res := framecalc.DecodeAt(f, p, at)
+		f.Traces = []sample.Trace{{Codes8: make([]uint8, n), Valid: n}} // a second decode finds a line at rest
+		if !res.OK {
+			t.Error("the record holds no bus")
+		}
+	}
+	c.OnFrame(f)
+	if held.Load() || !c.ana.res.OK {
+		t.Errorf("the lock is held %v, the analysis has the decode %v", held.Load(), c.ana.res.OK)
 	}
 }

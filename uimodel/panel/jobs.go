@@ -5,6 +5,7 @@ package panel
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	faultkeeper "github.com/labeth/open-dso-core/faults" // so named beside a test helper
@@ -60,9 +61,6 @@ func (c *Controller) job(fn func()) bool {
 	return true
 }
 
-// faultLock is how long a goroutine that failed waits for the panel's lock.
-const faultLock = 5 * time.Second
-
 // keeper starts what runs beside the panel: a fault in it is said on the
 // screen, and the scope goes on.
 // TRLC-LINKS: REQ-DSO-1101
@@ -70,114 +68,204 @@ func (c *Controller) keeper() faultkeeper.Keeper {
 	return faultkeeper.Keeper{Logf: c.logf, Shown: c.Fault}
 }
 
-// Fault says on the screen that something of the program failed. One that
-// failed with a lock of the panel's held leaves the panel standing still:
-// Stuck then has the scope started again.
+// Fault says on the screen that something of the program failed, and looks whether
+// it left a lock of the panel's held: Stuck then has the scope started again. It
+// waits for no lock, whoever holds one: while the screen's is busy the next read of
+// the panel for a picture says it (sayFaultLocked).
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
 func (c *Controller) Fault() {
-	for _, l := range c.locks() {
-		for end := time.Now().Add(faultLock); !l.TryLock(); time.Sleep(leaveLook) {
-			if time.Now().After(end) {
-				c.stuck.Store(true)
-				c.logf("panel: a fault left it locked: the scope starts again")
-				return
+	c.faulted.Store(true)
+	if c.mu.TryLock() {
+		c.sayFaultLocked()
+		c.mu.Unlock()
+	}
+	if c.faults.Add(1) > 1 {
+		return // the look under way looks once more
+	}
+	look := func() {
+		t := time.NewTicker(lockLook)
+		defer t.Stop()
+		for n := int64(1); n > 0; {
+			n = c.faults.Load()
+			if !c.lookAfterFault(t.C) {
+				return // stuck: no look finds more
+			}
+			n = c.faults.Add(-n)
+		}
+	}
+	if !c.job(look) { // the scope ends, and waits for no more work
+		c.keeper().Go("the look at what a fault left locked", look)
+	}
+}
+
+// sayFaultLocked puts a fault not yet said on the screen (c.mu held).
+// TRLC-LINKS: REQ-DSO-1101
+func (c *Controller) sayFaultLocked() {
+	if c.faulted.Swap(false) {
+		c.toastLocked("A fault in the scope's program ended this", 5*time.Second)
+	}
+}
+
+// lookAfterFault looks at the panel's locks until each was let go since the fault
+// just heard of; false: one never is.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (c *Controller) lookAfterFault(look <-chan time.Time) bool {
+	l := lockLooks{locks: c.locks()}
+	soon := time.NewTicker(dropLook) // most are let go at once
+	defer soon.Stop()
+	for {
+		held, stuck := l.look(1) // the fault came after the look before the first
+		if stuck {
+			c.foundStuck()
+			return false
+		}
+		for next := false; !next; {
+			if !held {
+				return true
+			}
+			select {
+			case <-look:
+				next = true
+			case <-soon.C:
+				held = l.held()
 			}
 		}
-		if l == &c.mu {
-			c.toastLocked("A fault in the scope's program ended this", 5*time.Second)
-		}
-		l.Unlock()
 	}
+}
+
+// panelLock is a lock of the panel's that counts how often it was taken: whoever
+// finds it held twice knows whether that is one hold or two.
+type panelLock struct {
+	sync.Mutex
+	taken atomic.Uint32
+}
+
+// Lock takes the lock.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (l *panelLock) Lock() {
+	l.Mutex.Lock()
+	l.taken.Add(1)
 }
 
 // locks are the locks a fault may leave held, which are let go by hand.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
-func (c *Controller) locks() []*sync.Mutex {
-	l := []*sync.Mutex{&c.amu, &c.mu}
+func (c *Controller) locks() []*panelLock {
+	l := []*panelLock{&c.amu, &c.mu}
 	if c.snd != nil {
 		l = append(l, &c.snd.mu)
 	}
 	return l
 }
 
-// The watch on the panel's locks looks every lockLook. The rule: a lock is never let
-// go when the watch waited for that one lock through lockMost looks after it heard of
-// a fault, or through lockEver looks with none heard of. A lock may be held long by
-// work that goes on: a picture's analysis holds one while it decodes or folds a long
-// record, on a processor it shares with the captures. So how long it was held before
-// the fault says nothing, nor does the wait for another lock. With no fault heard of
-// the watch waits longer than any work takes: a goroutine that waits for its own lock
-// as it unwinds tells nobody of its fault. Looks are counted, not time: while the
-// program stands still nobody could let go, and it makes no looks.
+// The panel's locks are looked at every lockLook. The rule, for the watch and after a
+// fault alike: a lock is never let go when one hold of it lasted through lockMost
+// looks after a fault was heard of, or through lockEver looks with none heard of. A
+// lock may be held long by work that goes on: a picture's analysis holds one while it
+// folds or measures a long record, on a processor it shares with the captures. So how
+// long it was held before the fault says nothing, nor does a lock that is found held
+// each time by another. With no fault heard of it takes longer than any work: a
+// goroutine that waits for its own lock as it unwinds tells nobody of its fault. Looks
+// are counted, not time: while the program stands still nobody could let go, and it
+// makes no looks.
 const (
 	lockLook = time.Second
 	lockMost = 10
 	lockEver = 120
 )
 
-// lockWatch is how the locks are watched, and how the faults are counted.
-type lockWatch struct {
-	look       <-chan time.Time // when it looks
-	most, ever int              // looks
-	heard      func() uint64
-	got        func(locks int) // each time it got one more, with how many it has had; nil: nobody asks
+// lockHold is one hold of a lock, as the looks found it.
+type lockHold struct {
+	held          bool
+	taken         uint32 // panelLock's count
+	heard         uint64 // the faults heard of before it began
+	waited, after int    // the looks since the one that found it: all, and those after a fault
+}
+
+// lockLooks are the looks at locks, one after the other. Its zero value but for the
+// locks has heard of no fault.
+type lockLooks struct {
+	locks []*panelLock
+	holds []lockHold
+	looks int
+	heard uint64 // the faults heard of at the last look
+}
+
+// look looks once, with heard faults heard of by now. held reports a lock that one hold
+// has had since the first look, stuck one that is never let go.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (l *lockLooks) look(heard uint64) (held, stuck bool) {
+	if l.holds == nil {
+		l.holds = make([]lockHold, len(l.locks))
+	}
+	for i, m := range l.locks {
+		h := &l.holds[i]
+		if m.TryLock() {
+			m.Unlock()
+			*h = lockHold{}
+			continue
+		}
+		if n := m.taken.Load(); !h.held || n != h.taken {
+			*h = lockHold{held: true, taken: n, heard: l.heard} // a fault since the look before may be its
+		} else {
+			h.waited++
+			if heard != h.heard {
+				h.after++
+			}
+		}
+		held = held || h.waited == l.looks
+		stuck = stuck || h.after >= lockMost || h.waited >= lockEver
+	}
+	l.heard = heard
+	l.looks++
+	return held, stuck
+}
+
+// held reports, between two looks, a lock that one hold has had since the first look.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (l *lockLooks) held() bool {
+	for i, m := range l.locks {
+		if h := &l.holds[i]; !h.held || h.waited < l.looks-1 {
+			continue
+		}
+		if m.TryLock() {
+			m.Unlock()
+		} else if m.taken.Load() == l.holds[i].taken {
+			return true
+		}
+	}
+	return false
 }
 
 // WatchLocks finds a lock of the panel's that is never let go (Stuck), until stop
 // closes: one that a fault left held where Fault does not hear of it - a page's
 // request, a SCPI session, a goroutine that waits for the lock as it unwinds.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-294
-func (c *Controller) WatchLocks(stop <-chan struct{}) {
+func (c *Controller) WatchLocks(stop <-chan struct{}) { c.watchLocks(stop, faultkeeper.Heard) }
+
+// watchLocks is WatchLocks with the count of the faults heard of.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-294
+func (c *Controller) watchLocks(stop <-chan struct{}, heard func() uint64) {
 	t := time.NewTicker(lockLook) // drops the looks nobody was there for
 	defer t.Stop()
-	c.watchLocks(stop, lockWatch{look: t.C, most: lockMost, ever: lockEver, heard: faultkeeper.Heard})
-}
-
-// watchLocks is WatchLocks as w says.
-// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-294
-func (c *Controller) watchLocks(stop <-chan struct{}, w lockWatch) {
-	for kept := w.heard(); ; {
+	l := lockLooks{locks: c.locks(), heard: heard()}
+	for {
 		select {
 		case <-stop:
 			return
-		case <-w.look:
+		case <-t.C:
 		}
-		before := w.heard() // a fault from here on may be in a lock got already
-		locks := c.locks()
-		got := make(chan struct{}, len(locks))
-		c.keeper().Go("the look at the panel's locks", func() { // waits its turn, so a lock that is only busy comes
-			for _, l := range locks {
-				func() { l.Lock(); defer l.Unlock() }()
-				got <- struct{}{}
-			}
-		})
-		waited, after := 0, 0 // the looks at the lock it waits for now: all, and those after a fault
-		for had := 0; had < len(locks); {
-			select {
-			case <-stop:
-				return
-			case <-got:
-				had++
-				waited, after = 0, 0
-				if had == len(locks) {
-					kept = before
-				}
-				if w.got != nil {
-					w.got(had)
-				}
-			case <-w.look:
-				waited++
-				if w.heard() != kept {
-					after++
-				}
-				if after < w.most && waited < w.ever || len(got) > 0 { // got while the look came
-					continue
-				}
-				c.stuck.Store(true)
-				c.logf("panel: one of its locks is never let go: the scope starts again")
-				return
-			}
+		if _, stuck := l.look(heard()); stuck {
+			c.foundStuck()
+			return
 		}
+	}
+}
+
+// foundStuck notes that a lock is never let go.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-294
+func (c *Controller) foundStuck() {
+	if !c.stuck.Swap(true) {
+		c.logf("panel: one of its locks is never let go: the scope starts again")
 	}
 }
 
@@ -186,7 +274,8 @@ func (c *Controller) watchLocks(stop <-chan struct{}, w lockWatch) {
 func (c *Controller) Stuck() bool { return c.stuck.Load() }
 
 // failed, deferred, keeps a fault as keeper does, and then puts right what waits
-// for the goroutine.
+// for the goroutine (nil: nothing), once the panel's locks can be had for it; not
+// on a stuck panel.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
 func (c *Controller) failed(then func()) {
 	r := recover()
@@ -194,9 +283,27 @@ func (c *Controller) failed(then func()) {
 		return
 	}
 	c.keeper().Note("the panel", r)
-	if !c.Stuck() {
+	if then != nil && c.letGo() {
 		then()
 	}
+}
+
+// letGo waits until each of the panel's locks was let go since a fault Fault heard of;
+// false: the panel is stuck.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (c *Controller) letGo() bool {
+	for _, l := range c.locks() {
+		for n := l.taken.Load(); l.taken.Load() == n; time.Sleep(leaveLook) { // else another has had it since
+			if l.TryLock() {
+				l.Unlock()
+				break
+			}
+			if c.Stuck() {
+				return false
+			}
+		}
+	}
+	return !c.Stuck()
 }
 
 // errFault is why something ended that a fault in the program ended.
@@ -206,7 +313,7 @@ var errFault = errors.New("a fault in the scope's program")
 // fn hears of one.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
 func (c *Controller) kept(fn func() error) (err error) {
-	defer c.failed(func() {})
+	defer c.failed(nil)
 	err = errFault // unless fn returns
 	return fn()
 }

@@ -107,7 +107,7 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 		return
 	}
 	keep, was := !other && c.keepsBus(a, s, f), a.res
-	a.busFor = c.busFocus(a, s, keyOf(f))
+	a.busFor = c.busFocus(a, a.g, s, keyOf(f))
 	a.busOf[0], a.busOf[1] = framecalc.Captured(f)
 	a.res, a.recTdivS = framecalc.DecodeAt(f, decodeParamsOf(s), a.busFor), f.Snapshot.TdivS
 	c.busRawFrames(a, s, f)
@@ -148,20 +148,20 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 	}
 }
 
-// busFocus is what a decode of the record on screen (k) has to hold when it
+// busFocus is what a decode of the record on screen (k, of geometry g) has to hold when it
 // cannot take all of it: the window, the cursors, and on a stopped scope the
 // packet selected (c.amu held).
 // TRLC-LINKS: REQ-DSO-214
-func (c *Controller) busFocus(a *anaState, s *sv, k frameKey) framecalc.Focus {
-	left, n := windowOf(a.g, s)
+func (c *Controller) busFocus(a *anaState, g geom, s *sv, k frameKey) framecalc.Focus {
+	left, n := windowOf(g, s)
 	win := float64(n)
 	if c.hd.Load() != nil { // the touch layout has a window of its own
 		from, to := math.Float64frombits(c.hdWindow[0].Load()), math.Float64frombits(c.hdWindow[1].Load())
 		if to > from {
-			left, win = from*float64(a.g.valid), (to-from)*float64(a.g.valid)
+			left, win = from*float64(g.valid), (to-from)*float64(g.valid)
 		}
 	}
-	at := framecalc.Focus{I0: clampInt(int(left), 0, a.g.valid), I1: clampInt(int(left+win), 0, a.g.valid)}
+	at := framecalc.Focus{I0: clampInt(int(left), 0, g.valid), I1: clampInt(int(left+win), 0, g.valid)}
 	if s.curOn {
 		at.Marks[0], at.Marks[1] = max(0, int(left+s.curX[0]*win)), max(0, int(left+s.curX[1]*win))
 	}
