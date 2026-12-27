@@ -47,7 +47,8 @@ type halSound struct {
 	running bool
 	gap     bool          // the next block follows a gap
 	next    uint64        // the stream's sample the next block should open with, 0 before the first
-	faults  uint64        // the losses the board has counted since the stream's start, as told
+	jumps   uint64        // the jumps in the stream's blocks since its start
+	told    uint64        // the losses told since then: the jumps', or the board's own count where that is higher
 	plan    hal.Plan      // the stream's plan
 	chans   []int         // the scope channels the lanes carry
 	scale   SoundScale    // the lanes' scale: the committed state's, else a block's own (blockScale)
@@ -269,7 +270,7 @@ func (c *HALCycle) soundStart() error {
 	if err := s.st.Start(hal.StreamSpec{Payload: hal.PayloadCodes, Channels: s.chans, SampleS: plan.SampleS}); err != nil {
 		return err
 	}
-	s.running, s.gap, s.next, s.faults = true, true, 0, 0
+	s.running, s.gap, s.next, s.jumps, s.told = true, true, 0, 0, 0
 	ring := c.soundRing()
 	ring.Mu.Lock()
 	s.tk.base, s.tk.cfgFrom = ring.Next, ring.Next
@@ -398,8 +399,7 @@ func (c *HALCycle) streamPlanOf(r hal.Request) (hal.Request, hal.Plan, error) {
 func (c *HALCycle) soundDrain(ctx context.Context) {
 	s := &c.snd
 	ring := c.soundRing()
-	jumps := 0 // blocks gone missing, though the board may not count them
-	defer func() { s.lost(jumps) }()
+	defer s.lost(0)
 	end := time.Now().Add(soundBlockWait)
 	for time.Now().Before(end) {
 		lctx, cancel := context.WithDeadline(ctx, end)
@@ -418,7 +418,7 @@ func (c *HALCycle) soundDrain(ctx context.Context) {
 		}
 		if s.next != 0 && b.First != s.next {
 			s.gap = true
-			jumps++
+			s.lost(1) // told before its gap and the marks after it can be read
 		}
 		c.soundMarksTake(ring, b)
 		s.push(ring, b, c.blockScale(b))
@@ -427,18 +427,16 @@ func (c *HALCycle) soundDrain(ctx context.Context) {
 	}
 }
 
-// lost adds a drain's losses to those told: the board's own count since the
-// drain before, or the jumps its blocks showed when it counted fewer.
+// lost notes that many more jumps in the stream's blocks, and tells the losses
+// not told yet: the board counts them too, or not, and sooner or later.
 // TRLC-LINKS: REQ-DSO-265
-func (s *halSound) lost(jumps int) {
+func (s *halSound) lost(jumps uint64) {
+	s.jumps += jumps
 	f := s.st.Faults()
-	n := f.LostBlocks + f.SeqJumps
-	if n > s.faults {
-		jumps = max(jumps, int(n-s.faults)) //nolint:gosec // G115: counted losses
-	}
-	s.faults = n
-	if jumps > 0 {
-		s.set(func(in *SoundInfo) { in.Losses += jumps })
+	if n := max(s.jumps, f.LostBlocks+f.SeqJumps); n > s.told {
+		more := int(n - s.told) //nolint:gosec // G115: counted losses
+		s.told = n
+		s.set(func(in *SoundInfo) { in.Losses += more })
 	}
 }
 
