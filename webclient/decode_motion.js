@@ -69,8 +69,9 @@ function decodeSteps(proto, a, b, colTimeS, cfg, quad) {
   let ph = phase();
   const pulses = []; // the STEP highs
   let prevA = 0, open = false, ia = 0, ib = 0, steps = 0, riseX = -1, lastA = -1, bMid = 0, bAll = 0;
+  const both = Math.min(1, T / 16); // edges this close are one jump of both lines
   while (ia < A.edges.length || (quad && ib < B.edges.length)) {
-    const useA = ia < A.edges.length && (!quad || ib >= B.edges.length || A.edges[ia].x <= B.edges[ib].x);
+    const useA = ia < A.edges.length && (!quad || ib >= B.edges.length || A.edges[ia].x <= B.edges[ib].x + both);
     if (!useA) {
       const e = B.edges[ib++];
       lb = e.dir > 0 ? 1 : 0;
@@ -94,6 +95,7 @@ function decodeSteps(proto, a, b, colTimeS, cfg, quad) {
     prevA = e.x;
     la = e.dir > 0 ? 1 : 0;
     if (quad) {
+      if (ib < B.edges.length && B.edges[ib].x <= e.x + both) { lb = Math.max(B.edges[ib++].dir, 0); bAll++; }
       const np = phase();
       const d = (((np - ph + 1) % 4) + 4) % 4 - 1;
       ph = np;

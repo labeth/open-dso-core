@@ -125,4 +125,30 @@ func TestLINResponseOfOneByte(t *testing.T) {
 
 // An encoder's lines that jump together count nothing and are flagged; a turning
 // encoder is read as ever.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-073, REQ-DSO-250
+func TestQuadratureJumpOfBothLines(t *testing.T) {
+	var js jsVecs
+	square := func(per, at int) []uint8 {
+		c := make([]uint8, 40*per)
+		for i := range c {
+			c[i] = 40
+			if (i+per-at)%per < per/2 {
+				c[i] = 210
+			}
+		}
+		return c
+	}
+	for _, per := range []int{12, 200} {
+		a := square(per, per/3)
+		if r := js.add(a, a, 1e-6, nil, Quadrature(a, a, 1e-6, ClockedCfg{})); strings.Trim(r.Text, "! ") != "" || !strings.Contains(r.Text, "!") {
+			t.Errorf("period %d, both lines at once: %q", per, r.Text)
+		}
+		b := square(per, per/3+per/4)
+		if r := js.add(a, b, 1e-6, nil, Quadrature(a, b, 1e-6, ClockedCfg{})); !r.OK || strings.Contains(r.Text, "!") {
+			t.Errorf("period %d, turning: ok %v %q", per, r.OK, r.Text)
+		}
+	}
+	js.check(t)
+}
+
 // A PJON packet without data is whole; one whose end does not check is not good.
