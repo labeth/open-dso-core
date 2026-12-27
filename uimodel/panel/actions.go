@@ -387,7 +387,10 @@ func (c *Controller) setTdivIdx(i int) error {
 // TRLC-LINKS: REQ-DSO-212
 func (c *Controller) stepTdiv(n int) error {
 	c.resync()
-	return c.setTdivIdx(c.tdivIdx + n)
+	c.mu.Lock()
+	i := c.tdivIdx + n
+	c.mu.Unlock()
+	return c.setTdivIdx(i)
 }
 
 // setTrigPos puts the trigger at a fraction of the screen.
