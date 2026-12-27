@@ -1091,11 +1091,11 @@ func Render(sf Canvas, f *sample.Frame, hud HUD, persist ...Layer) {
 	draw(sf, f, hud, persist)
 }
 
-// RenderAside draws a picture beside the display's own, a screenshot: the
+// Aside draws a picture beside the display's own, a screenshot: the
 // readouts and the places the display's next picture is drawn with stay as they
 // were.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-168
-func RenderAside(sf Canvas, f *sample.Frame, hud HUD) {
+func Aside(sf Canvas, f *sample.Frame, hud HUD) {
 	drawing.Lock()
 	defer drawing.Unlock()
 	var now DrawnWith

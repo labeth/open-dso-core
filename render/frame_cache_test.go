@@ -258,7 +258,7 @@ func TestScreenshotsLeaveTheDisplayAlone(t *testing.T) {
 	page, shot, fresh := NewImage565(&Metrics800x480), NewImage565(&Metrics800x480), NewImage565(&Metrics800x480)
 	Render(page, f, hud)
 	at := readHold.at
-	RenderAside(shot, tall, hud)
+	Aside(shot, tall, hud)
 	if readHold.at != at {
 		t.Errorf("the display's readings are at %d after a screenshot, were at %d", readHold.at, at)
 	}

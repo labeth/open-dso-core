@@ -30,8 +30,10 @@ func TestSynthBusLine(t *testing.T) {
 			t.Fatalf("at %g s: %g V, want %g", at, v, want)
 		}
 	}
-	for _, bad := range []string{"bus.nope.x,0,3.3,1.65", "bus.i2c.tx,0,3.3,1.65", "bus.i2c.sda,0,3.3,1.65,speed=9", "bus.i2c.sda,0,3.3,1.65,idle=nan", "bus.i2c.sda,0,3.3,1.65,idle=inf",
-		"square,1e3,1,0,glitch=2:nan:1", "square,1e3,1,0,glitch=2:1e-6:inf"} {
+	for _, bad := range []string{
+		"bus.nope.x,0,3.3,1.65", "bus.i2c.tx,0,3.3,1.65", "bus.i2c.sda,0,3.3,1.65,speed=9", "bus.i2c.sda,0,3.3,1.65,idle=nan", "bus.i2c.sda,0,3.3,1.65,idle=inf",
+		"square,1e3,1,0,glitch=2:nan:1", "square,1e3,1,0,glitch=2:1e-6:inf",
+	} {
 		if _, err := Parse(bad); err == nil {
 			t.Fatalf("%s parsed", bad)
 		}

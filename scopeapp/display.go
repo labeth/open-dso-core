@@ -274,7 +274,7 @@ func (d *display) Render(dst render.Canvas) {
 			d.nameMode(f, &hud)
 			hud.Trigd = f.Status.Triggered
 		}
-		render.RenderAside(dst, f, hud)
+		render.Aside(dst, f, hud)
 	})
 }
 
