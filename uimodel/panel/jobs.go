@@ -2,7 +2,11 @@
 
 package panel
 
-import "sync"
+import (
+	"runtime/debug"
+	"sync"
+	"time"
+)
 
 // jobs are the controller's searches, sweeps, builds and starts under way off
 // the panel goroutine. They read frames and drive the engine, so the scope
@@ -22,8 +26,37 @@ func (c *Controller) job(fn func()) bool {
 	if c.jobs.ended {
 		return false
 	}
-	c.jobs.run.Go(fn)
+	c.jobs.run.Go(func() {
+		defer c.failed(nil)
+		fn()
+	})
 	return true
+}
+
+// faultLock is how long a goroutine that failed waits for the panel's lock.
+const faultLock = 2 * time.Second
+
+// failed, deferred, keeps a fault in a goroutine beside the panel from ending
+// the program: the log has it with its calls, the screen says so, and then
+// (nil: nothing) puts right what waits for the goroutine. One that failed with
+// the panel's lock held does end it: the panel would hang for good.
+// TRLC-LINKS: REQ-DSO-001, REQ-DSO-135
+func (c *Controller) failed(then func()) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	c.logf("panel: PANIC beside the panel: %v\n%s", r, debug.Stack())
+	for end := time.Now().Add(faultLock); !c.mu.TryLock(); time.Sleep(leaveLook) {
+		if time.Now().After(end) {
+			panic(r)
+		}
+	}
+	c.toastLocked("A fault in the scope's program ended this", 5*time.Second)
+	c.mu.Unlock()
+	if then != nil {
+		then()
+	}
 }
 
 // work is job for an AUTO or a search for a bus, noted as running before: one
@@ -31,12 +64,17 @@ func (c *Controller) job(fn func()) bool {
 // (makeWay).
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-212
 func (c *Controller) work(fn func()) {
-	if c.job(fn) {
-		return
+	none := func() {
+		c.mu.Lock()
+		c.autosetBusy, c.autosetStop, c.ui.busDetecting = false, nil, false
+		c.mu.Unlock()
 	}
-	c.mu.Lock()
-	c.autosetBusy, c.autosetStop, c.ui.busDetecting = false, nil, false
-	c.mu.Unlock()
+	if !c.job(func() {
+		defer c.failed(none)
+		fn()
+	}) {
+		none()
+	}
 }
 
 // ending reports that the scope stops: a job's waits give up.
