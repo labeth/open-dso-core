@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('app_core.js', 'utf8');
-const code = 'const STATUS_WAIT_MS = 1;' + /async function readStatus[^]*?\n}\n/.exec(source)[0] + source.slice(source.indexOf('async function send(control, value)'));
+const code = 'const STATUS_WAIT_MS = 1, ASK_WRITE_MS = 1;' + /async function readStatus[^]*?\n}\n/.exec(source)[0] + source.slice(source.indexOf('async function send(control, value)'));
 (async () => {
   let asked = false, busy = true, polls = 0, writes = [], now = 0;
   const sandbox = {

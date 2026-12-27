@@ -54,17 +54,18 @@ function silent(more) {
   r.c.ask("/api/decoded/events.bin", {}, 0).catch(() => {});
   await r.pass(1e9); assert.equal(r.open, 1, "a stream has no end but its own");
 
-  // ---- the trigger's qualifiers: one open, then only the newest
+  // ---- the trigger's qualifiers: one open, then only the newest (a write's
+  // time: it may load an FPGA image)
   r = silent();
   vm.runInContext(cut("app_controls.js", "let qualifierPending", 'for (const id of ["p-lvl"'), r.c);
   const got = [1, 2, 3, 4].map((min) => r.c.sendParams("pulseparams", { min }));
   r.c.sendParams("slopeparams", { min: 9 });
   await settle();
   assert.deepEqual(r.asked.map((a) => a.body.min), [1, 9], "each control has one on its way");
-  await r.pass(r.c.T.ASK_READ_MS);
+  await r.pass(r.c.T.ASK_WRITE_MS);
   assert.deepEqual(r.asked.map((a) => a.body.min), [1, 9, 4], "the newest goes out once the silent one ended");
   assert.equal(r.most, 2);
-  await r.pass(r.c.T.ASK_READ_MS);
+  await r.pass(r.c.T.ASK_WRITE_MS);
   assert.deepEqual((await Promise.all(got)).map((a) => a.ok), [false, false, false, false], "all are told");
   assert.equal(vm.runInContext("qualifierPending", r.c), 0);
   r.c.sendParams("pulseparams", { min: 5 }); await settle();
@@ -83,7 +84,7 @@ function silent(more) {
   r.asked.length = 0; said.length = 0;
   S.ctl("runtoggle", 0); S.ctl("runtoggle", 0); await settle();
   assert.equal(r.asked.length, 1, "a second press while the first is unanswered");
-  await r.pass(r.c.T.ASK_READ_MS); assert.match(said.join(" "), /no answer/);
+  await r.pass(r.c.T.ASK_WRITE_MS); assert.match(said.join(" "), /no answer/);
 
   // ---- every request of the pages has an end
   for (const f of fs.readdirSync(".").filter((n) => n.endsWith(".js") && n !== "ask.js")) {
