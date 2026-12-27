@@ -112,3 +112,28 @@ func TestAnEndedSearchLeavesTheTrigger(t *testing.T) {
 		})
 	}
 }
+
+// A stopped board gives its word on the frame trigger once it runs, and is not
+// waited for: Auto-detect on a stopped CML+ named the bus after a second and said so
+// ten seconds later.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func TestAStoppedBoardIsNotAskedForItsTrigger(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		synctest.Test(t, func(t *testing.T) {
+			_, base, fe := newC(t)
+			c := newCtl(waitingEng{base}, fe, testTdivs, 500e-6, t.Logf)
+			_ = c.setDecoder(framecalc.ProtoI2C, true)
+			base.set(func(st *instrument.Stats) {
+				st.TrigType, st.SerialBackend, st.Running = 1, "none: learning the signal levels", running
+			})
+			t0 := time.Now()
+			c.frameBus(1e-6, false, 0)
+			if took := time.Since(t0); (took < 5*time.Second) == running {
+				t.Errorf("running %v: %v", running, took)
+			}
+			if base.Snapshot().SerialMode == 0 {
+				t.Errorf("running %v: no trigger is set", running)
+			}
+		})
+	}
+}
