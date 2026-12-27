@@ -342,7 +342,7 @@ func soundPageLines(ss *soundSvc, set SoundSettings) []wsview.Span {
 			break
 		}
 		out = append(out, t(fmt.Sprintf("gain %.2f dB at %s", uimodel.ZeroAt(r.GainDB, 2), si(r.F0, "Hz"))), t(fmt.Sprintf("phase %.1f deg", uimodel.ZeroAt(r.PhaseDeg, 1))),
-			t(fmt.Sprintf("RMS gain %.2f dB", uimodel.ZeroAt(r.RMSGainDB, 2))))
+			t(choose(math.IsNaN(r.RMSGainDB), "RMS gain - (one is silent)", fmt.Sprintf("RMS gain %.2f dB", uimodel.ZeroAt(r.RMSGainDB, 2)))))
 		if r.DelayOK {
 			out = append(out, t("delay "+si(r.DelayS, "s")))
 		}
@@ -491,7 +491,14 @@ func (c *Controller) soundAutoFit(stop chan struct{}) {
 	}
 	entry := c.autoEntryNow()
 	e.LeaseSound(3 * time.Second)
-	var done [2]bool
+	var done, on [2]bool
+	fitted := "nothing: no channel is on"
+	for ch := range on {
+		if on[ch] = c.TraceOn(ch); on[ch] {
+			fitted = choose(on[0] && ch == 1, "both channels", fmt.Sprintf("C%d", ch+1))
+		}
+		done[ch] = !on[ch] // a channel that is off keeps its scale
+	}
 	active, state := false, ""
 	for try := 0; try < 8 && (!done[0] || !done[1]); try++ {
 		select {
@@ -517,7 +524,7 @@ func (c *Controller) soundAutoFit(stop chan struct{}) {
 				_ = c.setVdivPos(ch, idx[ch]+2)
 				continue
 			}
-			l := sound.Measure(c.snd.volts(b, ch, nil))
+			l := sound.Measure(c.snd.tipVolts(b, ch, nil))
 			p := c.fe.ProbeFactor(ch)
 			lad := c.ladder(ch)
 			want := len(lad) - 1
@@ -533,12 +540,12 @@ func (c *Controller) soundAutoFit(stop chan struct{}) {
 		}
 	}
 	switch {
-	case !active:
+	case !active && (on[0] || on[1]):
 		c.toast("AUTO: no audio stream: "+state, autoNoticeFor)
 	case !done[0] || !done[1]:
 		c.toast("AUTO: the level kept moving; fitted to the last reading", autoNoticeFor)
 	default:
-		c.toast("AUTO: both channels fitted to the stream", autoNoticeFor)
+		c.toast("AUTO fitted "+fitted, autoNoticeFor)
 	}
 }
 

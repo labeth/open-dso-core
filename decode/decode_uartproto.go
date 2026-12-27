@@ -322,7 +322,8 @@ func decodeLIN(codes lineIn, colTimeS float64, cfg LINCfg) Result {
 		if kind == kindData {
 			id := p.val & 0x3f
 			enh := id != 0x3c && id != 0x3d && linChecksum(p.val, data, true) == ck.val
-			if !enh && linChecksum(p.val, data, false) != ck.val {
+			// a byte alone is no response: FF is the checksum of nothing
+			if len(data) == 0 || !enh && linChecksum(p.val, data, false) != ck.val {
 				kind = kindFrameError
 			}
 		}

@@ -255,8 +255,10 @@ func (r *row) setEnum(c *Controller, s *sv, v int) error {
 			return r.set(c, v)
 		}
 	}
-	if r.parse != nil {
-		return r.set(c, v)
+	if r.parse != nil { // a value between the options, where the row takes one typed
+		if p, ok := r.parse(s, strconv.Itoa(v)); ok && p == v {
+			return r.set(c, v)
+		}
 	}
 	var names []string
 	for _, o := range r.options(s) {

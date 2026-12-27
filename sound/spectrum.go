@@ -111,11 +111,16 @@ func lineAt(sp Spectrum, f, tol float64) (hz, dbv float64, k int) {
 	return (float64(k) + off) * sp.BinHz, sp.DBV[k] - 20*math.Log10(hannGain(off)), k
 }
 
-// localFloor is the median level of the bins from 0.8 to 1.25 times bin k,
-// those within 3 bins of k left out.
+// floorBins is how many bins to each side of a line its neighbourhood has at
+// least: a low line's 0.8 to 1.25 times lie within its own three.
+const floorBins = 10
+
+// localFloor is the median level of the bins from 0.8 to 1.25 times bin k, and
+// floorBins to each side at least, those within 3 bins of k left out. With no
+// bins left nothing stands out: plus infinity.
 // TRLC-LINKS: REQ-DSO-270
 func localFloor(sp Spectrum, k int) float64 {
-	lo, hi := max(1, int(float64(k)*0.8)), min(len(sp.DBV)-1, int(float64(k)*1.25)+1)
+	lo, hi := max(1, min(int(float64(k)*0.8), k-floorBins)), min(len(sp.DBV)-1, max(int(float64(k)*1.25)+1, k+floorBins))
 	v := make([]float64, 0, max(0, hi-lo+1))
 	for i := lo; i <= hi; i++ {
 		if absInt(i-k) > 3 {
@@ -123,7 +128,7 @@ func localFloor(sp Spectrum, k int) float64 {
 		}
 	}
 	if len(v) == 0 {
-		return math.Inf(-1)
+		return math.Inf(1)
 	}
 	// v is this call's own: sorted in place, the median as percentile reads it.
 	sort.Float64s(v)
@@ -140,7 +145,7 @@ func localFloor(sp Spectrum, k int) float64 {
 // converter's linearity: window leakage, not the signal).
 // TRLC-LINKS: REQ-DSO-270
 func Harmonics(sp Spectrum, f0 float64) HarmonicReport {
-	r := HarmonicReport{THDPct: math.NaN(), THDDB: math.NaN(), EvenDB: math.Inf(-1), OddDB: math.Inf(-1), EvenOdd: math.NaN()}
+	r := HarmonicReport{THDPct: math.NaN(), THDDB: math.NaN(), EvenDB: math.Inf(-1), OddDB: math.Inf(-1), EvenOdd: math.NaN(), Hum: Hum{DBV: math.Inf(-1), SumDBV: math.Inf(-1)}}
 	if len(sp.DBV) < 16 {
 		return r
 	}
@@ -223,8 +228,12 @@ func Harmonics(sp Spectrum, f0 float64) HarmonicReport {
 	return r
 }
 
+// humAbove is how far, in dB, a line of the mains stands out: six are looked for,
+// and the highest of a few bins of noise is often 6 dB above their median.
+const humAbove = 12
+
 // FindHum reads the 50 and 60 Hz families (the line and its second and third
-// harmonics, each standing 6 dB above its neighbourhood) and keeps the
+// harmonics, each standing humAbove its neighbourhood) and keeps the
 // stronger.
 // TRLC-LINKS: REQ-DSO-270
 func FindHum(sp Spectrum) Hum {
@@ -237,7 +246,7 @@ func FindHum(sp Spectrum) Hum {
 		sum := 0.0
 		for n := 1; n <= 3; n++ {
 			_, db, k := lineAt(sp, float64(n)*mains, math.Max(1, 1.5/sp.BinHz))
-			if k < 0 || db <= localFloor(sp, k)+6 {
+			if k < 0 || db <= localFloor(sp, k)+humAbove {
 				continue
 			}
 			h.Found = true

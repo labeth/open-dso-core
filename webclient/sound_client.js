@@ -63,7 +63,7 @@ function sndParse(buf) {
 }
 
 // sndVoltsOf converts one channel's codes over the block's scales (volts at
-// the probe tip).
+// the probe tip, as the channel is shown).
 // TRLC-LINKS: REQ-DSO-265
 function sndVoltsOf(c, h, q, ch) {
   const out = new Float32Array(q.length), sc = h.scales || [];
@@ -73,7 +73,7 @@ function sndVoltsOf(c, h, q, ch) {
     while (k + 1 < sc.length && (k < 0 || sc[k + 1].from <= ord)) { k++; vpc = sc[k].vpc[ch]; off = sc[k].off[ch]; }
     out[i] = (q[i] - 32768) * vpc / 256 - off;
   }
-  if (sc.length) c.lastVpc[ch] = sc[sc.length - 1].vpc[ch];
+  if (sc.length) c.lastVpc[ch] = Math.abs(sc[sc.length - 1].vpc[ch]); // negative: the channel is inverted
   return out;
 }
 

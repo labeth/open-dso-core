@@ -43,7 +43,7 @@ func (s *Server) hMeasure(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "vpc, off and dt are needed", http.StatusBadRequest)
 		return
 	}
-	body, err := ReadBody(http.MaxBytesReader(w, r.Body, measureMax), nil, r.ContentLength, measureMax)
+	body, err := ReadBody(http.MaxBytesReader(w, r.Body, measureMax), nil, r.ContentLength)
 	if err != nil || len(body) < 32 || len(body)%2 != 0 {
 		http.Error(w, "the body is 16 to 128 k words", http.StatusBadRequest)
 		return

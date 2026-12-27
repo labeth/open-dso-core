@@ -146,6 +146,21 @@ type soundPost struct {
 	Action   string          `json:"action"`
 }
 
+// changeSound sets the SOUND settings named in change, the rest as they are,
+// under the lock that lets two pages' changes both stay: not over the action
+// or the reply, for one stalled page would hold up every other.
+// TRLC-LINKS: REQ-DSO-274
+func (s *Server) changeSound(sp SoundControls, change json.RawMessage) error {
+	s.soundSet.Lock()
+	defer s.soundSet.Unlock()
+	cur := sp.SoundSettings()
+	if err := json.Unmarshal(change, &cur); err != nil {
+		return err
+	}
+	sp.SetSoundSettings(cur)
+	return nil
+}
+
 // hSound reads (GET) or changes (POST) SOUND: the settings, the shared
 // readouts and the stream's state. GET with marks=1 keeps the FPGA
 // marking the tuned channel's edges for a page's cycle view.
@@ -176,14 +191,10 @@ func (s *Server) hSound(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost { //nolint:nestif // a POST's settings and action, applied in order
 		if len(req.Settings) > 0 {
-			s.soundSet.Lock() // read, changed and set: two pages' changes both stay
-			defer s.soundSet.Unlock()
-			cur := sp.SoundSettings()
-			if err := json.Unmarshal(req.Settings, &cur); err != nil {
+			if err := s.changeSound(sp, req.Settings); err != nil {
 				WriteJSON(w, map[string]any{"ok": false, "err": "bad settings"})
 				return
 			}
-			sp.SetSoundSettings(cur)
 		}
 		if req.Action != "" {
 			if err := sp.SoundAction(req.Action); err != nil {

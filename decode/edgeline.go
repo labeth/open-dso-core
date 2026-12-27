@@ -270,6 +270,9 @@ func (l *EdgeLine) ones() int {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 func (l *EdgeLine) slice(thr float64, haveThr bool) sliced {
 	const hystFrac = 0.20
+	if haveThr && (thr <= 0 || thr >= 255) {
+		thr = 127.5 // the line's middle is off the screen; its bits are made already
+	}
 	n := l.N
 	ones := l.ones()
 	// rails: two codes, each a level where it holds the noise floor's share.
@@ -298,7 +301,7 @@ func (l *EdgeLine) slice(thr float64, haveThr bool) sliced {
 		threshold = thr
 	}
 	band := hystFrac * amp / 2
-	thHi, thLo := threshold+band, threshold-band
+	thHi, thLo := hystWithin(threshold, band, lowRail, highRail)
 	on, hiAt, loAt := codeCeil(threshold), codeCeil(thHi), codeFloor(thLo)
 	if on < 1 || on > 255 || hiAt > 255 || loAt < 0 {
 		return sliceChannel(l.Samples(), thr, haveThr)

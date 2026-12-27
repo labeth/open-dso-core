@@ -180,7 +180,10 @@ function sliceChannel(codes, opts) {
   const highRail = r.highRail;
   const amp = highRail - lowRail;
   const threshold = opts.threshold != null ? opts.threshold : (lowRail + highRail) / 2;
-  const band = hystFrac * amp / 2, thHi = threshold + band, thLo = threshold - band;
+  // the hysteresis reaches at most half way to the rails (Go hystWithin)
+  const band = hystFrac * amp / 2, inside = lowRail < threshold && threshold < highRail;
+  const thHi = inside ? Math.min(threshold + band, (threshold + highRail) / 2) : threshold + band;
+  const thLo = inside ? Math.max(threshold - band, (threshold + lowRail) / 2) : threshold - band;
 
   const level = new Int8Array(n);
   const edges = [];
@@ -201,8 +204,11 @@ function sliceChannel(codes, opts) {
     const v = codes[i];
     if (v < 0) { level[i] = -1; continue; }
     if (cur === 0 ? v >= thHi : v <= thLo) {
-      const a = codes[p];
-      edges.push({ i, dir: cur === 0 ? 1 : -1, x: v !== a ? p + (threshold - a) / (v - a) : i });
+      // back from the hysteresis's bound to the pair about the threshold
+      let q = p, b = v;
+      while (q > 0 && codes[q - 1] >= 0 && (codes[q] >= threshold) === (cur === 0)) b = codes[q--];
+      const a = codes[q];
+      edges.push({ i, dir: cur === 0 ? 1 : -1, x: b !== a ? q + (threshold - a) / (b - a) : i });
       cur ^= 1;
     }
     level[i] = cur;
@@ -462,8 +468,10 @@ function decodeUART(codes, colTimeS, cfg) {
     // record's first frames are
     const frameLen = (bits + 2 + pcNeed) * SPB;
     spans = scan([], guard, Math.trunc(chain[0].i0 - frameLen + 0.5 * SPB));
+    const pre = spans.length;
+    for (const sp of chain) spans.push({ ...sp });
     uartSyncIn(spans, S, SPB, bits + 2 + pcNeed, bits - 0.5, idle);
-    for (const sp of chain) spans.push(sp);
+    spans.splice(pre, chain.length, ...chain); // in sync: the trigger's word for it
     scan(spans, frameAt(chain[chain.length - 1].i0).next, n);
   }
   const bytes = [], toks = [];

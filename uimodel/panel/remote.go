@@ -582,9 +582,12 @@ func (c *Controller) remoteCall(row string, fn func() SetResult) SetResult {
 	return res
 }
 
-// publish recomputes the snapshot and bumps Seq when it changed.
+// publish recomputes the snapshot and bumps Seq when it changed. One at a time:
+// the later one's snapshot is the newer.
 // TRLC-LINKS: REQ-DSO-211
 func (c *Controller) publish() {
+	c.pubMu.Lock()
+	defer c.pubMu.Unlock()
 	s := c.snapLent()
 	defer s.release()
 	st := c.status(s)
@@ -977,6 +980,9 @@ func (c *Controller) RemoteKnob(name string, dir, steps int, nomenu bool) SetRes
 	if !knobNames[name] {
 		return SetResult{Row: name, Error: fmt.Sprintf("no knob %q", name)}
 	}
+	if !c.hasKey(name) {
+		return SetResult{Row: name, Error: fmt.Sprintf("this scope has %d channels", c.nch)}
+	}
 	dir = choose(dir >= 0, 1, -1)
 	menuKnob := name == "tdiv" || name == "adjust" || name == "horizpos"
 	return c.remoteCall(name, func() SetResult {
@@ -990,15 +996,10 @@ func (c *Controller) RemoteKnob(name string, dir, steps int, nomenu bool) SetRes
 			return SetResult{Row: name, Error: why}
 		}
 		c.resync()
-		c.dispatch(name, dir, min(max(steps, 1), maxRemoteSteps))
+		c.dispatch(name, dir, steps)
 		return SetResult{OK: true, Row: name}
 	})
 }
-
-// maxRemoteSteps bounds a remote's knob turn: more steps than any knob's
-// range (65535 trigger codes at a code a step), and few enough that the
-// steps times a step's size cannot overflow.
-const maxRemoteSteps = 1 << 16
 
 // adjustOpensMenu: the Adjust push opens a menu on the LCD in this
 // workspace: BUS's the byte picker while it decodes packets.

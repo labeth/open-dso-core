@@ -755,7 +755,10 @@ func (c *Controller) pickMove(n int) {
 		if at >= len(p.toks) {
 			break
 		}
-		p.start, _ = p.unitAt(at)
+		if at, _ = p.unitAt(at); at == p.start {
+			break // the first one: no more turns to take
+		}
+		p.start = at
 	}
 	c.mu.Unlock()
 }

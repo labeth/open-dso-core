@@ -409,21 +409,28 @@ func TestAutodetectFuzzCampaign(t *testing.T) {
 // one MDIO frame on the UART's idle ones).
 // TRLC-LINKS: REQ-DSO-018
 func TestAutodetectLineBesideDistractor(t *testing.T) {
-	tried := 0
-	for _, c := range protoDetectCases() {
+	tried := map[string]int{}
+	for _, c := range append(protoDetectCases(), physDetectCases()...) {
 		if c.proto != "dcf77" && c.proto != "modbus" {
 			continue
 		}
-		for seed := range int64(1500) {
+		seeds := int64(1500)
+		if c.proto == "dcf77" {
+			seeds = 150 // long records
+		}
+		for seed := range seeds {
 			mc, m := fuzzMutate(rand.New(rand.NewSource(seed)), c)
 			if (m.distractor != "square" && m.distractor != "telegraph") || (!m.mild && !m.moderate) {
 				continue // a heavy mutation may hide the bus (the campaign's rule)
 			}
-			tried++
+			tried[c.proto]++
 			if r, _ := AutodetectFast(mc.c1, mc.c2, mc.colT, "hex"); r.OK && (r.Proto == "i2c" || r.Proto == "mdio") {
 				t.Errorf("%s beside a %s (mutation seed %d, %+v): named %s (%s)", c.name, m.distractor, seed, m, r.Proto, r.Src)
 			}
 		}
 	}
-	t.Logf("%d captures beside a distractor", tried)
+	t.Logf("captures beside a distractor: %v", tried)
+	if tried["dcf77"] == 0 || tried["modbus"] == 0 {
+		t.Error("a bus this test is about was not tried")
+	}
 }

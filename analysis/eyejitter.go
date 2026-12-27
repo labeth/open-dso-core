@@ -318,8 +318,8 @@ func RJDJ(tie []float64) (rj, dj float64, ok bool) {
 			central++
 		}
 	}
-	// The deviations are this call's own: their medians selected in place.
-	if !(sep > 0) || float64(central)/float64(len(s)) > 0.08 {
+	// One side empty is one mode. The deviations are this call's own: their medians selected in place.
+	if len(right) == 0 || !(sep > 0) || float64(central)/float64(len(s)) > 0.08 {
 		return 1.4826 * medianInPlace(absDev(s, med)), 0, true
 	}
 	madL, madR := medianInPlace(absDev(left, mL)), medianInPlace(absDev(right, mR))

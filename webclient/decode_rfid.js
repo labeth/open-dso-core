@@ -176,7 +176,8 @@ function rfidWrites(proto, codes, colTimeS, cfg) {
       else if (d > 32 * fc && d < 300 * fc) {
         const k = Math.trunc(d / (32 * fc));
         for (let i = 0; i < k; i++) { const x = last + i * 32 * fc; bits.push({ v: 1, x0: x, x1: x + 32 * fc }); }
-        if (glen > 15 * fc && glen < 27 * fc) bits.push({ v: 0, x0: last + k * 32 * fc, x1: g.x1 });
+        const rem = d - k * 32 * fc; // the next 0's field
+        if (rem > 15 * fc && rem < 27 * fc) bits.push({ v: 0, x0: last + k * 32 * fc, x1: g.x1 });
       }
     } else if (d > 16 * fc && d < 31 * fc) bits.push({ v: 0, x0: last, x1: g.x0 });
     else if (d > 48 * fc && d < 63 * fc) bits.push({ v: 1, x0: last, x1: g.x0 });

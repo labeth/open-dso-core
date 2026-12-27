@@ -9,6 +9,7 @@ package sound
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -112,16 +113,17 @@ func Measure(x []float64) Levels {
 }
 
 // ClipCodes reports Q8.8 codes at the converter's rails: more than a
-// two-hundredth of them within two codes of either end (as the scope's own
-// clip readout, measure.Clipped).
+// two-hundredth of them within two codes of the low end, which these converters
+// have at code 6, or at the high one (as the scope's own clip readout,
+// measure.Clipped).
 // TRLC-LINKS: REQ-DSO-266
 func ClipCodes(q []uint16) bool {
 	if len(q) == 0 {
 		return false
 	}
-	lo, hi := 0, 0
+	low, lo, hi := slices.Min(q), 0, 0
 	for _, v := range q {
-		if v <= 2<<8 {
+		if low < 7<<8 && v <= low+2<<8 {
 			lo++
 		}
 		if v >= 253<<8 {

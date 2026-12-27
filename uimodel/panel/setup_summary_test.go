@@ -26,3 +26,23 @@ func TestSetupSummaryNamesFourChannels(t *testing.T) {
 		t.Errorf("C3 off: %q", got)
 	}
 }
+
+// A saved setup's line has the trigger level the scope showed: at the probe
+// tip, and none for a setup saved before one was set.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-311
+func TestSetupSummaryTellsTheLevelShown(t *testing.T) {
+	c, eng, _ := newC(t)
+	c.fe.SetProbe(0, 10)
+	c.lv.SetTrigLevel(1.5, 0)
+	var st settings.Settings
+	st.TdivS = 1e-3
+	st.Ch[0] = settings.Channel{VdivV: 1, Probe: 10}
+	st.Trigger.Rising, st.Trigger.LevelCode = true, int(eng.Snapshot().TrigCode)
+	if got := setupSummary(st, c.lv); !strings.Contains(got, "C1^ 15V") {
+		t.Errorf("a level of 15 V behind a 10x probe: %q", got)
+	}
+	st.Trigger.LevelCode = 0
+	if got := setupSummary(st, c.lv); !strings.Contains(got, "C1^ ---") {
+		t.Errorf("no level was set yet: %q", got)
+	}
+}

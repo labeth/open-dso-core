@@ -214,12 +214,39 @@ function uartWave(packets, baud, dt, stop, breakS) {
   const f = [["MIN", 0x05], ["HR", 0x14], ["DAY", 0x27], ["DOW", 2], ["MON", 0x10], ["YR", 0x26]];
   c.visIngest(d, { spans: f.map(([n, v]) => ({ i0: 0, i1: 0, kind: "data", text: n + v.toString(16).toUpperCase(), val: v })) }, 0, 1);
   assert.equal(d.time, "14:05 Tue 27.10.2026");
+  // two minutes of one capture, the second cut before its hour: never fields of both
+  const m = c.visNew("dcf77"), at = (kind, text, val) => ({ i0: 0, i1: 0, kind, text, val });
+  c.visIngest(m, { spans: [at("sof", "", 0), at("data", "MIN59", 0x59), at("data", "HR23", 0x23), at("sof", "", 0), at("data", "MIN0", 0)] }, 0, 1);
+  assert.equal(m.time.slice(0, 5), "23:59", "over the hour");
+  // a card whose last parity bit is wrong is none
+  const w = c.visNew("wiegand"), card = (n, bad) => [at("sof", "", 0), at("rw", "26b", 26), at("data", "F1", 1), at("data", "C" + n, n), ...(bad ? [at("parity-error", "!P", 1)] : [])];
+  c.visIngest(w, { spans: [...card(100), ...card(200, true), ...card(300)] }, 0, 1);
+  deq([...w.cards.keys()], ["1/100", "1/300"], "the cards read whole");
   const st = c.visNew("stepper");
   c.visIngest(st, { spans: ["F1", "F2", "F3", "R2"].map((t, i) => ({ i0: i * 1000, i1: i * 1000, kind: "data", text: t, val: 1 })) }, 0, 1e-6);
   assert.equal(st.pos, 2); assert.equal(st.fwd, false, "the last step backward");
   const t = c.visNew("uart");
   for (const b of Buffer.from("Hi\r\nthere\x1b[31m!\x08?\x01")) c.visIngestUnits(t, [b], 0);
   assert.equal(t.text, "Hi\nthere?·", "CR LF one line, the escape dropped, backspace, a dot for a control byte");
+}
+
+// ---- a reading is of one frame that checked: nothing is mixed in from the next
+{
+  // TRLC-LINKS: REQ-DSO-278
+  const sp = (kind, text, val) => ({ i0: 0, i1: 1, kind, text, val });
+  const ir = c.visNew("irnec"), whole = [sp("sof", "LDR", 0), sp("data", "A04", 4), sp("data", "FB", 0xfb), sp("data", "C16", 0x16), sp("data", "E9", 0xe9)];
+  c.visIngest(ir, { spans: [...whole, sp("sof", "LDR", 0), sp("data", "A05", 5), sp("data", "FA", 0xfa), sp("data", "C17", 0x17), sp("frame-error", "!00", 0)] }, 0, 1);
+  assert.equal(ir.lastBtn.cmd, 0x16, "a button whose inverse is wrong is none"); assert.equal(ir.buttons.size, 1);
+  c.visIngestUnits(ir, [5, 0xfa, 0x17, 0], 1, "LDR");
+  assert.equal(ir.buttons.size, 1, "nor in the stream");
+  const w = c.visNew("wiegand");
+  c.visIngest(w, { spans: [sp("sof", "", 0), sp("rw", "26b", 26), sp("parity-error", "!F7", 7), sp("data", "C9", 9), sp("sof", "", 0), sp("rw", "32b", 32), sp("data", "F0", 0xf0), sp("data", "C4", 0xc4)] }, 0, 1);
+  assert.equal(w.lastCard, null, "a facility whose parity is wrong, and bytes, are no card");
+  const d = c.visNew("dcf77"), minute = [sp("sof", "", 0), sp("data", "MIN59", 0x59), sp("data", "HR23", 0x23)];
+  c.visIngest(d, { spans: [...minute, sp("sof", "", 0), sp("data", "MIN0", 0)] }, 0, 1);
+  assert.equal(d.time, "23:59", "the next minute waits for its hour");
+  c.visIngest(d, { spans: [sp("sof", "", 0), sp("data", "MIN0", 0), sp("data", "HR0", 0)] }, 0, 1);
+  assert.equal(d.time, "00:00");
 }
 
 // ---- CAN with a DBC file: Intel and Motorola signals, signed, scaled

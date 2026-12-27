@@ -61,7 +61,8 @@ func (s *Server) hStreamWindow(w http.ResponseWriter, r *http.Request) {
 
 // hStreamLinesBin serves the transcript from ?from=N in the compact binary
 // line format, up to 1 MiB: JSON at 1.5 MBd cost a scope's one CPU more
-// than the stream itself.
+// than the stream itself. One reply at a time holds that much; the next waits
+// for it.
 // TRLC-LINKS: REQ-DSO-018
 func (s *Server) hStreamLinesBin(w http.ResponseWriter, r *http.Request) {
 	src, ok := s.sc.Stream()
@@ -69,17 +70,30 @@ func (s *Server) hStreamLinesBin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no decoded stream", http.StatusNotFound)
 		return
 	}
+	select {
+	case s.lines <- struct{}{}:
+		defer func() { <-s.lines }()
+	case <-r.Context().Done():
+		return
+	}
 	from, _ := strconv.Atoi(r.URL.Query().Get("from"))
-	buf := make([]byte, 1<<20)
-	n, ok := src.StreamLinesBinary(from, buf)
+	buf, ok := linesBufs.Get().(*[1 << 20]byte)
+	if !ok {
+		buf = new([1 << 20]byte)
+	}
+	defer linesBufs.Put(buf)
+	n, ok := src.StreamLinesBinary(from, buf[:])
 	if !ok {
 		http.Error(w, "no decoded stream", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(buf[:n])
+	WriteWithin(w, buf[:n], 5*time.Second)
 }
+
+// linesBufs lends the transcript's megabyte (hStreamLinesBin).
+var linesBufs sync.Pool
 
 // The client decode's transport (ADR-STREAM-CLIENT-DECODE): a page's web
 // worker (webdec_worker.js) long-polls /api/stream/words.bin for the digital
@@ -96,7 +110,8 @@ type wordsBuf struct {
 	head   []byte
 }
 
-// framesBufs are posts' bodies, reused.
+// framesBufs are posts' bodies, reused up to framesBufMax: a longer one's
+// storage is not kept.
 var framesBufs = sync.Pool{New: func() any { b := make([]byte, 0, 64<<10); return &b }}
 
 // hStreamWords serves the digital stream's words to a page that decodes
@@ -168,8 +183,11 @@ func (s *Server) hStreamWords(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// framesBinMax bounds a /api/stream/frames.bin request.
-const framesBinMax = 4 << 20
+const (
+	// framesBinMax bounds a /api/stream/frames.bin request.
+	framesBinMax = 4 << 20
+	framesBufMax = 256 << 10
+)
 
 // hStreamFrames takes a page's decoded frames, read into a reused buffer:
 // the scope queues them without keeping it.
@@ -185,8 +203,10 @@ func (s *Server) hStreamFrames(w http.ResponseWriter, r *http.Request) {
 		bp = new([]byte)
 	}
 	defer framesBufs.Put(bp)
-	body, err := ReadBody(http.MaxBytesReader(w, r.Body, framesBinMax), (*bp)[:0], r.ContentLength, framesBinMax)
-	*bp = body[:0]
+	body, err := ReadBody(http.MaxBytesReader(w, r.Body, framesBinMax), (*bp)[:0], r.ContentLength)
+	if cap(body) <= framesBufMax {
+		*bp = body[:0]
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
 		return

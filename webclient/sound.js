@@ -137,8 +137,9 @@ function sndMeasure(x) {
 // TRLC-LINKS: REQ-DSO-266
 function sndClipCodes(q) {
   if (!q.length) return false;
-  let lo = 0, hi = 0;
-  for (let i = 0; i < q.length; i++) { if (q[i] <= 512) lo++; if (q[i] >= 253 * 256) hi++; }
+  let mn = 65535, lo = 0, hi = 0;
+  for (let i = 0; i < q.length; i++) { if (q[i] < mn) mn = q[i]; if (q[i] >= 253 * 256) hi++; }
+  if (mn < 7 * 256) for (let i = 0; i < q.length; i++) if (q[i] <= mn + 512) lo++; // the low rail stands at code 6
   return lo * 200 > q.length || hi * 200 > q.length;
 }
 
@@ -206,6 +207,7 @@ function sndPitch(x, fs, o) {
   const n = x.length;
   if (n < 64 || !(fs > 0)) return { hz: 0, clarity: 0, ok: false };
   let y = x, yfs = fs, ny = n;
+  const top = o.fmax;
   if (n > SND_YIN_MAX) {
     let dec = 1;
     while (Math.floor(n / dec) > SND_YIN_MAX) dec *= 2;
@@ -240,10 +242,41 @@ function sndPitch(x, fs, o) {
     const a = cm[tau - 1], b = cm[tau], c = cm[tau + 1], den = a - 2 * b + c;
     if (den > 0) ft += 0.5 * (a - c) / den;
   }
-  return { hz: sndRefine(x, fs, yfs / ft), clarity: Math.max(0, 1 - dip), ok: true };
+  let f = yfs / ft;
+  if (o.fmax < top) f = sndHighPitch(x, fs, f, o.fmax, top);
+  return { hz: sndRefine(x, fs, f), clarity: Math.max(0, 1 - dip), ok: true };
 }
 
 const SND_YIN_MAX = 8192;
+
+// sndHighPitch is the pitch f read from block means, too few of them to a period
+// of a high note, or the high one the samples themselves repeat at: above half
+// of from, the highest the means carry, and up to top (Go highPitch).
+// TRLC-LINKS: REQ-DSO-267
+function sndHighPitch(x, fs, f, from, top) {
+  x = x.slice(x.length - Math.min(x.length, SND_YIN_MAX / 2));
+  let m = 0;
+  for (const v of x) m += v;
+  m /= x.length;
+  let e = 0;
+  // TRLC-LINKS: REQ-DSO-267
+  const diff = (lag) => {
+    let d = 0; e = 0;
+    for (let i = lag; i < x.length; i++) { const a = x[i] - m, b = x[i - lag] - m; d += (a - b) * (a - b); e += a * a + b * b; }
+    return d;
+  };
+  const first = Math.max(2, Math.trunc(fs / top));
+  let last = diff(first - 1);
+  for (let lag = first; lag <= 2 * fs / from; lag++) {
+    const next = diff(lag + 1), half = diff(Math.trunc(lag / 2)), d = diff(lag);
+    if (d < 0.1 * e && d < last && d <= next && d < half / 4) {
+      const den = last - 2 * d + next;
+      return sndRefine(x, fs, sndRefine(x.slice(-1024), fs, fs / (den > 0 ? lag + 0.5 * (last - next) / den : lag)));
+    }
+    last = d;
+  }
+  return f;
+}
 
 // TRLC-LINKS: REQ-DSO-267
 function sndBlockMeanN(x, k) {
@@ -325,9 +358,9 @@ function sndBlockMeans(x, fs, block) {
 
 // TRLC-LINKS: REQ-DSO-268
 function sndCrossUp(e, i0, i1, level) {
-  for (let i = Math.max(1, i0); i < i1 && i < e.length; i++) {
+  if (i0 >= 0 && i0 < i1 && i0 < e.length && e[i0] >= level) return i0;
+  for (let i = Math.max(1, i0 + 1); i < i1 && i < e.length; i++) {
     if (e[i] >= level && e[i - 1] < level) return i - 1 + (level - e[i - 1]) / (e[i] - e[i - 1]);
-    if (i === i0 && e[i] >= level) return i;
   }
   return -1;
 }
@@ -396,7 +429,7 @@ function sndADSR(env, fs, gateOn, gateOff) {
   }
   for (let i = Math.trunc(start); i < pi; i++) if (e[i] >= 0.995) { pi = i; break; }
   r.start = start / fs; r.peakAt = pi / fs; r.attack0100 = (pi - start) / fs;
-  const a10 = sndCrossUp(e, Math.trunc(start), pi + 1, 0.1), a90 = sndCrossUp(e, Math.trunc(start), pi + 1, 0.9);
+  const a10 = sndCrossUp(e, Math.ceil(start), pi + 1, 0.1), a90 = sndCrossUp(e, Math.ceil(start), pi + 1, 0.9);
   if (a10 >= 0 && a90 >= a10) r.attack1090 = (a90 - a10) / fs;
   let rel = -1, sus = 0;
   if (gateOff >= 0 && gateOff * fs > pi) {
@@ -812,9 +845,10 @@ function sndLineAt(sp, f, tol) {
 
 // TRLC-LINKS: REQ-DSO-270
 function sndLocalFloor(sp, k) {
-  const lo = Math.max(1, Math.trunc(k * 0.8)), hi = Math.min(sp.dbv.length - 1, Math.trunc(k * 1.25) + 1), v = [];
+  // 10 bins to each side at least: a low line's 0.8 to 1.25 times lie within its own three
+  const lo = Math.max(1, Math.min(Math.trunc(k * 0.8), k - 10)), hi = Math.min(sp.dbv.length - 1, Math.max(Math.trunc(k * 1.25) + 1, k + 10)), v = [];
   for (let i = lo; i <= hi; i++) if (Math.abs(i - k) > 3) v.push(sp.dbv[i]);
-  return v.length ? sndMedian(v) : -Infinity;
+  return v.length ? sndMedian(v) : Infinity;
 }
 
 // TRLC-LINKS: REQ-DSO-270
@@ -826,7 +860,7 @@ function sndHum(sp) {
     let sum = 0;
     for (let n = 1; n <= 3; n++) {
       const [, db, k] = sndLineAt(sp, n * mains, Math.max(1, 1.5 / sp.binHz));
-      if (k < 0 || db <= sndLocalFloor(sp, k) + 6) continue;
+      if (k < 0 || db <= sndLocalFloor(sp, k) + 12) continue; // noise is often 6 dB above its median
       h.found = true;
       if (n === 1) h.dbv = db;
       sum += Math.pow(10, db / 10);
@@ -937,7 +971,7 @@ function sndDelay(a, b, fs, maxS) {
 
 // TRLC-LINKS: REQ-DSO-271
 function sndCompareAB(a, b, fs, f0) {
-  const r = { ok: false, why: "", f0: 0, gainDB: 0, phaseDeg: 0, rmsGainDB: 0, delayS: 0, delayOK: false,
+  const r = { ok: false, why: "", f0: 0, gainDB: 0, phaseDeg: 0, rmsGainDB: NaN, delayS: 0, delayOK: false,
     thdA: NaN, thdB: NaN, addedPct: NaN, addedDB: NaN, match: 0 };
   const n = Math.min(a.length, b.length);
   if (n < 256 || !(fs > 0)) { r.why = "too short"; return r; }
@@ -961,7 +995,7 @@ function sndCompareAB(a, b, fs, f0) {
   const ha = sndHarmonics(sndSpectrum(a, fs, nn), f0), hb = sndHarmonics(sndSpectrum(b, fs, nn), f0);
   r.thdA = ha.thdPct; r.thdB = hb.thdPct;
   let ta = ha.thdPct, tb = hb.thdPct;
-  if (Number.isNaN(ta) && hb.ok) ta = 0;
+  if (Number.isNaN(ta) && ha.ok) ta = 0;
   if (Number.isNaN(tb) && hb.ok) tb = 0;
   r.addedPct = tb - ta;
   if (ta > 0 && tb > 0) r.addedDB = 20 * Math.log10(tb / ta);

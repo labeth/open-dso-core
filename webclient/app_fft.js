@@ -33,7 +33,7 @@ function peakNyq() {
   // array exists; 0 when neither does (callers already treat 0 as "no Nyquist").
   const sig = frame ? chanNums().map((n) => frame["c" + n]).find(Boolean) || null : null;
   const dt = sig ? frameDtS(frame, sig.length) : 0; // dt_s-aware: true Nyquist on the nominal bands
-  return dt > 0 ? 1 / (2 * dt) : 0;
+  return dt > 0 ? 1 / (2 * dt * pair(frame)) : 0;
 }
 
 // peakSpanS — the true time span of peakSrcCh's record: cycles-per-record =
@@ -64,14 +64,15 @@ function selColorCh(ch, i) {
 // TRLC-LINKS: REQ-DSO-070
 function gapFill(src) {
   if (!src) return null; // defensive: a missing channel array is "nothing to fill"
+  src = wholeUnits(src); // also past the screen's edge: a clipped sine has harmonics
   let a = 0, b = src.length - 1;
-  while (a <= b && src[a] < 0) a++;
-  while (b >= a && src[b] < 0) b--;
+  while (a <= b && Number.isNaN(src[a])) a++;
+  while (b >= a && Number.isNaN(src[b])) b--;
   if (b - a < 32) return null;
   const out = new Float64Array(b - a + 1);
   let last = -1;
   for (let i = a; i <= b; i++) {
-    if (src[i] < 0) continue;
+    if (Number.isNaN(src[i])) continue;
     if (last >= 0 && last < i - 1) {
       const v0 = out[last - a], v1 = src[i];
       for (let j = last + 1; j < i; j++) out[j - a] = v0 + (v1 - v0) * (j - last) / (i - last);

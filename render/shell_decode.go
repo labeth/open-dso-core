@@ -193,13 +193,7 @@ func (l *lane) drawPackets() {
 				l.drawPacket(&run)
 			}
 			run = packetRun{i0: s.I0, i1: s.I1, mark: mark}
-			if mark >= 0 {
-				m := &l.marks[mark]
-				if m.Num > 0 {
-					run.n = len(appendNum2(run.text[:0], m.Num))
-				}
-				run.i1, run.bad = max(run.i1, m.I1), m.Bad || m.Err
-			}
+			l.openPacket(&run, i)
 			open, at = true, mark
 		}
 		run.i1 = max(run.i1, s.I1)
@@ -211,6 +205,41 @@ func (l *lane) drawPackets() {
 	if open {
 		l.drawPacket(&run)
 	}
+}
+
+// openPacket gives run, the packet that opens with span i, its end and what the
+// list's mark says of it.
+// TRLC-LINKS: REQ-DSO-214
+func (l *lane) openPacket(run *packetRun, i int) {
+	if len(l.marks) == 0 {
+		run.i1 = l.packetEnd(i)
+	}
+	if run.mark < 0 {
+		return
+	}
+	m := &l.marks[run.mark]
+	if m.Num > 0 {
+		run.n = len(appendNum2(run.text[:0], m.Num))
+	}
+	run.i1, run.bad = max(run.i1, m.I1), m.Bad || m.Err
+}
+
+// packetEnd is where the packet that opens with span i ends, of a lane without
+// the workspace's list: its units follow each other without a pause.
+// TRLC-LINKS: REQ-DSO-214
+func (l *lane) packetEnd(i int) int {
+	end := l.spans[i].I1
+	for k := i + 1; k < len(l.spans); k++ {
+		s := &l.spans[k]
+		if l.encl[k] || s.Kind == "gap" {
+			continue
+		}
+		if s.I0-end > s.I1-s.I0 {
+			break
+		}
+		end = max(end, s.I1)
+	}
+	return end
 }
 
 // addUnit writes unit s after run's text while the packet's block has room, one

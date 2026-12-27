@@ -32,14 +32,22 @@ type soundTakeView struct {
 	tk   *engine.SoundTake
 	from float64
 	span float64
-	key  [3]float64 // the take and window the readouts last read
+	read soundTakeRead // what the readouts were last read of
 	cols soundTakeCols
+}
+
+// soundTakeRead is a take's window and the look it is read with; the settings
+// of the readouts clear it (update).
+type soundTakeRead struct {
+	id, from, span float64
+	look           soundLook
 }
 
 // soundTakeCols is the take's window drawn as columns, kept until the
 // window or the plot's width changes.
 type soundTakeCols struct {
-	key    [4]float64
+	key    soundTakeRead
+	width  int
 	lo, hi [2][]float32
 	vlo    [2]float64
 	vhi    [2]float64
@@ -120,12 +128,12 @@ func (s *soundSvc) takeLatest(n, ch int) ([]float64, engine.SoundBlock, bool) {
 // TRLC-LINKS: REQ-DSO-275, REQ-DSO-266, REQ-DSO-267
 func (s *soundSvc) stepTake(e soundEngine, set SoundSettings, now time.Time, readouts bool) {
 	s.mu.Lock()
-	key := [3]float64{float64(s.tv.tk.ID), s.tv.from, s.tv.span}
-	if key == s.tv.key || !readouts {
+	key := soundTakeRead{float64(s.tv.tk.ID), s.tv.from, s.tv.span, s.look}
+	if key == s.tv.read || !readouts {
 		s.mu.Unlock()
 		return
 	}
-	s.tv.key = key
+	s.tv.read = key
 	fs := s.fs
 	s.heavyAt, s.sbAt = time.Time{}, time.Time{}
 	s.mu.Unlock()
@@ -233,7 +241,7 @@ func (s *soundSvc) manageTakeGate(e soundEngine, set SoundSettings) {
 	if len(b.Scales) == 0 {
 		return
 	}
-	t.SetSoundTrigGate(engine.SoundMarkConfig{Ch: ch, Level: s.codeOf(b, ch, set.GateV), Hyst: 2, Rising: true}, true)
+	t.SetSoundTrigGate(s.edges(ch, s.codeOf(b, ch, set.GateV), 2, true, false), true)
 }
 
 // soundTakeWidth is the columns the LCD draws a take's window in.
@@ -249,10 +257,10 @@ func (s *soundSvc) takePaneLocked(width int) *wsview.SoundTake {
 		return nil
 	}
 	fs := tk.RateHz
-	key := [4]float64{float64(tk.ID), s.tv.from, s.tv.span, float64(width)}
-	if s.tv.cols.key != key {
+	key := soundTakeRead{float64(tk.ID), s.tv.from, s.tv.span, s.lookNow()}
+	if s.tv.cols.key != key || s.tv.cols.width != width {
 		s.tv.cols = s.takeColumns(tk, width)
-		s.tv.cols.key = key
+		s.tv.cols.key, s.tv.cols.width = key, width
 	}
 	c := s.tv.cols
 	out := &wsview.SoundTake{

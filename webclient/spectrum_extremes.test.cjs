@@ -18,6 +18,7 @@ const c = Object.assign({ specMemo: { 1: {} }, frozen: false, fftRaw: null, fram
   // TRLC-LINKS: REQ-DSO-070
   frameDtS: (f) => f.sample_s }, require('./peaks.js'));
 vm.createContext(c);
+vm.runInContext(fs.readFileSync('binframe.js', 'utf8'), c);
 vm.runInContext(['fftUseRaw', 'fftNoSamples', 'fftBandHz', 'fftDroopHz'].map(line).join('\n') + '\n' +
   ['peakSrcCh', 'peakNyq', 'gapFill', 'fftNoneWhy', 'spectrumFor'].map(pick).join(''), c);
 // TRLC-LINKS: REQ-DSO-070

@@ -446,7 +446,7 @@ func (h *hdFill) atLevel() bool {
 func (h *hdFill) pulseShare() (share float64, why string) {
 	src := h.s.chOf(h.s.st.TrigSource)
 	lo, hi := math.NaN(), math.NaN()
-	if h.f != nil {
+	if h.f != nil || h.drawn { // drawn: under the frame source's lock, so what is drawn or nothing
 		d, top := h.channel(src), measIndex("max")
 		if why = h.whyNot(d, src, top); why != "" {
 			return math.NaN(), join("CH", hdBadges[src], ": ", why)

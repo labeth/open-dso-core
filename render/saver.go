@@ -46,6 +46,7 @@ func DrawSaver(sf Canvas, f *sample.Frame, hud HUD, step int) {
 	useDarkSkin(&hud)
 	defer skin.RUnlock()
 	f = view8(f)
+	hud = hud.taken(f)
 	sf.Fill(RGB(0, 0, 0)) // black: a memclr on a memory canvas
 	sm := metricsOf(sf)
 	x, y := SaverPos(sm, step)

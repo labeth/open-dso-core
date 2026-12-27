@@ -92,6 +92,7 @@ type hdFill struct {
 	texts   int             // the texts in use of cache.texts
 	ct      touchui.Control // the control that is being made
 	page    bool            // for the page of a phone, which has room for all
+	drawn   bool            // u.Frame is lent under the frame source's lock: it is not read again
 }
 
 // hdTexts is how many made texts a drawer page may show.
@@ -310,7 +311,7 @@ func (c *Controller) HDView(v *touchui.View, u *HDState) {
 	s := c.snapLent()
 	defer s.release()
 	h := &u.fill
-	*h = hdFill{c: c, s: s, u: u, v: v, shape: s.shape()}
+	*h = hdFill{c: c, s: s, u: u, v: v, shape: s.shape(), drawn: true}
 	defer func() { *h = hdFill{} }()
 	h.optsKey = hdOptsKeyOf(s)
 	h.record()

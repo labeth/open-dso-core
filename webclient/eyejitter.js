@@ -127,11 +127,12 @@ function ejFeed(st, sig, n, sampleS) {
     if (v < st.tieMin) st.tieMin = v;
     if (v > st.tieMax) st.tieMax = v;
     st.tieN++;
-    if (st.tieSeen % st.tieDecim === 0) {
+    // by pairs, for the edges rise and fall in turn
+    if (Math.floor(st.tieSeen / 2) % st.tieDecim === 0) {
       st.tie.push(v);
-      if (st.tie.length >= st.tieCap) { // halve: keep every other, double stride
+      if (st.tie.length >= st.tieCap) { // halve: keep every other pair, double stride
         const half = [];
-        for (let j = 0; j < st.tie.length; j += 2) half.push(st.tie[j]);
+        for (let j = 0; j < st.tie.length; j++) if (j % 4 < 2) half.push(st.tie[j]);
         st.tie = half;
         st.tieDecim *= 2;
       }

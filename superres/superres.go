@@ -56,8 +56,6 @@ type Stack struct {
 	Rejected    int
 	Clipped     int
 	Format      sample.CodeFormat // the samples', for the converter's ends (zero: an 8-bit one's)
-	Scores      []float64
-	Shifts      []float64
 	RefEdgeX    float64
 	StatLo      int
 	StatHi      int

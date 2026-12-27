@@ -1091,6 +1091,10 @@ func Render(sf Canvas, f *sample.Frame, hud HUD, persist ...Layer) {
 	renderShell(sf, f, hud.taken(view8(f)), persist)
 }
 
+// srReview reports a super-resolution stack that is looked at, in every view.
+// TRLC-LINKS: REQ-DSO-021
+func srReview(hud HUD) bool { return hud.SRFocus == 3 && len(hud.SRMean) > 0 }
+
 // drawViews draws the plot's content for the view: the transcript, the
 // super-res review, X-Y, FFT, Bode, spectrogram, or the Y-T traces with
 // their overlays.
@@ -1099,11 +1103,10 @@ func drawViews(sf, traceTarget Canvas, p plotArea, f *sample.Frame, hud HUD) {
 	// X-Y / FFT only make sense on per-sample (native/decimated) frames — an
 	// envelope/roll frame has no paired samples or usable spectrum, so fall
 	// through to the Y-T envelope rendering (matches the web, which gates these).
-	srReview := hud.SRFocus == 3 && len(hud.SRMean) > 0
 	switch {
 	case streamFullScreen(hud):
 		drawStream(sf, p, hud)
-	case srReview:
+	case srReview(hud):
 		// Review the super-resolved stack in the SELECTED view, so FFT and X-Y
 		// operate on the crunched (extra-bit, K× fine-grid) trace — not just Y-T.
 		// Bode (3) / Spectrogram (4) are sweep/time-evolving views with no meaning

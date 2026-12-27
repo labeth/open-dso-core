@@ -34,7 +34,8 @@ func TestAutodetectMIDIBurstIsNoPWM(t *testing.T) {
 	}
 }
 
-// A sine or a triangle, whose noise moves where it crosses the threshold, is
+// A sine or a triangle that drifts, so that it crosses the threshold elsewhere
+// in each period, is
 // no PWM output, at any rate and beside any other line; a real one with edges
 // as slow as a sample is.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-256
@@ -49,7 +50,7 @@ func TestAutodetectAnalogueWaveIsNoPWM(t *testing.T) {
 		out := make([]uint8, n)
 		for i := range out {
 			_, ph := math.Modf(float64(i) / spb)
-			out[i] = uint8(128.5 + 30*f(ph) + noise*r.NormFloat64())
+			out[i] = uint8(128.5 + 30*f(ph) + 8*math.Sin(float64(i)*8/n) + noise*r.NormFloat64())
 		}
 		return out
 	}

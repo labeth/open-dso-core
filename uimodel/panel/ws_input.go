@@ -639,6 +639,7 @@ func (c *Controller) defaultSetupUI() {
 		u := &c.ui
 		u.open, u.tab, u.via, u.rowAt, u.wsTab = old.open, old.tab, old.via, old.rowAt, old.wsTab
 		u.edit, u.sub, u.pick, u.wpick = old.edit, old.sub, old.pick, old.wpick
+		u.editWas, u.digits = old.editWas, old.digits // what Cancel puts back
 	}
 	c.ui.keyNow, c.ui.mute = old.keyNow, old.mute // a held key's release is still to come
 	c.ui.statT = c.now()

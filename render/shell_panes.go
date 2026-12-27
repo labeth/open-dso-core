@@ -225,6 +225,9 @@ func drawShellBus(sf Canvas, b *wsview.BusPane, g shellGeo) {
 			}
 			hex = bstr(h)
 		}
+		if b.Layer != "" { // the text has no column
+			text = ""
+		}
 		cells := [5]string{n, ln.Start, fitText(hex, cols[3].x-cols[2].x-10, fMonoB), fitText(text, xr-60-cols[3].x, fMonoB), status}
 		hexCol := Color(0)
 		if ln.NoteErr || ln.Fault != "" {

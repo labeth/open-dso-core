@@ -69,18 +69,13 @@ func (m *Model) SetMirrored(ch int, on, byHand bool) {
 // record, stay.
 // TRLC-LINKS: REQ-DSO-011, REQ-DSO-013
 func (s *State) turnTrigger(m Mirror) {
-	first := func(t TrigType) bool {
-		st := s.Trigger.Configs[t].Stages
-		return len(st) > 0 && m.of(st[0].Source)
-	}
-	if q := &s.Qual; first(TrigPulse) {
+	// The pulse, slope and video values are one set, of the channel the running
+	// type watches: a type chosen later takes that channel over.
+	if st := s.Trigger.Configs[s.Trigger.Type].Stages; len(st) > 0 && m.of(st[0].Source) {
+		q := &s.Qual
 		q.PulseLvl = 1 - q.PulseLvl
-	}
-	if q := &s.Qual; first(TrigSlope) {
 		q.SlopeLo, q.SlopeHi = 1-q.SlopeHi, 1-q.SlopeLo
-	}
-	if first(TrigVideo) {
-		s.Qual.VideoNeg = !s.Qual.VideoNeg
+		q.VideoNeg = !q.VideoNeg
 	}
 	for t := range s.Trigger.Configs {
 		for i := range s.Trigger.Configs[t].Stages {

@@ -198,7 +198,7 @@ function pjonFields(o, b, fx, dt) {
   const metaOK = crc8PJON(b.slice(0, head - 1)) === b[head - 1];
   const crc32 = (cfgB & 0x20) !== 0;
   const endLen = crc32 ? 4 : 1;
-  const complete = length === b.length && length > head + endLen;
+  const complete = length === b.length && length >= head + endLen;
   let endOK = false;
   if (complete) {
     if (crc32) {
@@ -213,7 +213,7 @@ function pjonFields(o, b, fx, dt) {
     else if (i === b.length - 1) bad = !complete || !endOK;
     put(i, (i === 0 ? "RX" : "") + hex2(b[i]), bad);
   }
-  return metaOK;
+  return metaOK && complete && endOK;
 }
 
 // decodePJDL mirrors decode_wire1.go DecodePJDL.

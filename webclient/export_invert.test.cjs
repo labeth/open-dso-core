@@ -25,7 +25,7 @@ function exportCSV(st, held) {
     exportFile: (name, type, data) => { out = data; },
   };
   c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
-  vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
+  vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c); vm.runInContext(fs.readFileSync('binframe.js', 'utf8'), c);
   vm.runInContext('var frozen = false; function toast() {}\n' + disp + plan + inv + '\n' + csv, c);
   if (held) { c.frozen = true; c.frame.disp = held; }
   handlers.eCSV.onclick();
@@ -53,7 +53,7 @@ function exportCSV4(st) {
     exportFile: (name, type, data) => { out = data; },
   };
   c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
-  vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
+  vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c); vm.runInContext(fs.readFileSync('binframe.js', 'utf8'), c);
   vm.runInContext('caps = capsNormalize({ channels: [1, 2, 3, 4].map((n) => ({ ch: n - 1, name: "C" + n })) }); capsServed = true;', c);
   vm.runInContext('var frozen = false; function toast() {}\n' + disp + plan + inv + '\n' + csv, c);
   handlers.eCSV.onclick();

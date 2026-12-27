@@ -1148,9 +1148,12 @@ func (c *Controller) detectWith(decimated, stepped bool, accept func(*sample.Fra
 			c.frameFn(func(f *sample.Frame) {
 				usable = f != nil && !f.Flags.Has(sample.Envelope) && (f.Content != sample.PeakPairs || f.Flags.Has(sample.Ordered)) && f.Len() >= 32 && f.Codes8Len() >= f.Len()
 				got = usable && f.Content != sample.PeakPairs && accept(f, decimated) && fresh(f)
-				if pair := c.busPair(f); got && decimated && len(f.Codes8(pair[0])) >= f.Len() && len(f.Codes8(pair[1])) >= f.Len() {
-					runs[pair[0]], runs[pair[1]] = decode.ShortestRun(f.Codes8(pair[0])[:f.Len()]), decode.ShortestRun(f.Codes8(pair[1])[:f.Len()])
-					resolved = runsResolved(runs[pair[0]]) && runsResolved(runs[pair[1]])
+				if lines := c.linesHeld(f); got && decimated && len(lines) > 0 {
+					resolved = true
+					for _, ch := range lines {
+						runs[ch] = decode.ShortestRun(f.Codes8(ch)[:f.Len()])
+						resolved = resolved && runsResolved(runs[ch])
+					}
 				}
 			})
 		}
@@ -1202,12 +1205,12 @@ func (c *Controller) envelopeRuns(wait bool, accept func(*sample.Frame, bool) bo
 	waits := c.patientFor(envWait)
 	for {
 		c.frameFn(func(f *sample.Frame) {
-			pair := c.busPair(f)
-			if f == nil || f.Content != sample.PeakPairs || !f.Flags.Has(sample.Ordered) || f.Len() < 64 || len(f.Codes8(pair[0])) < f.Len() || len(f.Codes8(pair[1])) < f.Len() || !accept(f, true) {
+			lines := c.linesHeld(f)
+			if len(lines) == 0 || f.Content != sample.PeakPairs || !f.Flags.Has(sample.Ordered) || f.Len() < 64 || !accept(f, true) {
 				return
 			}
 			seen = true
-			for _, ch := range pair {
+			for _, ch := range lines {
 				runs[ch], busy[ch] = decode.EnvelopeRun(f.Codes8(ch)[:f.Len()], f.SampleS)
 			}
 		})
@@ -1216,6 +1219,17 @@ func (c *Controller) envelopeRuns(wait bool, accept func(*sample.Frame, bool) bo
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// linesHeld are the channels of busPair that f holds samples of: one that is off
+// has none, and hides nothing.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) linesHeld(f *sample.Frame) []int {
+	if f == nil {
+		return nil
+	}
+	pair := c.busPair(f)
+	return slices.DeleteFunc(pair[:], func(ch int) bool { return len(f.Codes8(ch)) < f.Len() })
 }
 
 // shortRunShare is the share of a find's shortest feature a run of its bus
@@ -1263,11 +1277,12 @@ func slowAlias(res decode.Result, sampleS, priorFeat float64) bool {
 // slow look's clocked find may be before it is taken for that find's alias.
 const aliasRatio = 4.0
 
-// busLines are the channels a found bus uses: its line, and SDA or data.
+// busLines are the channels a found bus uses: its line, and the second of a bus
+// of two.
 // TRLC-LINKS: REQ-DSO-214
 func busLines(res decode.Result) []int {
 	lines := []int{chMod(res.Roles.ChA, maxChans)}
-	if res.Proto == "i2c" || res.Proto == "spi" {
+	if framecalc.TwoLine(framecalc.ProtoOf(res.Proto)) {
 		lines = append(lines, chMod(res.Roles.ChB, maxChans))
 	}
 	return lines

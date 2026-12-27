@@ -278,6 +278,11 @@ func TestSoundJSParity(t *testing.T) {
 		return math.Sin(2*math.Pi*500*t) + 0.05*math.Sin(2*math.Pi*1000*t) + 0.1*math.Sin(2*math.Pi*1500*t) + 0.001*math.Sin(2*math.Pi*60*t)
 	}, 1e-4, 20)})
 	add(pvec{Kind: "harm", Name: "chord", Fs: fs, N: 8192, X: gen(8192, fs, chord, 1e-3, 21)})
+	add(pvec{Kind: "harm", Name: "silence", Fs: fs, N: 16384, X: make([]float64, 16384)})
+	add(pvec{Kind: "harm", Name: "low", Fs: fs, N: 16384, X: gen(16384, fs, sine(1, 35, 0), 1e-3, 41)})
+	add(pvec{Kind: "pitch", Name: "high in a long window", Fs: fs, X: gen(65536, fs, sine(1, 4500, 0), 0.003, 42)})
+	add(pvec{Kind: "adsr", Name: "fast attack", Fs: fs, CV: true, X: gen(n, fs, adsrSignal(0.0002, 0.05, 0.7, 0.6, 0.1, true), 0.002, 43), On: 0.1, Off: 0.75})
+	add(pvec{Kind: "ab", Name: "dead output", Fs: fs, X: gen(8192, fs, sine(1, 700, 0), 0.001, 44), Y: make([]float64, 8192), F0: 700})
 	in := gen(16384, fs, chord, 0.001, 22)
 	out := make([]float64, len(in))
 	for i := 5; i < len(in); i++ {

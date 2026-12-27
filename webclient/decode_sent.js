@@ -33,9 +33,15 @@ const SENT_SYNC = 56, SENT_NMIN = 12, SENT_NMAX = 27, SENT_TOL = 0.20, SENT_MAX_
 // before one (Go sentPauseFirst).
 // TRLC-LINKS: REQ-DSO-018
 function sentPauseFirst(period, k, nib, valid) {
-  if (k + 1 >= period.length || period[k + 1] > 2 * period[k] || period[k + 1] / period[k] * SENT_SYNC <= SENT_NMAX * (1 + SENT_TOL)) return false;
+  if (k + 1 >= period.length || period[k + 1] > 2 * period[k]) return false;
   let after = 0;
   const tick = period[k + 1] / SENT_SYNC;
+  if (period[k + 1] / period[k] * SENT_SYNC <= SENT_NMAX * (1 + SENT_TOL)) { // a nibble at a long pause's scale: the CRC tells
+    if (k + 1 + nib >= period.length) return false;
+    const data = period.slice(k + 3, k + 2 + nib).map((p) => Math.max(0, Math.min(15, Math.round(p / tick) - SENT_NMIN)));
+    const crc = data.pop();
+    if (sentCRC4(data) !== crc) return false;
+  }
   for (let j = k + 2; j <= k + 1 + nib && j < period.length; j++) {
     const r = period[j] / tick;
     if (r >= SENT_NMIN * (1 - SENT_TOL) && r <= SENT_NMAX * (1 + SENT_TOL)) after++;

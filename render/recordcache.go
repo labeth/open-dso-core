@@ -4,6 +4,7 @@ package render
 
 import (
 	"sync"
+	"unsafe"
 
 	"github.com/labeth/open-dso-core/dsp"
 )
@@ -23,14 +24,14 @@ type code interface{ uint8 | uint16 }
 type recordKey[T code] struct {
 	id    traceID
 	n     int
-	ptr   *T
+	ptr   uintptr // where it lies, only compared: a kept record would stay in memory
 	probe [16]T
 }
 
 // recordKeyOf is the key of record s (not empty).
 // TRLC-LINKS: REQ-DSO-021
 func recordKeyOf[T code](id traceID, s []T) recordKey[T] {
-	k := recordKey[T]{id: id, n: len(s), ptr: &s[0]}
+	k := recordKey[T]{id: id, n: len(s), ptr: uintptr(unsafe.Pointer(&s[0]))} //nolint:gosec // compared, never read through
 	for i := range k.probe {
 		k.probe[i] = s[i*(len(s)-1)/(len(k.probe)-1)]
 	}

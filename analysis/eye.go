@@ -380,11 +380,13 @@ func (e *Eye) foldBurst(sig []float64, es *EdgeSet, a, b int, ui0, sampleS float
 		e.tieMin = math.Min(e.tieMin, v)
 		e.tieMax = math.Max(e.tieMax, v)
 		e.tieN++
-		if e.tieSeen%e.tieDecim == 0 { // a buffer that stays representative of the whole run, as the web's
+		// A buffer that stays representative of the whole run, as the web's: by
+		// pairs, for the edges rise and fall in turn.
+		if e.tieSeen/2%e.tieDecim == 0 {
 			if e.tie = append(e.tie, v); len(e.tie) >= eyeTIECap {
-				half := make([]float64, 0, (len(e.tie)+1)/2)
-				for j := 0; j < len(e.tie); j += 2 {
-					half = append(half, e.tie[j])
+				half := make([]float64, 0, len(e.tie)/2+1)
+				for j := 0; j < len(e.tie); j += 4 {
+					half = append(half, e.tie[j:min(j+2, len(e.tie))]...)
 				}
 				e.tie, e.tieDecim = half, e.tieDecim*2
 			}

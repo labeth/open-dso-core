@@ -77,23 +77,29 @@ func TestAChangeIsShownSoon(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var s Server
 		s.SetFramePace(120*time.Millisecond, true)
-		send := func(method string) {
-			s.pace.noteChanges(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), method, "/api/set", nil))
+		send := func(method, path string) {
+			s.pace.noteChanges(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), method, path, nil))
 		}
 		for _, c := range []struct {
-			method string
-			want   time.Duration
-		}{{http.MethodPost, 60 * time.Millisecond}, {http.MethodGet, 120 * time.Millisecond}} {
+			method, path string
+			want         time.Duration
+		}{
+			{http.MethodPost, "/api/set", 60 * time.Millisecond},
+			{http.MethodGet, "/api/set", 120 * time.Millisecond},
+			// what a page that hears the sound or decodes the stream sends all the time
+			{http.MethodPost, "/api/sound.bin", 120 * time.Millisecond},
+			{http.MethodPost, "/api/stream/frames.bin", 120 * time.Millisecond},
+		} {
 			time.Sleep(time.Second)
 			s.pace.wait(t.Context(), pictureFeed, time.Second)
 			t0 := time.Now()
 			go func() {
 				time.Sleep(20 * time.Millisecond)
-				send(c.method)
+				send(c.method, c.path)
 			}()
 			s.pace.wait(t.Context(), pictureFeed, time.Second)
 			if d := time.Since(t0); d != c.want {
-				t.Errorf("a %s 20 ms after a picture: the next after %v, want %v", c.method, d, c.want)
+				t.Errorf("a %s %s 20 ms after a picture: the next after %v, want %v", c.method, c.path, d, c.want)
 			}
 		}
 	})

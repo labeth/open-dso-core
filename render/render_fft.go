@@ -262,7 +262,8 @@ func binMax(mags []float64, k0, k1 int) float64 {
 func fftRange(f *sample.Frame, hud HUD) (fLo, fHi float64, ok bool) {
 	n := hud.numChans()
 	src := (hud.FFTSrc%n + n) % n
-	for _, ch := range [2]int{src, 0} {
+	for i := range n { // the source first, then the others as drawShellFFT draws them
+		ch := (src + i) % n
 		if !hud.shown(ch) {
 			continue
 		}

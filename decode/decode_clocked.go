@@ -179,7 +179,10 @@ func decodePS2(clk, data lineIn, colTimeS float64, cfg ClockedCfg) Result {
 			ones += F[i+1+k].d
 		}
 		par, stop := F[i+9].d, F[i+10].d
-		host := i+11 < len(F) && F[i+11].x-F[i+10].x <= 1.4*per && F[i+11].d == 0
+		// The device's acknowledge clock is the last: one that goes on is the
+		// start of a frame sent at once after this one.
+		host := i+11 < len(F) && F[i+11].x-F[i+10].x <= 1.4*per && F[i+11].d == 0 &&
+			(i+12 >= len(F) || F[i+12].x-F[i+11].x > 1.4*per)
 		spans = append(spans, pspan(F[i].x, F[i].x, n, "", kindSOF, 0))
 		txt := FmtByte(v, cfg.Format)
 		if host {

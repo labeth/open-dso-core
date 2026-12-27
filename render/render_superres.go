@@ -120,10 +120,13 @@ func drawSuperresTrace(sf Canvas, p plotArea, hud HUD) {
 				seen = true
 			}
 		}
-		if period > 0 && b1 < b0 { // the column wraps a tile boundary
+		switch {
+		case period > 0 && s1-s0 >= period: // the column holds a whole one
+			scan(0, nb-1)
+		case period > 0 && b1 < b0: // the column wraps a tile boundary
 			scan(b0, nb-1)
 			scan(0, b1)
-		} else {
+		default:
 			scan(b0, b1)
 		}
 		if !seen {
