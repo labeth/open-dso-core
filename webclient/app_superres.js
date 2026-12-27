@@ -784,12 +784,12 @@ $("srFit").onclick = () => {
   if (!sr.st || !sr.st.frames) { srStatus("nothing stacked yet"); return; }
   const res = srResult(sr.st);
   const am = res.mean; // res.mean IS the align channel's stack
-  const ac = sr.st.c[sr.st.align];
+  const ac = sr.st.c[sr.st.align], k = sr.st.align + 1; // the channel fitted: drawn on its scale
   const fit = srModelFit(am, sr.st.K, sr.st.sampleS, { spectrum, detectPeaks }, 6);
   if (!fit) { srStatus("model fit needs a filled gate with several cycles — widen the gate and re-ARM"); return; }
   srModel = {
-    c1: Array.from(srCouple(fit.synth(Math.min(am.length, 16384)), (sr.cpl || [])[sr.st.align])),
-    c2: null, vpc1: ac.vpc, vpc2: 1 / 25, off1: (sr.cpl || [])[sr.st.align] ? 0 : ac.offV, off2: 0, show: true,
+    ["c" + k]: Array.from(srCouple(fit.synth(Math.min(am.length, 16384)), (sr.cpl || [])[sr.st.align])),
+    ["vpc" + k]: ac.vpc, ["off" + k]: (sr.cpl || [])[sr.st.align] ? 0 : ac.offV, show: true,
     // only overlay on a matching time base; a gated stack spans just the gate
     srSpanS: (sr.st.gated ? sr.st.gridL : sr.st.n) * sr.st.sampleS,
   };
