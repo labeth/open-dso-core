@@ -551,8 +551,9 @@ func (c *Controller) single1() error {
 	c.endWebCapture()
 	c.runReq.Add(1)
 	c.mu.Lock()
-	c.singleAuto = c.singleAuto || !c.norm // Single again keeps the mode of before the first
+	c.singleAuto = c.singleAuto || auto // Single again keeps the mode of before the first
 	c.norm, c.running, c.single = true, true, true
+	auto := !c.eng.Snapshot().Norm // not c.norm, which follows a page and SCPI a tick later
 	c.mu.Unlock()
 	c.eng.SetSingle()
 	return nil
