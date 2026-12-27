@@ -190,7 +190,7 @@ func TestOrderHelpers(t *testing.T) {
 	if mn, mx := orderNs(200e3, 20e3, true); mx != 20e3 || mn >= mx {
 		t.Fatalf("max edited: %g %g", mn, mx)
 	}
-	if lo, hi := orderFrac(0.4, 0.05, true); hi != 0.05 && lo >= hi {
+	if lo, hi := orderFrac(0.4, 0.05, true); lo != 0.05 || hi != 0.05+0.05 {
 		t.Fatalf("hi at floor: %g %g", lo, hi)
 	}
 	if lo, hi := orderFrac(0.95, 0.95, false); lo >= hi {
