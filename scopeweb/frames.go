@@ -780,27 +780,45 @@ var grounded = slices.Repeat([]uint8{128}, 1024)
 const longLine = 1 << 16
 
 // withIdle is f with a flat line's codes and words for a channel it has
-// nothing of (sample.Trace.Absent), as every reader here takes two channels.
+// nothing of (sample.Trace.Absent), or a flat line's codes alone, as every
+// reader here takes two channels alike.
 // In a long record of which no copy is made the channel stays absent: the
 // record is lent (wire.LentSamples.Line), or a screen of it is sent.
 // TRLC-LINKS: REQ-DSO-163, REQ-DSO-295
 func withIdle(f *sample.Frame, uncopied bool) *sample.Frame {
 	n := f.Len()
-	if n == 0 || uncopied && n > longLine || !slices.ContainsFunc(f.Traces, func(t sample.Trace) bool { return t.Absent() }) {
+	if n == 0 || uncopied && n > longLine {
 		return f
 	}
 	words := hasWords(f, n)
+	if !slices.ContainsFunc(f.Traces, func(t sample.Trace) bool { return t.Absent() || t.Unread && words && len(t.Precision) != n }) {
+		return f
+	}
 	fc := *f
 	fc.Traces = slices.Clone(f.Traces)
 	for i := range fc.Traces {
-		if t := &fc.Traces[i]; t.Absent() {
-			if t.Codes8 = sample.FlatLine(n); words {
-				t.Precision = slices.Repeat([]uint16{128 << 8}, n)
-			}
+		t := &fc.Traces[i]
+		if t.Absent() {
+			t.Codes8 = sample.FlatLine(n)
+		}
+		if t.Unread && words {
+			t.Precision = flatWords(n)
 		}
 	}
 	return &fc
 }
+
+// flatWords is n precision words of a flat line, not to be written: the ones of
+// a screen are kept, as each reply asks for them.
+// TRLC-LINKS: REQ-DSO-163
+func flatWords(n int) []uint16 {
+	if n > longLine {
+		return slices.Repeat([]uint16{128 << 8}, n)
+	}
+	return screenWords()[:n:n]
+}
+
+var screenWords = sync.OnceValue(func() []uint16 { return slices.Repeat([]uint16{128 << 8}, longLine) })
 
 // unread marks the channels f has no samples of, whatever stands in for them.
 // TRLC-LINKS: REQ-DSO-163
@@ -812,12 +830,12 @@ func unread(f *sample.Frame) (none [2]bool) {
 }
 
 // hasWords reports a record of n samples with precision words for every
-// channel it holds.
+// channel it holds: a flat line in the place of one that was not read has none.
 // TRLC-LINKS: REQ-DSO-163
 func hasWords(f *sample.Frame, n int) bool {
 	held := false
 	for ch := range 2 {
-		if ch < len(f.Traces) && f.Traces[ch].Absent() {
+		if ch < len(f.Traces) && f.Traces[ch].Unread {
 			continue
 		}
 		if held = true; len(lineWords(f, ch)) != n {
@@ -860,7 +878,7 @@ func lineWords(f *sample.Frame, ch int) []uint16 {
 // lendTrace lends the n precision words of channel ch.
 // TRLC-LINKS: REQ-DSO-163
 func lendTrace(f *sample.Frame, ch, n, mode int) wire.LentSamples {
-	if f.Traces[ch].Absent() {
+	if f.Traces[ch].Unread {
 		return wire.LentSamples{Line: n, Wide: true}
 	}
 	return lendWords(lineWords(f, ch), mode)

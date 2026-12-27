@@ -38,9 +38,7 @@ func TestAnAbsentChannelIsNotSentAsALine(t *testing.T) {
 				line, none := *both, *both
 				line.Traces, none.Traces = slices.Clone(both.Traces), slices.Clone(both.Traces)
 				tr := &line.Traces[idle]
-				if tr.Unread, tr.Codes8 = true, sample.FlatLine(n); words {
-					tr.Precision = slices.Repeat([]uint16{128 << 8}, n)
-				}
+				tr.Unread, tr.Codes8, tr.Precision = true, sample.FlatLine(n), nil // as the engine places it, without words
 				none.Traces[idle].Unread, none.Traces[idle].Codes8, none.Traces[idle].Precision = true, nil, nil
 				for _, cpl := range [][2]int{{0, 0}, {1, 1}, {2, 2}} {
 					for _, url := range []string{"/api/frame.bin?full=1&cols=2048", "/api/frame.bin?raw=1", "/api/frame.bin?cols=800"} {
