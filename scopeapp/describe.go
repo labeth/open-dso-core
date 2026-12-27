@@ -173,6 +173,9 @@ func Describe(b hal.Board, o Options) Composition {
 
 	host := func(name string, v any) { c.Host[name] = fmt.Sprint(v) }
 	host("listen", o.Listen)
+	if o.ListenAlso != "" {
+		host("listen_also", o.ListenAlso)
+	}
 	host("serve", o.Serve != nil)
 	host("product", o.Product)
 	host("version", o.Version)
