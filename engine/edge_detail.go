@@ -48,8 +48,8 @@ func OppositeEdgeBucket(pairs []uint8, trig int, rising bool) int {
 
 // NearestEdgeBucket is the edge of the envelope - unordered (min, max)
 // pairs - nearest bucket trig, either way: a bucket spanning both levels, or
-// the first one at its new level after a step between neighbours; rising says
-// which way the line goes there. A serial, pulse or video trigger points at no
+// the first one past the middle of a step between neighbours or of a slope
+// over several (a sine's); rising says which way the line goes there. A serial, pulse or video trigger points at no
 // edge of the trigger's own direction (a UART match ends in its stop bit), so
 // the edge windows go to the nearest edges instead. -1 when there is none.
 // TRLC-LINKS: REQ-DSO-021
@@ -78,6 +78,12 @@ func NearestEdgeBucket(pairs []uint8, trig int) (int, bool) {
 		}
 		return 2 // between the levels: no decision
 	}
+	side := func(i int) int { // +1 past the middle, -1 below
+		if int(pairs[2*i])+int(pairs[2*i+1]) >= lo+hi {
+			return 1
+		}
+		return -1
+	}
 	// the level a bucket is reached from and left to, 0 for none: one pass
 	// each way, for a search from every bucket is quadratic on an envelope
 	// that spans both levels all along
@@ -98,10 +104,13 @@ func NearestEdgeBucket(pairs []uint8, trig int) (int, bool) {
 			before, after := from[i], to[i]
 			return before != after && (before == 1 || before == -1) && (after == 1 || after == -1), after == 1
 		}
-		if i > 0 && (l == 1 || l == -1) && level(i-1) == -l {
-			return true, l == 1
+		if i == 0 || level(i-1) == 0 {
+			return false, false // the bucket before spans the edge
 		}
-		return false, false
+		if l == 2 {
+			l = int(to[i])
+		}
+		return l != 0 && int(from[i]) == -l && side(i-1) != l && side(i) == l, l == 1
 	}
 	for d := range n {
 		for _, i := range []int{trig - d, trig + d} {
