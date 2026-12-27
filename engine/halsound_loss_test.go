@@ -137,7 +137,7 @@ func TestAMarkInALossDoesNotHoldTheTrigger(t *testing.T) {
 
 // SOUND's state is asked for while the stream makes its ring (run with -race).
 // TRLC-LINKS: REQ-DSO-265
-func TestSoundInfoAsTheRingIsMade(t *testing.T) {
+func TestSoundInfoAsTheRingIsMade(_ *testing.T) {
 	_, c := NewHALLoop(HALConfig{Board: halfake.New(halfake.Config{}), Instrument: instrument.New(loopState(hal.Auto), nil)})
 	done := make(chan struct{})
 	go func() { defer close(done); c.soundRing() }()

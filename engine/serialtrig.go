@@ -15,6 +15,7 @@ import (
 const (
 	SpanData        = "data"
 	spanStart       = "start"
+	spanAddr        = "addr"
 	spanStop        = "stop"
 	SpanGap         = "gap"
 	SpanSOF         = "sof"
@@ -161,7 +162,7 @@ func wordOpening(spans []decode.Span, at int) int {
 			if o.I1 > at {
 				continue // a span over the field (a decoder note)
 			}
-			if (o.Kind == "addr" || o.Kind == spanStart || o.Kind == spanSync) && at-o.I1 <= max(1, (sp.I1-sp.I0)/4) {
+			if (o.Kind == spanAddr || o.Kind == spanStart || o.Kind == spanSync) && at-o.I1 <= max(1, (sp.I1-sp.I0)/4) {
 				return o.I0
 			}
 			break
@@ -210,7 +211,7 @@ func pickSerialMatch(sp []decode.Span, p SerialParams, match func([]decode.Span,
 			// a pattern may stand twice in one transaction: from its address on,
 			// which selects it
 			open := k - 1
-			for open > 0 && sp[open].Kind != "addr" {
+			for open > 0 && sp[open].Kind != spanAddr {
 				open--
 			}
 			more, anchor = matchSequence(sp[open:], p, anchor)
@@ -233,7 +234,7 @@ func pickSerialMatch(sp []decode.Span, p SerialParams, match func([]decode.Span,
 // TRLC-LINKS: REQ-DSO-013
 func matchI2C(sp []decode.Span, p SerialParams) (bool, int) {
 	for i := range sp {
-		if sp[i].Kind != "addr" {
+		if sp[i].Kind != spanAddr {
 			continue
 		}
 		if p.Addr >= 0 && sp[i].Val != p.Addr {
@@ -258,7 +259,7 @@ func matchI2C(sp []decode.Span, p SerialParams) (bool, int) {
 		var vals []int
 		for j := i + 1; j < len(sp); j++ {
 			switch sp[j].Kind {
-			case spanStart, spanStop, "addr":
+			case spanStart, spanStop, spanAddr:
 				j = len(sp) // break out
 			case SpanData:
 				vals = append(vals, sp[j].Val)

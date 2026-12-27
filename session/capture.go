@@ -235,8 +235,8 @@ func headOf(b []byte) (frameHead, bool) {
 	if len(b) < 8 || string(b[:4]) != string(wire.FrameMagic2[:]) {
 		return h, false
 	}
-	n := binary.LittleEndian.Uint32(b[4:8]) // past an int of 32 bits in a damaged frame
-	return h, uint64(n) <= uint64(len(b)-8) && json.Unmarshal(b[8:8+n], &h) == nil
+	n := int64(binary.LittleEndian.Uint32(b[4:8])) // past an int of 32 bits in a damaged frame
+	return h, n <= int64(len(b)-8) && json.Unmarshal(b[8:8+n], &h) == nil
 }
 
 // headerSeq is a frame's sequence number, 0 when b is not a frame.

@@ -741,7 +741,7 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 				lastSeq = f.Seq
 				lastFresh = time.Now()
 			}
-			if f != nil { //nolint:nestif // the frame's fields copied into the HUD only with a frame
+			if f != nil {
 				hud.Trigd = f.Status.Triggered // the on-screen TRIG'd indicator
 				hud.SampleS, hud.RecordHz = f.SampleS, recordHz(f)
 				d.nameMode(f, &hud)

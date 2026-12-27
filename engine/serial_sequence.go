@@ -222,7 +222,7 @@ func matchSequence(sp []decode.Span, p SerialParams, after int) (bool, int) {
 				continue
 			}
 			kind = PatternStart // a frame opens: a start element matches here
-		case "addr":
+		case spanAddr:
 			if p.Proto != SerI2C {
 				continue
 			}

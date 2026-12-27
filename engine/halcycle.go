@@ -498,14 +498,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 			}
 		}
 	}
-	for try := 1; err != nil && !errors.Is(err, errNoSlot) && try < stoppedTries && ctx.Err() == nil; try++ {
-		if _, no := hal.AsRefusal(err); no {
-			break
-		}
-		c.captureFailed(failRead, "readout", err) // the record is still in the board: a SINGLE's event may not come again
-		c.Beat()
-		f, err = c.read(ctx, w)
-	}
+	f, err = c.readAgain(ctx, w, f, err)
 	if err != nil {
 		release()
 		c.captureFailed(failRead, "readout", err)
@@ -567,6 +560,22 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	c.times.proc = time.Now()
 	c.turnTaken(f, c.times.proc.Sub(reading), unread)
 	return f, v, true
+}
+
+// readAgain reads w again while its read, which gave f and err, fails and may
+// yet do: the record is still in the board, and a SINGLE's event may not come
+// again.
+// TRLC-LINKS: REQ-DSO-001, REQ-DSO-1003
+func (c *HALCycle) readAgain(ctx context.Context, w hal.Window, f *sample.Frame, err error) (*sample.Frame, error) {
+	for try := 1; err != nil && !errors.Is(err, errNoSlot) && try < stoppedTries && ctx.Err() == nil; try++ {
+		if _, no := hal.AsRefusal(err); no {
+			break
+		}
+		c.captureFailed(failRead, "readout", err)
+		c.Beat()
+		f, err = c.read(ctx, w)
+	}
+	return f, err
 }
 
 // sayTrigger says what the hardware trigger of the capture just read, whose

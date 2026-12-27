@@ -282,6 +282,23 @@ func limitMemory(o Options) {
 	}
 }
 
+// sayFault says on the screen that something of the program failed, once there
+// is a panel.
+// TRLC-LINKS: REQ-DSO-1101
+func sayFault(ui *atomic.Pointer[panel.Controller]) {
+	if c := ui.Load(); c != nil {
+		c.Fault()
+	}
+}
+
+// panelStuck reports a panel that a fault left locked: the health token stops,
+// and the scope is started again.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-294
+func panelStuck(ui *atomic.Pointer[panel.Controller]) bool {
+	c := ui.Load()
+	return c != nil && c.Stuck()
+}
+
 // Run is the scope's application on board b until ctx ends; it returns an
 // error when the board does not come up.
 // TRLC-LINKS: REQ-DSO-295
@@ -298,11 +315,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	defer over()
 	var loops sync.WaitGroup // what ends by itself once stop closes
 	var ui atomic.Pointer[panel.Controller]
-	keep := faults.Keeper{Logf: logf, Shown: func() { // a fault beside the captures: the rest goes on
-		if c := ui.Load(); c != nil {
-			c.Fault()
-		}
-	}}
+	keep := faults.Keeper{Logf: logf, Shown: func() { sayFault(&ui) }} // a fault beside the captures: the rest goes on
 	mark := o.Mark
 	if mark == nil {
 		mark = func(stage string) { logf("start: %s at %v", stage, time.Since(start).Round(time.Millisecond)) }
@@ -343,12 +356,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		// The heartbeat is the cycle's: its passes, its waits' polls and
 		// the steps of its LONG work, so a stream, an image load or a long
 		// NORMAL wait beats while it progresses, and a wedge does not.
-		h.beats, h.wedged = env.cycle.Beats, func() bool {
-			if c := ui.Load(); c != nil && c.Stuck() {
-				return true
-			}
-			return loop.Wedged()
-		}
+		h.beats, h.wedged = env.cycle.Beats, func() bool { return loop.Wedged() || panelStuck(&ui) }
 		h.failing, h.notice = env.cycle.Failing, env.Model.SetNotice
 		h.end = noCaptures
 	}

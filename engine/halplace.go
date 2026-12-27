@@ -100,13 +100,9 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 	rising := st.Levels.Slope != hal.Falling
 	envelope := f.Content == sample.PeakPairs || f.Flags.Has(sample.Envelope)
 	confirmed := confirmEdge(disc, q, hi-lo, at, level, rising, envelope, span)
-	if !confirmed && beyond {
+	if !confirmed && (beyond || slowEdge(t, int(f.TriggerAt), n, level, rising)) {
 		c.inst.NoteTrigger(false)
-		return true // it stays where the board fired: at the rail the record need not show the crossing
-	}
-	if !confirmed && slowEdge(t, int(f.TriggerAt), n, level, rising) {
-		c.inst.NoteTrigger(false)
-		return true // it stays where the board fired: the level is passed near it, with no one crossing
+		return true // it stays where the board fired: at the rail the record need not show the crossing, and a slow edge passes the level near it with no one crossing
 	}
 	if !confirmed && c.movedUnder(whole) {
 		return true // the settings moved under the capture: the next one tells
