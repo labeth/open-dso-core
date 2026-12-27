@@ -852,14 +852,17 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 	}
 }
 
+// quieter holds off the engine's record reads.
+type quieter interface {
+	QuietRLock()
+	QuietRUnlock()
+}
+
 // quietly runs fn with the engine's record reads held off, and lets them go on
 // whatever happens in fn: the display begins again after a fault, and a lock left
 // held would make every read wait its longest from then on.
 // TRLC-LINKS: REQ-DSO-168, REQ-DSO-1101
-func quietly(e interface {
-	QuietRLock()
-	QuietRUnlock()
-}, fn func()) {
+func quietly(e quieter, fn func()) {
 	e.QuietRLock()
 	defer e.QuietRUnlock()
 	fn()
