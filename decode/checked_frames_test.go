@@ -152,3 +152,19 @@ func TestQuadratureJumpOfBothLines(t *testing.T) {
 }
 
 // A PJON packet without data is whole; one whose end does not check is not good.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-073, REQ-DSO-253
+func TestPJONEndCRC(t *testing.T) {
+	var js jsVecs
+	for _, bad := range []bool{false, true} {
+		for _, data := range [][]int{nil, {0x48, 0x69}} {
+			w := newTimeline(2e6)
+			w.Add(0, 500e-6)
+			pjdlFrame(w, 1, pjonPacket(5, 0, data, bad), 1e-3)
+			c := w.Codes()
+			if r := js.add(c, nil, 5e-7, nil, PJDL(c, 5e-7, LineCfg{})); r.OK == bad || strings.Contains(r.Text, "!") != bad {
+				t.Errorf("%d data bytes, end CRC wrong %v: ok %v %q", len(data), bad, r.OK, r.Text)
+			}
+		}
+	}
+	js.check(t)
+}
