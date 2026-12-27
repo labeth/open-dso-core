@@ -1389,6 +1389,9 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 		return decode.Result{}, 0, false, 0
 	}
 	c.searchOwn = c.autoSearch.Load()
+	if !c.snap().st.Running {
+		return c.findStopped(auto)
+	}
 	entry := c.snap().st.TdivSet()
 	defer c.failed(func() { c.setTdivNearest(entry) }) // no bus found, and the timebase as it was
 	res, sampleS, found, dec := c.detectOn(auto)
@@ -1407,6 +1410,48 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 		}
 	}
 	return r, s, ok, at
+}
+
+// stoppedPart is the samples of a stopped record's full-rate reading that are
+// searched, about its trigger: some tenths of a second of it, not its megasample.
+const stoppedPart = 1 << 16
+
+// stoppedWait bounds each of the two readings of a stopped record.
+const stoppedWait = 800 * time.Millisecond
+
+// findStopped is findBus on a stopped scope, whose record is all there is to
+// search: the record as a look reads it and, where the memory holds it finer than
+// that, a part of it at its own rate. No other timebase is tried - none brings a
+// capture, and each blanks the picture (AUTO's thirteen looks at them took half a
+// minute).
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) findStopped(auto AutoSource) (decode.Result, float64, bool, float64) {
+	all := func(*sample.Frame, bool) bool { return true }
+	dec := c.detectWith(true, true, all, auto, stoppedWait)
+	if c.weighEnvelope(&dec, all) {
+		return dec.res, dec.sampleS, true, 0
+	}
+	full := c.fullRateS()
+	if !c.searchDropped() && !(dec.sampleS > 0 && dec.sampleS <= 1.25*full) {
+		finer := func(f *sample.Frame, _ bool) bool { return !(dec.sampleS > 0) || f.SampleS < 0.75*dec.sampleS }
+		l := c.detectWith(false, true, finer, c.detectPart, stoppedWait)
+		if l.found && (l.sampleS <= 1.25*full || stands(l)) {
+			return l.res, l.sampleS, true, 0
+		}
+	}
+	return decode.Result{}, 0, false, 0
+}
+
+// detectPart is detectOnScreen on stoppedPart samples about the trigger.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) detectPart() (decode.Result, float64, bool) {
+	f := c.frameCopy(searchable)
+	if f == nil {
+		return decode.Result{}, 0, false
+	}
+	defer f.Release()
+	res := c.detectIn(framecalc.Part(f, int(f.TriggerAt)-stoppedPart/2, stoppedPart), c.busPair(f))
+	return res, f.SampleS, res.OK && res.Proto != "" && res.Proto != "off"
 }
 
 // namedFirst reports that the bus the first look named stands over the find
@@ -2253,6 +2298,9 @@ func (c *Controller) noBusNote(none string) string {
 	if !s.st.Running && c.linesOutrun() {
 		return none + ": the line changes faster than this stopped record's samples show - Run, a faster time/div, then again"
 	}
+	if !s.st.Running {
+		return none + " in this stopped record: Run, or stop at another time/div, then again"
+	}
 	return none
 }
 
@@ -2309,7 +2357,7 @@ func (c *Controller) smallSwing(auto bool) string {
 	}
 	note := ""
 	c.frameFn(func(f *sample.Frame) {
-		if f == nil || f.Len() <= 0 {
+		if f == nil || f.Len() <= 0 || averagedFlat(f) {
 			return
 		}
 		for ch := range c.nch {
@@ -2334,6 +2382,14 @@ func (c *Controller) smallSwing(auto bool) string {
 		}
 	})
 	return note
+}
+
+// averagedFlat reports a record so slow that its samples are the averages of many
+// (over a microsecond each): a fast signal of three divisions is a thread of
+// half a one in it, whose swing says nothing of the signal's.
+// TRLC-LINKS: REQ-DSO-214
+func averagedFlat(f *sample.Frame) bool {
+	return f.AcqDecim > 1 && f.Content != sample.PeakPairs && !f.Flags.Has(sample.Envelope) && f.SampleS > 1e-6
 }
 
 // codePercentile is the code below which a share q of a histogram's n counts lie.
@@ -2369,7 +2425,10 @@ func (c *Controller) offPanel(fn func()) {
 // frame-start trigger.
 // TRLC-LINKS: REQ-DSO-223
 func (c *Controller) foundBusNote(res decode.Result, sampleS, stepped float64, frame int) string {
-	note := c.readTimebase(res, sampleS, stepped, frame != 0)
+	note := ""
+	if c.snap().st.Running { // a stopped record stays as it is on screen
+		note = c.readTimebase(res, sampleS, stepped, frame != 0)
+	}
 	if l := c.detectLayer(res, 0); l != "" { // a layer the packets prove
 		note += "; layer " + l
 	}
@@ -2625,7 +2684,7 @@ func (c *Controller) detect(prev int) detectEnd {
 	locked := found && c.fillIn(res)
 	tdivNote, none := "", ""
 	frame := c.takeBusFrame()
-	if !locked {
+	if !locked && c.snap().st.Running {
 		c.setTdivNearest(entry)
 	}
 	if locked {
