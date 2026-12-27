@@ -996,13 +996,17 @@ func drawPlotStatus(sf Canvas, hud HUD, g shellGeo, over *overText) {
 	}
 }
 
+// curStep is far below the least step of a cursor, a share of the plot: what is
+// left of a sum of steps is no distance.
+const curStep = 1e-6
+
 // cursorReadout appends the cursors' readout: their time apart and its
 // reciprocal, or each shown channel's volts apart.
 // TRLC-LINKS: REQ-DSO-021, REQ-DSO-212, REQ-DSO-319
 func cursorReadout(b []byte, f *sample.Frame, hud HUD, m *Metrics) []byte {
 	if hud.CurType == 0 {
 		span := shownSpan(f, hud, m.DivsH)
-		dt := math.Abs(hud.CurX[0]-hud.CurX[1]) * span
+		dt := uimodel.Resolved(math.Abs(hud.CurX[0]-hud.CurX[1])*span, span*curStep)
 		b = append(b, "Δt "...)
 		b = appendQ(b, dt, "s", 3, false)
 		if dt > 0 {
@@ -1024,7 +1028,8 @@ func cursorReadout(b []byte, f *sample.Frame, hud HUD, m *Metrics) []byte {
 		b = append(b, "ΔV "...)
 		b = append(b, chanLongName(ch)...)
 		b = append(b, ' ')
-		b = appendQ(b, frac*hud.Ch[ch].VdivV*hal.ProbeFactor(hud.Ch[ch].Probe)*float64(m.DivsV), "V", 3, false)
+		full := hud.Ch[ch].VdivV * hal.ProbeFactor(hud.Ch[ch].Probe) * float64(m.DivsV)
+		b = appendQ(b, uimodel.Resolved(frac*full, full*curStep), "V", 3, false)
 	}
 	return b
 }
