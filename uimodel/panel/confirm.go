@@ -338,7 +338,7 @@ func (c *Controller) confirmView(s *sv) *wsview.Confirm {
 		}
 		v.Rows = append(v.Rows, wsview.ConfirmRow{Label: "Current", Value: si(s.st.TdivSet(), "s") + "/div"})
 		if cs.known {
-			v.Rows = append(v.Rows, wsview.ConfirmRow{Label: "Trigger", Value: cs.savedTrig})
+			v.Rows = append(v.Rows, wsview.ConfirmRow{Label: titleTrig, Value: cs.savedTrig})
 		}
 		v.Title = name
 		v.Help = fmt.Sprintf("Replace setup %02d with current settings? This discards the previous setup.", cs.slot)

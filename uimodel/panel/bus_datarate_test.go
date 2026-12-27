@@ -178,8 +178,12 @@ func TestProtocolChangeForgetsTheFrameLength(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-222
 func TestSlowRatesSurviveARestart(t *testing.T) {
 	for _, c := range []struct{ proto, baud, want int }{
-		{framecalc.ProtoMorse, 17, 17}, {framecalc.ProtoMorse, 8, 8}, {framecalc.ProtoDCF77, 1, 1},
-		{framecalc.ProtoMorse, 0, 17}, {framecalc.ProtoUART, 49, 115200}, {framecalc.ProtoCAN, -3, 500000},
+		{framecalc.ProtoMorse, 17, 17},
+		{framecalc.ProtoMorse, 8, 8},
+		{framecalc.ProtoDCF77, 1, 1},
+		{framecalc.ProtoMorse, 0, 17},
+		{framecalc.ProtoUART, 49, 115200},
+		{framecalc.ProtoCAN, -3, 500000},
 		{framecalc.ProtoUART, 50, 50},
 	} {
 		r := newViewRig(t)

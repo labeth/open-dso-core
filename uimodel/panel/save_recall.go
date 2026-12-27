@@ -312,13 +312,14 @@ func (c *Controller) saveSlot(n int) error {
 	var failed error
 	inline := !c.looping.Load()
 	err := c.saveSlotThen(n, func(err error) {
-		if errors.Is(err, settings.ErrNewer) {
+		switch {
+		case errors.Is(err, settings.ErrNewer):
 			err = fmt.Errorf("Setup %02d is of a newer version: kept", n) //nolint:staticcheck // a notice
 			c.toast(err.Error(), 4*time.Second)
-		} else if err != nil {
+		case err != nil:
 			err = fmt.Errorf("Setup %02d not saved: %s", n, cut(err.Error(), 70)) //nolint:staticcheck // a notice
 			c.toast(err.Error(), 4*time.Second)
-		} else {
+		default:
 			c.toast(fmt.Sprintf("Setup saved to slot %d", n), 1500*time.Millisecond)
 		}
 		if inline {

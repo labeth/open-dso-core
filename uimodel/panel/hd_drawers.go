@@ -108,7 +108,7 @@ const hdChosen = "chosen"
 
 // hdDrawerDefs are the drawers in no order; those of the channels follow.
 var hdDrawerDefs = map[string]*hdDrawerDef{
-	hdDrawTrigger: {title: "Trigger", colour: "trigger", pages: []string{"Type, level, mode", "Limits, holdoff"}},
+	hdDrawTrigger: {title: titleTrig, colour: "trigger", pages: []string{"Type, level, mode", "Limits, holdoff"}},
 	hdDrawTime:    {title: "Time and delay", colour: hdChosen, pages: []string{""}},
 	hdDrawAcquire: {title: "Acquire", colour: hdChosen, pages: []string{"Mode, memory", "Super-resolution", "Gate"}},
 	hdDrawTools:   {title: "Tools", colour: hdChosen, pages: []string{""}},
@@ -119,7 +119,7 @@ var hdDrawerDefs = map[string]*hdDrawerDef{
 	hdDrawXY:      {title: "X-Y", colour: hdChosen, sub: true, pages: []string{""}},
 	hdDrawSetups:  {title: "Setups", colour: hdChosen, sub: true, pages: []string{"1 to 5", "6 to 11", "12 to 17", "18 to 20"}},
 	hdDrawSystem:  {title: "System", colour: hdChosen, sub: true, pages: []string{""}},
-	hdDrawBus:     {title: "Bus", colour: "bus", pages: []string{"Protocol, lines", "Framing", "Trigger", "Layer", "Stream"}},
+	hdDrawBus:     {title: "Bus", colour: "bus", pages: []string{"Protocol, lines", "Framing", titleTrig, "Layer", "Stream"}},
 	hdDrawFFT:     {title: "FFT", colour: hdChosen, pages: []string{"Peaks", "Window, span", "Other views"}},
 	hdDrawBode:    {title: "Bode", colour: hdChosen, sub: true, pages: []string{""}},
 	hdDrawSound:   {title: "Sound", colour: hdChosen, sub: true, pages: []string{"Tuner", "Trace, envelope", "V/oct, drift", "Take"}},
@@ -231,7 +231,7 @@ var hdTriggerPlaces = []hdPlace{
 	also("trig.edge", hdDrawTrigger, 1, 3, "Slope", touchui.Choice, hdTrigSlope),
 	auto(hdRowLevel, hdDrawTrigger, 1, 4, "Trigger level"),
 	auto("trig.mode", hdDrawTrigger, 1, 5, "Mode"),
-	auto("trig.force", hdDrawTrigger, 1, 6, "Trigger"),
+	auto("trig.force", hdDrawTrigger, 1, 6, titleTrig),
 	typed("trig.pulse_when", hdDrawTrigger, 2, 1, "When the width is"),
 	typed("trig.pulse_min", hdDrawTrigger, 2, 2, "At least").as(hdKindAuto, hdLimitName),
 	typed("trig.pulse_max", hdDrawTrigger, 2, 3, "At most").as(hdKindAuto, hdLimitName),
@@ -526,7 +526,7 @@ var hdLabels = map[string]map[string]string{
 	hdRowType:          {"Pulse": "Pulse width", "I2C": "I²C", "Serial": "Bus bytes"},
 	hdRowProto:         {"I2C": "I²C", "Manch": "Manchester", "1553": "MIL-1553", "ARINC": "ARINC 429"},
 	"snd.page":         {"MODULATION": "Modulation", "ENVELOPE": "Envelope", "HARMONICS": "Harmonics", "V/OCT": "V/oct"},
-	"snd.trig_gate":    {"TRIG": "Trigger"},
+	"snd.trig_gate":    {"TRIG": titleTrig},
 	"bus.strip_format": {"Hex+String": "Both"},
 	hdRowWindow:        {"Rectangular": "Rect."}, // the plot says it in full
 }

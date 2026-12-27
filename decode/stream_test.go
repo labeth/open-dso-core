@@ -561,10 +561,14 @@ func TestStreamReadsAFrameAfterALongBreak(t *testing.T) {
 		gen    func(w *synth.Line, breakS float64)
 		dec    func(a []uint8, ss float64) Result
 	}{
-		{"lin", 30e-3, func(w *synth.Line, b float64) { synth.LINFrame(w, 19200, b*19200, 0x12, []int{0xA5, 0x5A}, false) },
-			func(a []uint8, ss float64) Result { return LIN(a, ss, LINCfg{Baud: 19200}) }},
-		{"dmx512", 120e-3, func(w *synth.Line, b float64) { synth.DMXPacket(w, b*1e6, 12, 0, []int{1, 2, 3, 0x80}) },
-			func(a []uint8, ss float64) Result { return DMX512(a, ss, DMXCfg{}) }},
+		{
+			"lin", 30e-3, func(w *synth.Line, b float64) { synth.LINFrame(w, 19200, b*19200, 0x12, []int{0xA5, 0x5A}, false) },
+			func(a []uint8, ss float64) Result { return LIN(a, ss, LINCfg{Baud: 19200}) },
+		},
+		{
+			"dmx512", 120e-3, func(w *synth.Line, b float64) { synth.DMXPacket(w, b*1e6, 12, 0, []int{1, 2, 3, 0x80}) },
+			func(a []uint8, ss float64) Result { return DMX512(a, ss, DMXCfg{}) },
+		},
 	} {
 		const ss = 1e-6
 		_, longest, quiet, _ := StreamTiming(c.proto, 0)
