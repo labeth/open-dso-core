@@ -1,0 +1,58 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
+// Faults of the page found by reading: each section holds one, in the page's own
+// functions run on a small stand-in for the rest.
+"use strict";
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const text = {};
+// TRLC-LINKS: REQ-DSO-023
+const src = (f) => text[f] || (text[f] = fs.readFileSync(f, 'utf8'));
+// between is a file's source from one text up to another.
+// TRLC-LINKS: REQ-DSO-023
+const between = (f, a, b) => { const s = src(f), i = s.indexOf(a), j = s.indexOf(b, i + 1); assert.ok(i >= 0 && j > i, `${f}: ${a} … ${b}`); return s.slice(i, j); };
+// func is one top-level function's source.
+// TRLC-LINKS: REQ-DSO-023
+const func = (f, name) => { const m = new RegExp(`^(?:async )?function ${name}\\([^]*?(?:\\n}\\n|}\\n(?=\\n|//|function))`, 'm').exec(src(f)); assert.ok(m, `${f}: ${name}`); return m[0]; };
+// page is a context with the files loaded and globals set.
+// TRLC-LINKS: REQ-DSO-023
+const page = (globals, ...code) => { const c = vm.createContext({ performance, Date, setTimeout, clearTimeout, AbortSignal, AbortController, console, ...globals }); for (const s of code) vm.runInContext(s, c); return c; };
+
+// frameOf is a stopped record of one channel's volts, taken at perCode volts a
+// code and drawn on divisions of cpd codes.
+// TRLC-LINKS: REQ-DSO-069
+function frameOf(volts, perCode, cpd, more = {}) {
+  const codes = Uint8Array.from(volts, (v) => Math.round(128 + v / perCode));
+  return { cols: codes.length, sample_s: 1e-6, dt_s: 1e-6, seq: 1, edge_frac: -1,
+    traces: [{ ch: 0, head: 0, tail: 0, codes, fmt: { storage: 'u8', frac: 0, min: 0, max: 255 }, scale: { zero: 128, codes_per_div: cpd, per_code_v: perCode, off_v: 0 } }], ...more };
+}
+
+// ---- the files of a stopped record hold it whole, also past the screen's edge
+{
+  const volts = Array.from({ length: 200 }, (_, i) => (i % 2 ? 2 : -2));
+  const { frameDisplay } = require('./binframe.js');
+  const f = frameDisplay(frameOf(volts, 0.04, 5)); // 1 V/div, now shown at 0.2 V/div
+  assert.ok(f.c1.every((v) => v >= 0 && v <= 256), 'the picture stops at the screen');
+  const { sigrokSeries } = require('./sigrok_export.js');
+  const s = sigrokSeries(f, [false]);
+  assert.deepEqual([Math.min(...s.ch[0].v), Math.max(...s.ch[0].v)].map((v) => +v.toFixed(6)), [-2, 2], 'sigrok, VCD and WAV');
+  const held = frameDisplay({ ...frameOf(volts, 0.04, 5), held: [[10, 20]] });
+  const g = sigrokSeries(held, [true]);
+  assert.ok(Number.isNaN(g.ch[0].v[10]) && Number.isNaN(g.ch[0].v[19]) && Math.abs(g.ch[0].v[20] - 2) < 1e-6, 'a gap stays one, inverted');
+  let out = '';
+  const h = {};
+  const c = page({ st: {}, frame: f, frozen: false,
+    // TRLC-LINKS: REQ-DSO-069
+    $: (id) => (h[id] = h[id] || {}), scopeName: () => 'x', chanNums: () => [1], exportInvert: () => [false], exportName: () => 'x', chanDisp: () => 1, exportFile: (n, t, d) => { out = d; }, frameLen: require('./decode.js').frameLen, toast() {} },
+  src('binframe.js'), 'function chanVpc(f,n){return f["vpc"+n];} function chanOff(){return 0;}', func('app_controls.js', 'expCsvPlan'), between('app_controls.js', '$("eCSV").onclick', '// ---- sigrok exports'));
+  c.frame = c.frameDisplay(frameOf(volts, 0.04, 5));
+  h.eCSV.onclick();
+  assert.deepEqual(out.trim().split('\n').slice(2, 4), ['0.000000e+0,-2.000000e+0', '1.000000e-6,2.000000e+0'], 'CSV');
+  // the spectrum and math of it, too
+  const m = page({ frame: c.frame, st: {}, view: {}, mathFn: 'c1+c1', mathMemo: {}, fftCh: {}, chanVpc: (x, n) => x['vpc' + n], chanOff: () => 0, chanArr: (x, n) => x['c' + n], chanInv: () => false, frameLen: (x) => x.c1.length },
+    src('binframe.js'), func('app_fft.js', 'gapFill'), func('app_draw.js', 'computeMathRaw'), 'function mathScale(){return 2;}');
+  m.frame = m.frameDisplay(frameOf(volts, 0.04, 5));
+  const filled = m.gapFill(m.frame.c1);
+  assert.equal(Math.max(...filled) - Math.min(...filled), 4 / 0.04 * 5, 'the spectrum');
+  assert.deepEqual(Array.from(m.computeMathRaw({ op: '+', a: 1, b: 1 })).slice(0, 2), [78, 178], 'math');
+}
+
+console.log("ALL PASS");

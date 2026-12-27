@@ -353,9 +353,9 @@ $("eCSV").onclick = () => {
   // 128)·vpc − off, whatever the scope's code format (a channel the frame
   // does not carry leaves its column empty)
   const nums = chanNums(), inv = exportInvert();
-  const cols = nums.map((k) => ({ k, a: frame["c" + k], vpc: chanVpc(frame, k), off: chanOff(frame, k), inv: inv[k - 1] }));
+  const cols = nums.map((k) => ({ k, a: wholeUnits(frame["c" + k]), vpc: chanVpc(frame, k), off: chanOff(frame, k), inv: inv[k - 1] }));
   // TRLC-LINKS: REQ-DSO-069
-  const toV = (code, vpc, off, inv) => (code === undefined || code < 0 ? "" : ((inv ? -1 : 1) * ((code - 128) * vpc - off)).toExponential(6));
+  const toV = (code, vpc, off, inv) => (code === undefined || Number.isNaN(code) ? "" : ((inv ? -1 : 1) * ((code - 128) * vpc - off)).toExponential(6));
   // Decimate huge arrays: a superres stack's K× fine grid is interpolation,
   // so exporting every point (>1M) means ~0.5 s of number-formatting for
   // sub-sample rows that carry no new data. Cap at ~131072 rows — beyond the

@@ -114,8 +114,10 @@ function sigrokSeries(frame, inv) {
   const n = frame["c" + nums[0]].length;
   const dt = frame.dt_s > 0 ? frame.dt_s : (frame.col_span_s || 0) / n;
   if (!(dt > 0 && isFinite(dt))) return null;
+  // the record itself, past the screen's edge too (binframe.js)
+  const whole = typeof wholeUnits === "function" ? wholeUnits : require("./binframe.js").wholeUnits;
   const chans = nums.filter((k) => frame["c" + k].length === n)
-    .map((k) => ["CH" + k, frame["c" + k], frame["vpc" + k] || 1 / 25, frame["off" + k + "_v"] || 0, k]);
+    .map((k) => ["CH" + k, whole(frame["c" + k]), frame["vpc" + k] || 1 / 25, frame["off" + k + "_v"] || 0, k]);
   // A peak-detect frame holds (min, max) per bucket, not samples in time
   // order: its falling-edge buckets read high-low-high-low, a false pulse at
   // every edge for PulseView's decoders. Export the bucket midpoints instead,
@@ -127,7 +129,7 @@ function sigrokSeries(frame, inv) {
     const v = new Float64Array(m);
     for (let i = 0; i < m; i++) {
       const a = pd ? codes[2 * i] : codes[i], b = pd ? codes[2 * i + 1] : a;
-      v[i] = a < 0 || b < 0 ? NaN : sign * (((a + b) / 2 - 128) * vpc - off);
+      v[i] = Number.isNaN(a + b) ? NaN : sign * (((a + b) / 2 - 128) * vpc - off);
     }
     return { name, v, inverted: sign < 0 };
   });

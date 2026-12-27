@@ -354,12 +354,12 @@ function computeMathRaw(p) {
     for (let i = 0; i < n; i++) out[i] = (src[i] < 0) ? -1 : clip(res[i]);
     return out;
   }
-  const a = chanArr(frame, p.a), b = chanArr(frame, p.b);
+  const a = wholeUnits(chanArr(frame, p.a)), b = wholeUnits(chanArr(frame, p.b));
   if (!a || !b) return null;
   const v1 = chanVpc(frame, p.a), v2 = chanVpc(frame, p.b), o1 = chanOff(frame, p.a), o2 = chanOff(frame, p.b);
   const scale = mathScale() / 25, s1 = chanInv(p.a) ? -1 : 1, s2 = chanInv(p.b) ? -1 : 1; // the volts shown
   for (let i = 0; i < n; i++) {
-    if (!(a[i] >= 0) || !(b[i] >= 0)) { out[i] = -1; continue; }
+    if (Number.isNaN(a[i] + b[i])) { out[i] = -1; continue; }
     const x = s1*((a[i]-128)*v1-o1);
     const y = s2*((b[i]-128)*v2-o2);
     let volts;
