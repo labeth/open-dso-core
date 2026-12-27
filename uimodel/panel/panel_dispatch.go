@@ -295,7 +295,11 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 		}
 		// Offset step is 0.2 displayed div per accel-step on every detent;
 		// positive steps raise the trace. A fixed 20 DAC codes was 0.2 div at
-		// 1 V/div but 2 div at 2 mV/div and 0.02 div at 10 V/div.
+		// 1 V/div but 2 div at 2 mV/div and 0.02 div at 10 V/div. The offset
+		// is the input's: of a trace shown upside down it goes the other way.
+		if c.upsideDown(ch) {
+			dir = -dir
+		}
 		v := c.fe.OffsetReqV(ch) + float64(dir*steps)*panelOffsetStepDiv*c.fe.VdivV(ch)
 		c.lv.SetOffset(ch, v)
 		c.sayHiddenKnob(ch)
