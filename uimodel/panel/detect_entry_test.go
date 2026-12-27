@@ -5,6 +5,7 @@ package panel
 import (
 	"math"
 	"math/rand/v2"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/framecalc"
+	"github.com/labeth/open-dso-core/instrument"
 	"github.com/labeth/open-dso-core/sample"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
 )
@@ -49,7 +51,6 @@ func repeatedI2C(clock, gap float64) []*edgeWave {
 // TRLC-LINKS: REQ-DSO-214
 func averagedRig(t *testing.T, waves []*edgeWave, tdiv float64) (*Controller, *averagedEng) {
 	t.Helper()
-	const points = 20480
 	_, base, fe := newC(t)
 	eng := &averagedEng{fakeEng: base}
 	c := newCtl(eng, fe, testTdivs, tdiv, t.Logf)
@@ -57,9 +58,14 @@ func averagedRig(t *testing.T, waves []*edgeWave, tdiv float64) (*Controller, *a
 	r := rand.New(rand.NewPCG(7, 1))
 	c.SetFrameSource(func(fn func(*sample.Frame)) {
 		tdiv := eng.Snapshot().TdivS
-		dt := max(2e-9, 10*tdiv/points)
+		points := 20480
+		dt := max(2e-9, 10*tdiv/float64(points))
+		decim := int(dt / 2e-9)
+		if eng.raw.Load() && eng.fineS > 0 {
+			points, dt = 200000, eng.fineS
+		}
 		t0 := r.Float64() * waves[0].Period
-		f := sample.Frame{WinPoints: points, SampleS: dt}
+		f := sample.Frame{WinPoints: points, SampleS: dt, AcqDecim: decim}
 		for ch, w := range waves {
 			codes := make([]uint8, points)
 			for i, x := range w.mean(t0, dt, 5e-9, points) {
@@ -81,13 +87,26 @@ func averagedRig(t *testing.T, waves []*edgeWave, tdiv float64) (*Controller, *a
 type averagedEng struct {
 	*fakeEng
 	leased atomic.Bool
+	raw    atomic.Bool  // a full-rate lease runs
+	fineS  float64      // the sample interval the memory holds under one, 0: the view's
+	sets   atomic.Int32 // the times the timebase was set
 }
 
 // TRLC-LINKS: REQ-DSO-214
 func (e *averagedEng) LeaseSampleView(d time.Duration) { e.leased.Store(d > 0) }
 
 // TRLC-LINKS: REQ-DSO-214
-func (e *averagedEng) LeaseDecodeView(d time.Duration) { e.leased.Store(d > 0) }
+func (e *averagedEng) LeaseDecodeView(d time.Duration) {
+	e.leased.Store(d > 0)
+	e.raw.Store(d > 0)
+}
+
+// SetTdiv counts the settings.
+// TRLC-LINKS: REQ-DSO-214
+func (e *averagedEng) SetTdiv(tdiv float64) (instrument.Timebase, bool) {
+	e.sets.Add(1)
+	return e.fakeEng.SetTdiv(tdiv)
+}
 
 // BUS's Auto-detect row names what the AUTO key names, from any timebase: a
 // 200 kHz I2C bus that sends message after message, 4 us between them, was SPI
@@ -128,5 +147,46 @@ func TestSlowFindOfAFasterBusIsWithdrawn(t *testing.T) {
 	i2c := look{found: true, sampleS: 12.2e-6, res: decode.Result{OK: true, Proto: "i2c", SPB: 20.5, Roles: decode.Roles{ChA: 0, ChB: 1}}}
 	if c.fasterThan(i2c) {
 		t.Error("a 4 kHz I2C bus is withdrawn")
+	}
+}
+
+// Auto-detect on a stopped scope searches the stopped record, in about a second,
+// at its own rate where the memory holds more than the view: the time/div stays,
+// and with no bus in it the answer says what would show one, not that a signal
+// its samples average flat is too small.
+// TRLC-LINKS: REQ-DSO-214
+func TestDetectOnAStoppedScopeKeepsTheRecord(t *testing.T) {
+	for _, q := range []struct {
+		name  string
+		tdiv  float64
+		fineS float64
+		found bool
+	}{
+		{"fast SPI averaged away", 50e-3, 0, false},
+		{"and at 10 ms/div", 10e-3, 0, false},
+		{"held finer in the memory", 1e-3, 32e-9, true},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			c, eng := averagedRig(t, pausedSPI(1e6, 20e-6, 0x4b), q.tdiv)
+			c.detectSync = false
+			eng.fineS = q.fineS
+			eng.SetRunning(false)
+			sets, t0 := eng.sets.Load(), time.Now()
+			c.runDetect()
+			took := time.Since(t0)
+			s := c.snap()
+			if n := eng.sets.Load() - sets; n != 0 || s.st.TdivSet() != q.tdiv {
+				t.Errorf("%s: the time/div was set %d times, now %g", q.name, n, s.st.TdivSet())
+			}
+			if took > 2*time.Second {
+				t.Errorf("%s: %v", q.name, took)
+			}
+			if found := s.decProto == framecalc.ProtoSPI; found != q.found || !q.found && s.decProto != framecalc.ProtoOff {
+				t.Errorf("%s: protocol %d (%q)", q.name, s.decProto, s.ui.notice)
+			}
+			if !q.found && (!strings.Contains(s.ui.notice, "Run") || !strings.Contains(s.ui.notice, "time/div")) {
+				t.Errorf("%s: says %q", q.name, s.ui.notice)
+			}
+		})
 	}
 }

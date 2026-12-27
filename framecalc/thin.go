@@ -53,20 +53,27 @@ func Thin(f *sample.Frame, samples int) *sample.Frame {
 
 // Head is the first n samples of f, f itself where it holds no more.
 // TRLC-LINKS: REQ-DSO-214
-func Head(f *sample.Frame, n int) *sample.Frame {
+func Head(f *sample.Frame, n int) *sample.Frame { return Part(f, 0, n) }
+
+// Part is the n samples of f from sample from on, or its last n where it holds
+// fewer after that; f itself where it holds no more than n.
+// TRLC-LINKS: REQ-DSO-214
+func Part(f *sample.Frame, from, n int) *sample.Frame {
 	if f == nil || n < 32 || n >= Valid(f) {
 		return f
 	}
+	from = min(max(from, 0), Valid(f)-n)
 	v := *f
 	v.Traces = make([]sample.Trace, len(f.Traces))
 	for i := range f.Traces {
 		t := &f.Traces[i]
 		v.Traces[i] = sample.Trace{Ch: t.Ch, Format: sample.Format8, Valid: n, Scale: t.Scale, CodesPerDiv: t.CodesPerDiv8(), Probe: t.Probe}
-		if c := codes8(f, i); len(c) >= n {
-			v.Traces[i].Codes8 = c[:n]
+		if c := codes8(f, i); len(c) >= from+n {
+			v.Traces[i].Codes8 = c[from : from+n]
 		}
 	}
 	v.Flags.Set(sample.Precision, false)
+	v.TriggerAt -= float64(from)
 	v.Depth, v.Details, v.Match = n, nil, nil
 	return &v
 }
