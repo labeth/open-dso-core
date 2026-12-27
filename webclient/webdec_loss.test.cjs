@@ -113,5 +113,18 @@ const through = (b) => new DataView(b).getUint32(8, true);
   await run('wdPost(true)');
   assert.equal(s.frames.length, 0);
   assert.equal(s.losses.length, 1);
+  // the refusal of the session before, come late, ends none of the next one
+  let refuse;
+  answer = () => (refuse ? { ok: true, status: 204 } : new Promise((r) => { refuse = () => r({ ok: false, status: 409 }); }));
+  c.replies = [5, 6, 6].map((session, k) => ({ buf: { hdr: { ...hdr, session, active: true, next: k, lag: 0 }, chunks: [chunk(1600 + 160 * k, 10)] } }));
+  c.asked = 0;
+  c.late = () => { if (refuse) refuse(); };
+  run(`webdecParse = (b) => b; wd.sess = null; wd.stat = null; wd.on = true; wd.posting = false; wd.refused = false; wd.postAt = -1e6; wd.retryAt = 0;
+    wdFetchWords = async () => { if (++asked === 3) setTimeout(late, 20); return replies.shift() || new Promise(() => { wd.on = false; }); }`);
+  const loop = run('wdLoop(++wd.gen)');
+  for (let k = 0; k < 200 && run('asked') < 4; k++) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual([run('wd.stat.session'), run('wd.stat.words')], [6, 20], "the new session began again after its first words");
+  void loop;
   console.log("ok");
 })().catch((e) => { console.error(e); process.exit(1); });
