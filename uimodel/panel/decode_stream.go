@@ -93,7 +93,7 @@ func (c *Controller) runStream(again bool) {
 		return
 	}
 	if refused != "" {
-		stopWait(s)
+		stopWait(s, nil)
 		s.Refuse(refused)
 		return
 	}
@@ -136,7 +136,7 @@ func (c *Controller) runStream(again bool) {
 				}
 				cancel()
 			}
-			stopWait(s)
+			stopWait(s, current)
 		}
 		front := streamFront(c.snap())
 		if !c.streaming() || !current() {
@@ -180,7 +180,7 @@ func (c *Controller) runStream(again bool) {
 		// quickly) ends first: Start is refused while one is starting, and that
 		// one then stops as the Off asked, leaving Stream On with none running.
 		tStop := time.Now()
-		stopWait(s)
+		stopWait(s, current)
 		if d := time.Since(tStop); d > 50*time.Millisecond {
 			c.logf("panel: stream: the stream before took %v to end", d.Round(time.Millisecond))
 		}
@@ -639,14 +639,15 @@ func (c *Controller) stopStream() {
 
 // stopWait ends a stream for live captures or another stream (its record is
 // not shown: End, where the stream has it) and waits (bounded) for its end:
-// one still starting ends at its first read.
+// one still starting ends at its first read. wanted, when given, says that this
+// end still holds: a stream that a newer start has begun is not its to stop.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
-func stopWait(s Stream) {
+func stopWait(s Stream, wanted func() bool) {
 	stop := s.Stop
 	if e, ok := s.(interface{ End() }); ok {
 		stop = e.End
 	}
-	for end := time.Now().Add(30 * time.Second); s.Active() && time.Now().Before(end); {
+	for end := time.Now().Add(30 * time.Second); s.Active() && time.Now().Before(end) && (wanted == nil || wanted()); {
 		stop()
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -657,27 +658,32 @@ func stopWait(s Stream) {
 // TRLC-LINKS: REQ-DSO-018
 func (c *Controller) leaveStream() {
 	c.mu.Lock()
-	s := c.stream
+	s, gen := c.stream, c.streamGen
 	c.mu.Unlock()
 	if s == nil || !s.Active() {
-		c.endStream()
+		c.endStream(gen)
 		return
 	}
-	c.offPanel(c.endStream)
+	c.offPanel(func() { c.endStream(gen) })
 }
 
-// endStream ends stream mode's stream and resumes live captures. The engine
+// endStream ends stream mode's stream, start gen's (streamGen), and resumes live
+// captures; a newer start ends the one before it itself. The engine
 // ends a stream stopped, its record on the display, so RUN waits for that
 // end: a RUN before it leaves the scope stopped (the packets frozen on the
 // stream's record after the Stream view, "Trigger on it" or DEFAULT SETUP
 // from a stream).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
-func (c *Controller) endStream() {
+func (c *Controller) endStream(gen int) {
 	c.mu.Lock()
 	s := c.stream
 	c.mu.Unlock()
 	if s != nil {
-		stopWait(s)
+		stopWait(s, func() bool {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return c.streamGen == gen
+		})
 	}
 	if !c.streaming() { // Stream on again meanwhile: its own start stops the scope
 		c.eng.SetRunning(true)
@@ -713,7 +719,7 @@ func (c *Controller) syncStream(wait bool) {
 	c.mu.Lock()
 	want := c.ui.ws == wsview.Bus && c.ui.busStream && serialProto(c.decProto) && c.stream != nil &&
 		!c.ui.busDetecting && !c.autosetBusy
-	was := c.decMode == decModeStream
+	was, gen := c.decMode == decModeStream, c.streamGen
 	c.decMode = decModeView
 	if want {
 		c.decMode = decModeStream
@@ -723,7 +729,7 @@ func (c *Controller) syncStream(wait bool) {
 	case want && !was:
 		c.startStream()
 	case !want && was && wait:
-		c.endStream()
+		c.endStream(gen)
 	case !want && was:
 		c.leaveStream()
 	}
