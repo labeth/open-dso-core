@@ -357,7 +357,8 @@ func turnsEveryBit(burst []edge, d *sliced) bool {
 }
 
 // sameLine reports two channels that carry one signal: nearly every edge of
-// either has the other's beside it, the same way.
+// either has the other's beside it, the same way: within a quarter of a run where a
+// run is a few samples, for a quadrature encoder's lines are half a run apart.
 // TRLC-LINKS: REQ-DSO-018
 func sameLine(a, b *sliced) bool {
 	if !a.ok || !b.ok || len(a.edges) < 4 || 10*len(a.edges) < 9*len(b.edges) || 10*len(b.edges) < 9*len(a.edges) {
@@ -365,15 +366,16 @@ func sameLine(a, b *sliced) bool {
 	}
 	runs := make([]float64, 0, len(a.edges))
 	for k := 1; k < len(a.edges); k++ {
-		runs = append(runs, float64(a.edges[k].i-a.edges[k-1].i))
+		runs = append(runs, a.edges[k].x-a.edges[k-1].x)
 	}
-	near := max(1, 0.1*medianOf(runs))
+	usual := medianOf(runs)
+	near := min(max(1, 0.1*usual), 0.25*usual)
 	beside, at := 0, 0
 	for _, e := range a.edges {
-		for at < len(b.edges) && float64(e.i-b.edges[at].i) > near {
+		for at < len(b.edges) && e.x-b.edges[at].x > near {
 			at++
 		}
-		if at < len(b.edges) && math.Abs(float64(e.i-b.edges[at].i)) <= near && e.dir == b.edges[at].dir {
+		if at < len(b.edges) && math.Abs(e.x-b.edges[at].x) <= near && e.dir == b.edges[at].dir {
 			beside++
 			at++
 		}

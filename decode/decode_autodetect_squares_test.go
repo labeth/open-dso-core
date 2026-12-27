@@ -243,3 +243,33 @@ func TestAutodetectNamesNoSDQOnDataInBursts(t *testing.T) {
 		}
 	}
 }
+
+// Two lines half a run apart, an encoder's that turns steadily, are two signals
+// however few samples a run is; a line and its copy, a noise apart, are one.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestAnEncodersLinesAreNotOneSignal(t *testing.T) {
+	for _, run := range []float64{2, 2.7, 3.3, 4, 6, 9.5, 20, 100} { // samples
+		line := func(shift, noise float64) []uint8 {
+			out := make([]uint8, int(60*run))
+			for i := range out {
+				var sum float64 // the converter's mean over the sample
+				for k := range 16 {
+					if _, f := math.Modf((float64(i) + float64(k)/16 + shift*run + 4*run) / (2 * run)); f < 0.5 {
+						sum += 1. / 16
+					}
+				}
+				out[i] = uint8(60 + 130*sum + noise*float64(i*7919%5-2))
+			}
+			return out
+		}
+		a, copied := sliceChannel(line(0, 1), 0, false), sliceChannel(line(0, -1), 0, false)
+		for _, shift := range []float64{0.5, -0.5} {
+			if b := sliceChannel(line(shift, -1), 0, false); sameLine(&a, &b) {
+				t.Errorf("%g samples a run: lines %g of a run apart are one signal", run, shift)
+			}
+		}
+		if !sameLine(&a, &copied) {
+			t.Errorf("%g samples a run: a line and its copy are two signals", run)
+		}
+	}
+}
