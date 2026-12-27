@@ -1100,6 +1100,13 @@ func (s *soundSvc) action(name string) error {
 		s.mu.Lock()
 		if n := len(s.voct); n > 0 {
 			s.voct = s.voct[:n-1]
+	if b.N == 0 || b.First > gateOn || slices.ContainsFunc(b.Gaps, func(at uint64) bool { return at > gateOn }) {
+		s.mu.Lock()
+		s.adsr, s.adsrWhy = adsrDone, "the stream broke off during the note: arm again"
+		s.adsrRes, s.adsrEnv = sound.ADSR{Why: s.adsrWhy}, nil
+		s.mu.Unlock()
+		return
+	}
 		}
 		s.mu.Unlock()
 	case "voct_clear":
