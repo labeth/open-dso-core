@@ -129,6 +129,20 @@
     if (performance.now() < swallow) { e.preventDefault(); e.stopPropagation(); swallow = 0; }
   }, true);
 
+  // whenLetGo runs stop once, when any finger is lifted or taken away, wherever
+  // that is told, and when the page loses the screen: what runs on while a button
+  // is held never outlives the hold. A second finger on the button, or a call
+  // taken with the finger down, sends the button no pointerup of its own. A
+  // button that hears its own finger (holdButton) has lostOnly.
+  const holds = new Map();
+  // TRLC-LINKS: REQ-DSO-220
+  function whenLetGo(stop, lostOnly) { holds.set(stop, !!lostOnly); }
+  // TRLC-LINKS: REQ-DSO-220
+  const letGo = (lost) => { for (const [stop, lostOnly] of [...holds]) if (lost || !lostOnly) { holds.delete(stop); stop(); } };
+  for (const ev of ["pointerup", "pointercancel"]) window.addEventListener(ev, () => letGo(false), true);
+  for (const ev of ["blur", "pagehide"]) window.addEventListener(ev, () => letGo(true));
+  doc.addEventListener("visibilitychange", () => letGo(true));
+
   // press makes a button act on the click its tap (or Enter / Space) makes:
   // a pressed look while the finger is down, a tap tick, and an optional long
   // press (that click is then swallowed). o: {onTap, onLong, haptic}.
@@ -138,7 +152,7 @@
     // TRLC-LINKS: REQ-DSO-220
     const stop = () => { if (timer) { clearTimeout(timer); timer = 0; } el.classList.remove("down"); };
     el.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (timer || (e.pointerType === "mouse" && e.button !== 0)) return; // a second finger starts nothing
       long = false;
       x0 = e.clientX; y0 = e.clientY;
       el.classList.add("down");
@@ -152,6 +166,7 @@
           haptic("long");
           o.onLong(e);
         }, LONG_MS);
+        whenLetGo(stop);
       }
     });
     el.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - x0, e.clientY - y0) > SLOP) stop(); });
@@ -196,7 +211,7 @@
       if (held && done) done();
     };
     b.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (timer || (e.pointerType === "mouse" && e.button !== 0)) return; // a second finger starts nothing
       reps = 0;
       b.classList.add("down");
       // TRLC-LINKS: REQ-DSO-220
@@ -208,6 +223,7 @@
         timer = setTimeout(again, 110);
       };
       timer = setTimeout(again, 450);
+      whenLetGo(stop);
     });
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, stop);
     b.addEventListener("click", (e) => {
@@ -232,6 +248,8 @@
     if (o.sub !== undefined) b.appendChild(h("span", { class: "sub", text: o.sub }));
     let timer = 0, done = false, active = false;
     // TRLC-LINKS: REQ-DSO-220
+    const lost = () => end(false);
+    // TRLC-LINKS: REQ-DSO-220
     const start = () => {
       if (b.disabled || active) return;
       active = true; done = false;
@@ -242,6 +260,7 @@
         haptic("confirm");
         o.onConfirm();
       }, ms);
+      whenLetGo(lost, true);
     };
     // TRLC-LINKS: REQ-DSO-220
     const end = (explain) => {
@@ -253,7 +272,7 @@
     };
     b.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse" && e.button !== 0) return; start(); });
     b.addEventListener("pointerup", () => end(true));
-    b.addEventListener("pointercancel", () => end(false));
+    b.addEventListener("pointercancel", lost);
     b.addEventListener("pointerleave", () => end(false));
     b.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); start(); } });
     b.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); end(true); } });
