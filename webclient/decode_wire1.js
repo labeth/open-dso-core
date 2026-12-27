@@ -172,7 +172,7 @@ function crc8PJON(b) {
 
 // pjonFields mirrors decode_wire1.go pjonFields.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-253
-function pjonFields(o, b, fx, dt) {
+function pjonFields(o, b, fx, dt, cut) {
   // TRLC-LINKS: REQ-DSO-018, REQ-DSO-253
   const put = (i, txt, bad) => {
     let kind = "data";
@@ -213,7 +213,7 @@ function pjonFields(o, b, fx, dt) {
     else if (i === b.length - 1) bad = !complete || !endOK;
     put(i, (i === 0 ? "RX" : "") + hex2(b[i]), bad);
   }
-  return metaOK && complete && endOK;
+  return metaOK && (complete && endOK || cut && b.length < length);
 }
 
 // decodePJDL mirrors decode_wire1.go DecodePJDL.
@@ -248,8 +248,8 @@ function decodePJDL(codes, colTimeS, cfg) {
   const o = wireOut(S.n);
   let good = false, frame = [], fx = [], inFrame = false;
   // TRLC-LINKS: REQ-DSO-018, REQ-DSO-253
-  const flush = () => {
-    if (inFrame && frame.length) good = pjonFields(o, frame, fx, dt) || good;
+  const flush = (cut) => {
+    if (inFrame && frame.length) good = pjonFields(o, frame, fx, dt, cut) || good;
     inFrame = false; frame = []; fx = [];
   };
   let lastEnd = 0;
@@ -265,7 +265,7 @@ function decodePJDL(codes, colTimeS, cfg) {
     const h = highFrom(x);
     if (!h) break;
     if (!pjdlIn(us(h.b - h.a), pad)) { x = h.b; continue; }
-    if (inFrame && h.a - lastEnd > idle) flush();
+    if (inFrame && h.a - lastEnd > idle) flush(false);
     let pads = 1, e = h.b;
     while (pads < 3) {
       const n2 = highFrom(e);
@@ -273,7 +273,7 @@ function decodePJDL(codes, colTimeS, cfg) {
       pads++; e = n2.b;
     }
     if (pads === 3) {
-      flush();
+      flush(false);
       inFrame = true;
       o.add(h.a, e + dt, "", "sof", 0, false);
       x = e; lastEnd = e + dt;
@@ -285,7 +285,7 @@ function decodePJDL(codes, colTimeS, cfg) {
     else o.add(e + dt, e + 9 * dt, hex2(v), "data", v, true);
     x = e + 9 * dt; lastEnd = e + 9 * dt;
   }
-  flush();
+  flush(S.n - lastEnd <= idle);
   if (!o.spans.length) return fail("pjdl", "no PJDL frame");
   const res = { ok: good, proto: "pjdl", spans: o.spans, text: o.toks.join(" "), bytes: o.units,
     meta: { threshold: S.threshold, spb: dt, baud: Math.round(1e6 / data), frameBits: mode } };

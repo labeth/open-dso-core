@@ -535,13 +535,13 @@ func decodePJDL(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 	var frame []int
 	var fx []float64
 	inFrame := false
-	flush := func() {
+	flush := func(cut bool) {
 		if !inFrame || len(frame) == 0 {
 			inFrame = false
 			frame, fx = nil, nil
 			return
 		}
-		good = pjonFields(o, frame, fx, dt) || good
+		good = pjonFields(o, frame, fx, dt, cut) || good
 		inFrame = false
 		frame, fx = nil, nil
 	}
@@ -571,7 +571,7 @@ func decodePJDL(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 			continue
 		}
 		if inFrame && a-lastEnd > idle {
-			flush()
+			flush(false)
 		}
 		// a pad: three in a row (each with one data time of low after it)
 		// open a frame; the data bits follow the last pad's zero
@@ -584,7 +584,7 @@ func decodePJDL(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 			pads, e = pads+1, d
 		}
 		if pads == 3 {
-			flush()
+			flush(false)
 			inFrame = true
 			o.add(a, e+dt, "", kindSOF, 0, false)
 			x, lastEnd = e, e+dt
@@ -604,7 +604,7 @@ func decodePJDL(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 		}
 		x, lastEnd = e+9*dt, e+9*dt
 	}
-	flush()
+	flush(float64(S.n)-lastEnd <= idle)
 	if len(o.spans) == 0 {
 		return Result{Proto: protoPJDL, Error: "no PJDL frame"}
 	}
@@ -619,9 +619,10 @@ func decodePJDL(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 }
 
 // pjonFields adds a PJON frame's bytes (starting at fx, each nine data
-// times): true when it is whole and both its CRCs check.
+// times): true when it is whole and both its CRCs check, or its header's does
+// and the record ends before the frame (cut).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-253
-func pjonFields(o *wireOut, b []int, fx []float64, dt float64) bool {
+func pjonFields(o *wireOut, b []int, fx []float64, dt float64, cut bool) bool {
 	put := func(i int, txt string, bad bool) {
 		kind := kindData
 		if bad {
@@ -685,7 +686,7 @@ func pjonFields(o *wireOut, b []int, fx []float64, dt float64) bool {
 		}
 		put(i, txt, bad)
 	}
-	return metaOK && complete && endOK
+	return metaOK && (complete && endOK || cut && len(b) < length)
 }
 
 // DSI decodes DSI (Digital Serial Interface) lighting frames (sigrok's
