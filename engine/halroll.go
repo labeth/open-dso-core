@@ -158,7 +158,7 @@ func (c *HALCycle) rollStep(ctx context.Context) bool {
 		c.sayRoll(plan.Instead)
 	}
 	if !r.running { //nolint:nestif // one start, with what its failure leads to
-		if time.Now().Before(r.retryAt) {
+		if c.sessionStarting() || time.Now().Before(r.retryAt) {
 			c.idle(ctx)
 			return true
 		}
@@ -359,10 +359,9 @@ func (c *HALCycle) rollDrain(ctx context.Context) {
 	for time.Now().Before(end) {
 		lctx, cancel := context.WithDeadline(ctx, end)
 		b, err := r.st.Lease(lctx)
-		ended := lctx.Err() // before cancel: the lease's own deadline, or the loop's end
 		cancel()
 		if err != nil {
-			if ctx.Err() == nil && ended == nil {
+			if streamFailed(ctx, err) {
 				c.captureFailed(failRead, "roll", err)
 				c.rollStop() // the stream ended under us: started again, the view kept
 				r.retryAt = time.Now().Add(100 * time.Millisecond)
@@ -370,17 +369,38 @@ func (c *HALCycle) rollDrain(ctx context.Context) {
 			return
 		}
 		c.out.good()
-		r.add(b, c.rollScale, time.Now())
 		for i, ch := range r.chans {
 			if ch < len(c.cur.Channels) {
-				r.probes[i] = c.cur.Channels[ch].Probe
+				r.probeNow(b, i, c.cur.Channels[ch].Probe)
 			}
 		}
+		r.add(b, c.rollScale, time.Now())
 		r.st.Release(b)
 		if r.fresh && time.Since(r.pubAt) >= rollPublishEvery {
 			return
 		}
 	}
+}
+
+// probeNow takes block b's channel i as behind a probe of factor probe: the
+// volts kept, at the tip of the probe before, are brought to its tip. A block
+// that still states the scale of the one before was captured before the change.
+// TRLC-LINKS: REQ-DSO-010
+func (r *halRoll) probeNow(b hal.StreamBlock, i int, probe float64) {
+	was := r.probes[i]
+	if was > 0 && probe > 0 && was != probe {
+		if i < len(b.Scales) && b.Scales[i].PerCode > 0 && b.Scales[i] == r.scales[i] {
+			return
+		}
+		k := probe / was
+		for j := range r.volts[i] {
+			r.volts[i][j] *= float32(k)
+		}
+		r.scales[i].PerCode *= k
+		r.scales[i].OffsetV *= k
+		r.fresh = true
+	}
+	r.probes[i] = probe
 }
 
 // add appends a block's samples to the view in volts, keeping the newest

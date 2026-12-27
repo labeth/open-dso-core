@@ -674,6 +674,9 @@ func (c *Controller) frameTriggerAt(m busMsgs) (note string, lead float64, own b
 	if armed {
 		return msg, 0, false
 	}
+	if c.searchDropped() {
+		return "", 0, false
+	}
 	if s.decProto == framecalc.ProtoUART {
 		if w := uartIdle(m); w > 0 {
 			c.idleTrigger(s.decChA, w, !s.decInv)
@@ -698,6 +701,9 @@ func (c *Controller) frameTriggerAt(m busMsgs) (note string, lead float64, own b
 		if g := c.measureSlower(m, m.featureS, func(g busMsgs) bool { return g.startW > 0 }); g.startW > 0 {
 			m.startW, m.startLead, m.startHigh = g.startW, g.startLead, g.startHigh
 		}
+		if c.searchDropped() {
+			return "", 0, false
+		}
 	}
 	if w := m.startW; w > 0 {
 		c.idleTrigger(s.decChA, w, m.startHigh)
@@ -721,6 +727,7 @@ func (c *Controller) serialFrameStart(s *sv) (note, refused string, armed bool) 
 	}
 	p := se.SerialConfig()
 	user := !defaultMatch(p) && (s.decProto != framecalc.ProtoUART || s.decLayer != layerSBUS || !sbusStart(p))
+	was := c.eng.Snapshot()
 	msg, ok := c.serialFrameTrigger(s, p)
 	if !ok {
 		return "", "", false
@@ -728,7 +735,14 @@ func (c *Controller) serialFrameStart(s *sv) (note, refused string, armed bool) 
 	if user {
 		return msg, "", true
 	}
-	if refused = c.serialRefusal(); refused == "" {
+	refused = c.serialRefusal()
+	if c.searchDropped() { // the board's word did not come: the trigger from before
+		se.SetSerialParams(p)
+		se.SetSerialMode(was.SerialMode)
+		c.eng.SetTrigType(was.TrigType)
+		return "", "", false
+	}
+	if refused == "" {
 		return msg, "", true
 	}
 	return "", refused, false
@@ -951,6 +965,9 @@ func (c *Controller) measureSlower(m busMsgs, featureS float64, want func(busMsg
 	looked := new(sample.Frame) // the record decoded last, held while it is read
 	defer func() { looked.Release() }()
 	for _, t := range tds {
+		if c.searchDropped() {
+			return m // the timebase is put back
+		}
 		if t <= prev*1.001 {
 			continue
 		}
@@ -1077,6 +1094,7 @@ func sessionOf(res decode.Result, sampleS float64) float64 {
 // the search measured it). It returns what the notice adds.
 // TRLC-LINKS: REQ-DSO-223
 func (c *Controller) frameBus(featureS float64, auto bool, session float64) string {
+	const stopped = "stopped before the trigger was set"
 	m := c.measureMsgs()
 	// A UART's frame start is the idle between its messages: a screen that
 	// does not show it as longer than a message's own high times (no idle
@@ -1095,8 +1113,14 @@ func (c *Controller) frameBus(featureS float64, auto bool, session float64) stri
 	if auto {
 		m.featureS = featureS
 	}
+	if c.searchDropped() { // no setting changes after the key that ended it
+		return stopped
+	}
 	m.longest = max(m.longest, session)
 	note, lead, own := c.frameTriggerAt(m)
+	if c.searchDropped() {
+		return choose(note != "", note, stopped)
+	}
 	c.levelOnBus(m)
 	if own {
 		m.lead = lead // a pulse on the line fires where it ends

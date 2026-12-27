@@ -1155,6 +1155,9 @@ func (c *Controller) autoSweepLook(stop chan struct{}, pass int, td float64) (m 
 	}
 	// whole records, not the roll view's chunks with their gaps
 	e, leased := c.eng.(searchViewLeaser)
+	if leased {
+		defer e.LeaseSearchView(0) // cancelled too: the live view is back at once
+	}
 	for k := 0; k < sparseLooks && missing(); k++ {
 		if leased {
 			e.LeaseSearchView(searchLease)
@@ -1163,9 +1166,6 @@ func (c *Controller) autoSweepLook(stop chan struct{}, pass int, td float64) (m 
 			return m, false, false
 		}
 		m, _ = c.measureChans()
-	}
-	if leased {
-		e.LeaseSearchView(0)
 	}
 	return m, false, true
 }
@@ -1664,7 +1664,7 @@ func (c *Controller) verifyTrigLevel(stop chan struct{}, computed float64, of *m
 		if !c.waitFrame(stop) {
 			return false
 		}
-		if at := c.shownV(src, v); c.trigFiring() && at > of.Vmin+idleBand*of.Vpp && at < of.Vmax-idleBand*of.Vpp {
+		if c.trigFiring() && v > of.Vmin+idleBand*of.Vpp && v < of.Vmax-idleBand*of.Vpp {
 			fires = append(fires, v)
 		}
 	}
@@ -2588,8 +2588,9 @@ func nearestLadderStep(l []vstep, target float64) int {
 	return best
 }
 
-// trigScanLevels is verifyTrigLevel's scan: ten levels at the probe tip
-// across the trigger source's screen (-4.5 to +4.5 div about the offset).
+// trigScanLevels is verifyTrigLevel's scan: ten levels at the probe tip, as
+// the screen shows them (an inverted channel's mirrored), across the trigger
+// source's screen (-4.5 to +4.5 div about the offset).
 // Ten steps across a fixed window of the level DAC were 0.88 V apart, 88 div
 // at 10 mV/div.
 // TRLC-LINKS: REQ-DSO-137
@@ -2602,7 +2603,7 @@ func (c *Controller) trigScanLevels() []float64 {
 	levels := make([]float64, 0, 10)
 	for i := range 10 {
 		v := (float64(i)-4.5)*vdiv - off // BNC volts at this screen height
-		levels = append(levels, v*probe)
+		levels = append(levels, c.shownV(src, v*probe))
 	}
 	return levels
 }

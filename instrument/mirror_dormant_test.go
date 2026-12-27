@@ -35,12 +35,12 @@ func TestInvertTurnsTheTriggeredChannelsValuesOnly(t *testing.T) {
 	}
 }
 
-// The slope trigger's levels are ordered, a zero one too.
+// The slope trigger's levels are ordered, also with the upper one asked for as 0.
 // TRLC-LINKS: REQ-DSO-011
 func TestSlopeLevelsAreOrdered(t *testing.T) {
 	m := New(State{Channels: make([]hal.Channel, 2)}, nil)
 	m.SetSlopeParams(.8, 0, 100, 0, 0)
-	if q := m.State().Qual; q.SlopeLo != 0 || q.SlopeHi != .8 || q.SlopeMinNs != 100 || q.SlopeMaxNs != 0 {
+	if q := m.State().Qual; q.SlopeLo != MinLevelFrac || q.SlopeHi != .8 || q.SlopeMinNs != 100 || q.SlopeMaxNs != 0 {
 		t.Errorf("levels %g and %g, times %g and %g", q.SlopeLo, q.SlopeHi, q.SlopeMinNs, q.SlopeMaxNs)
 	}
 }

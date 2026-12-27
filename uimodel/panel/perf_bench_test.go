@@ -524,7 +524,7 @@ func BenchmarkTokensOf(b *testing.B) {
 // TRLC-LINKS: REQ-DSO-013
 func TestTokensOfHex(t *testing.T) {
 	p := engine.SerialParams{Bytes: []int{0, 0x5, 0xAB, 0xFF, -1, 0x1FF}}
-	if got := strings.Join(tokensOf(p), " "); got != "00 05 AB FF FF FF" { //nolint:dupword // the expected tokens repeat a clamped byte
+	if got := strings.Join(tokensOf(p), " "); got != "00 05 AB FF FF 1FF" { //nolint:dupword // a byte below zero reads FF, a unit wider than a byte stands whole
 		t.Errorf("bytes: %q", got)
 	}
 	p = engine.SerialParams{Pattern: []engine.PatternElem{{Kind: 2, Value: 0xA0, Mask: 0xf0}, {Kind: 2, Value: 0x0C, Mask: 0x0f}, {Kind: 2, Value: 0x3E, Mask: 0xff}}}

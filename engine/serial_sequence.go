@@ -3,6 +3,8 @@
 package engine
 
 import (
+	"math"
+
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/hal/prototrig"
 )
@@ -168,6 +170,12 @@ func startWithin(elems []PatternElem, state []int, at int) {
 // counts only data in transactions whose address and direction match.
 // TRLC-LINKS: REQ-DSO-013
 func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
+	return matchSequence(sp, p, math.MinInt)
+}
+
+// matchSequence is MatchSequence's first match that opens after sample after.
+// TRLC-LINKS: REQ-DSO-013
+func matchSequence(sp []decode.Span, p SerialParams, after int) (bool, int) {
 	elems := PatternOf(p)
 	if len(elems) == 0 {
 		return false, -1
@@ -233,7 +241,7 @@ func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
 				continue
 			}
 			kind = PatternStart // a frame opens: a start element matches here
-		case "addr":
+		case spanAddr:
 			if p.Proto != SerI2C {
 				continue
 			}
@@ -249,7 +257,7 @@ func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
 					state[k] = -1
 				}
 			}
-			if at := state[len(elems)-1]; at >= 0 {
+			if at := state[len(elems)-1]; at >= 0 && sp[at].I0 > after {
 				return true, sp[at].I0
 			}
 			continue
@@ -260,20 +268,8 @@ func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
 			reset()
 			continue
 		}
-		for k := len(elems) - 1; k >= 0; k-- {
-			e := elems[k]
-			ok := e.Kind == kind && (kind != PatternData || ((s.Val|command)^e.Value)&e.Mask == 0)
-			start := i
-			if k > 0 {
-				start = state[k-1]
-			}
-			if ok && start >= 0 {
-				state[k] = start
-			} else {
-				state[k] = -1
-			}
-		}
-		if at := state[len(elems)-1]; at >= 0 && (p.Proto != SerI2C || kind != PatternStart) {
+		advance(elems, state, kind, s.Val|command, i)
+		if at := state[len(elems)-1]; at >= 0 && sp[at].I0 > after && (p.Proto != SerI2C || kind != PatternStart) {
 			if !qualify {
 				return true, sp[at].I0
 			}
@@ -286,4 +282,23 @@ func MatchSequence(sp []decode.Span, p SerialParams) (bool, int) {
 		return finish()
 	}
 	return false, -1
+}
+
+// advance takes span i, of kind and with value val, into the partial matches of
+// elems: state[k] is the span the match that ends at element k begins with.
+// TRLC-LINKS: REQ-DSO-013
+func advance(elems []PatternElem, state []int, kind, val, i int) {
+	for k := len(elems) - 1; k >= 0; k-- {
+		e := elems[k]
+		ok := e.Kind == kind && (kind != PatternData || (val^e.Value)&e.Mask == 0)
+		start := i
+		if k > 0 {
+			start = state[k-1]
+		}
+		if ok && start >= 0 {
+			state[k] = start
+		} else {
+			state[k] = -1
+		}
+	}
 }

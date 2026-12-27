@@ -600,10 +600,15 @@ func (s *soundSvc) latest(e soundEngine, n, ch int) ([]float64, engine.SoundBloc
 	// After a gap only what follows it is one signal.
 	if k := len(b.Gaps); k > 0 {
 		cut := int(b.Gaps[k-1] - b.First) //nolint:gosec // G115: a gap lies inside the block (its samples)
-		return s.x[cut:], b
+		return after(s.x, cut), b
 	}
 	return s.x, b
 }
+
+// after is x from sample cut on: none of a channel the stream does not carry (it
+// is off), whose x is empty.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-300
+func after(x []float64, cut int) []float64 { return x[min(max(cut, 0), len(x)):] }
 
 // readTuner reads the pitch of the tuned channel and feeds the strip, the
 // strobe, the drift log and the V/oct table.

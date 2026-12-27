@@ -30,6 +30,9 @@ func rawFrame(ctx context.Context, c *Client, since uint64) (*sample.Frame, erro
 	return frameOfWire(b)
 }
 
+// maxTraces is the most channels a frame may name: more than any scope has.
+const maxTraces = 16
+
 // frameOfWire is a served raw frame as a sample frame: one trace per channel,
 // in channel order.
 // TRLC-LINKS: REQ-DSO-295
@@ -42,6 +45,9 @@ func frameOfWire(b []byte) (*sample.Frame, error) {
 	f := &sample.Frame{SampleS: h.SampleS, TriggerAt: h.TriggerAt, Seq: h.Seq}
 	n := 0
 	for _, t := range wf.Traces {
+		if t.Ch < 0 || t.Ch >= maxTraces {
+			return nil, fmt.Errorf("a trace of channel %d", t.Ch)
+		}
 		for len(f.Traces) <= t.Ch {
 			f.Traces = append(f.Traces, sample.Trace{Ch: len(f.Traces)})
 		}

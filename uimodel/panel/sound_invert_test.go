@@ -74,6 +74,7 @@ func TestSoundGateOfAnInvertedChannel(t *testing.T) {
 	c := newCtl(e, &fakeFE{idx: [2]int{8, 8}}, testTdivs, 500e-6, t.Logf)
 	c.SetInverter(&flips{false, true})
 	c.SetSoundSettings(SoundSettings{A4: 440, Ref: "dbu", Cycles: 2, Gate: 1, GateV: 1.5, Page: soundPageADSR})
+	c.snd.lcdWS = true // SOUND shows on the LCD
 	now := time.Now()
 	e.run(c, 300*time.Millisecond, &now)
 	if err := c.SoundAction("adsr_arm"); err != nil {
@@ -87,14 +88,14 @@ func TestSoundGateOfAnInvertedChannel(t *testing.T) {
 	}
 }
 
-// ringEng is soundEng whose ring has lost what lies before a sample.
-type ringEng struct {
+// lostRingEng is soundEng whose ring has lost what lies before a sample.
+type lostRingEng struct {
 	*soundEng
 	first uint64
 }
 
 // TRLC-LINKS: REQ-DSO-268
-func (e *ringEng) SoundRead(from uint64, n int, q1, q2 []uint16) engine.SoundBlock {
+func (e *lostRingEng) SoundRead(from uint64, n int, q1, q2 []uint16) engine.SoundBlock {
 	return e.soundEng.SoundRead(max(from, e.first), n, q1, q2)
 }
 
@@ -103,7 +104,7 @@ func (e *ringEng) SoundRead(from uint64, n int, q1, q2 []uint16) engine.SoundBlo
 // TRLC-LINKS: REQ-DSO-268
 func TestSoundEnvelopeAfterAGapHasNoNumbers(t *testing.T) {
 	tone := func(t float64) float64 { return 2 * math.Exp(-math.Mod(t, 1)*4) * math.Sin(2*math.Pi*330*t) }
-	e := &ringEng{soundEng: newSoundEng([2]func(float64) float64{tone, tone}, 6)}
+	e := &lostRingEng{soundEng: newSoundEng([2]func(float64) float64{tone, tone}, 6)}
 	c := newCtl(e, &fakeFE{idx: [2]int{8, 8}}, testTdivs, 500e-6, t.Logf)
 	e.next = int(5 * e.fs)
 	e.first = uint64(3 * e.fs)

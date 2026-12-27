@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
@@ -206,6 +207,7 @@ type memory struct {
 	Goroutines    int     `json:"goroutines"`
 	FrameRequests int32   `json:"frame_requests"` // open now: about one a page
 	HandlerPanics uint64  `json:"handler_panics"`
+	ProgramFaults uint64  `json:"program_faults"` // of the program's own goroutines, which goes on
 	LongServed    uint64  `json:"long_served"`
 	LongRefused   uint64  `json:"long_refused"`
 	Short         bool    `json:"short"`             // of memory: what can wait is refused
@@ -219,11 +221,12 @@ func (s *Server) hMemory(w http.ResponseWriter, _ *http.Request) {
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	w.Header().Set("Cache-Control", "no-store")
+	kept, _ := faults.Seen()
 	m := memory{
 		HeapInUse: ms.HeapInuse, HeapAlloc: ms.HeapAlloc, HeapSys: ms.HeapSys, HeapReleased: ms.HeapReleased, Sys: ms.Sys,
 		NextGC: ms.NextGC, Limit: debug.SetMemoryLimit(-1), TotalAlloc: ms.TotalAlloc,
 		NumGC: ms.NumGC, GCPauseMS: float64(ms.PauseTotalNs) / 1e6, Goroutines: runtime.NumGoroutine(),
-		FrameRequests: s.frameRequests.Load(), HandlerPanics: s.panics.Load(), LongServed: s.longServed.Load(), LongRefused: s.longRefused.Load(),
+		FrameRequests: s.frameRequests.Load(), HandlerPanics: s.panics.Load(), ProgramFaults: kept, LongServed: s.longServed.Load(), LongRefused: s.longRefused.Load(),
 		Short: s.short(), MemoryRefused: s.memRefused.Load(),
 	}
 	if s.records != nil {

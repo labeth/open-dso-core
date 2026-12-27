@@ -17,6 +17,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/labeth/open-dso-core/faults"
 )
 
 const (
@@ -101,7 +103,9 @@ func Start(h Handler, register bool, logf func(string, ...any)) (*Server, int, e
 			logf("vxi11: portmap registration failed: %v (clients cannot GETPORT)", err)
 		}
 	}
-	go ServeConns(ln, "VXI-11", maxConns, logf, func(c net.Conn) { (&conn{c: c, srv: s}).serve() })
+	faults.Keeper{Logf: logf}.Go("scpi: VXI-11", func() {
+		ServeConns(ln, "VXI-11", maxConns, logf, func(c net.Conn) { (&conn{c: c, srv: s}).serve() })
+	})
 	return s, port, nil
 }
 

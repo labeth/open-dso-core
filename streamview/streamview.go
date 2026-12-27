@@ -14,6 +14,7 @@ import (
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/decodedlines"
 	"github.com/labeth/open-dso-core/engine"
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/streamwire"
 )
@@ -130,7 +131,8 @@ func (c *Controller) StartNoted(p engine.SerialParams, trig engine.StreamTrigger
 	}
 	c.view.State, c.view.Note = Streaming, ""
 	c.cancel, c.done = cancel, make(chan struct{})
-	go c.run(ctx, id, c.done) // a STOP pressed while starting is in stopReq
+	done := c.done
+	faults.Keeper{Logf: c.logf}.Go("the decoded stream", func() { c.run(ctx, id, done) }) // a STOP pressed while starting is in stopReq
 	return nil
 }
 
@@ -173,6 +175,17 @@ func (c *Controller) stop(discard bool) {
 	}
 }
 
+// errFault is why a stream ended that a fault in the program ended.
+var errFault = errors.New("a fault in the scope's program ended the stream")
+
+// locked runs fn with the state held, and lets go of it whatever happens in fn.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-1101
+func (c *Controller) locked(fn func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fn()
+}
+
 // run follows the stream until the trigger, a STOP or a failure ends the
 // capture. With an isolated worker the worker builds the transcript and run
 // pulls finished lines (ADR-STREAM-LINES-IN-WORKER); otherwise it builds the
@@ -185,6 +198,15 @@ func (c *Controller) run(ctx context.Context, id ID, done chan struct{}) {
 		c.cancel()
 		c.done = nil
 		c.mu.Unlock()
+	}()
+	defer func() { // a fault fails the stream; the program goes on (faults.Keeper)
+		if r := recover(); r != nil {
+			c.locked(func() { c.view.State, c.view.Err = Failed, errFault.Error() })
+			defer panic(r)
+			end, cancelEnd := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancelEnd()
+			_ = c.src.EndDecodedCapture(end, id) // the board is let go of; what the record holds may be what failed
+		}
 	}()
 	_, lineMode, err := c.src.ReadDecodedLines(ctx, id, 0, false)
 	if err != nil {
@@ -208,9 +230,7 @@ func (c *Controller) run(ctx context.Context, id ID, done chan struct{}) {
 				c.finish(id, Failed, err, lineMode)
 				return
 			}
-			c.mu.Lock()
-			c.appendLocked(b)
-			c.mu.Unlock()
+			c.locked(func() { c.appendLocked(b) })
 			got, hint = len(b.Lines), b.TriggerHint
 		} else {
 			n, err := c.src.ReadDecodedBatchInto(ctx, id, buf)
@@ -218,10 +238,10 @@ func (c *Controller) run(ctx context.Context, id ID, done chan struct{}) {
 				c.finish(id, Failed, err, lineMode)
 				return
 			}
-			c.mu.Lock()
-			c.t.Add(buf[:n])
-			hint = c.t.TakeTriggerHint()
-			c.mu.Unlock()
+			c.locked(func() {
+				c.t.Add(buf[:n])
+				hint = c.t.TakeTriggerHint()
+			})
 			got = n
 		}
 		c.mu.Lock()
@@ -305,9 +325,7 @@ func (c *Controller) drainLines(ctx context.Context, id ID, past func(uint64) bo
 			break
 		}
 	}
-	c.mu.Lock()
-	c.appendLocked(b)
-	c.mu.Unlock()
+	c.locked(func() { c.appendLocked(b) })
 	return more
 }
 
@@ -326,9 +344,7 @@ func (c *Controller) drainEvents(ctx context.Context, id ID, buf []decodedlines.
 			break
 		}
 	}
-	c.mu.Lock()
-	c.t.Add(buf[:n])
-	c.mu.Unlock()
+	c.locked(func() { c.t.Add(buf[:n]) })
 	return more
 }
 

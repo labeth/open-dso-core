@@ -163,8 +163,8 @@ func tokensOf(p engine.SerialParams) []string {
 // hexUnit is a unit in two hex digits, or all it takes.
 // TRLC-LINKS: REQ-DSO-013
 func hexUnit(v int) string {
-	if v >= 0 && v <= 0xff {
-		return hexTok[v]
+	if v <= 0xff {
+		return hexTok[v&0xff]
 	}
 	return fmt.Sprintf("%X", v)
 }

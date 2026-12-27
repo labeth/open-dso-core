@@ -68,8 +68,8 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 			t = &f.Traces[i]
 		}
 	}
-	if t == nil || t.Valid < 2 || !(t.Scale.PerCode > 0) {
-		return true
+	if t == nil || t.Absent() || t.Valid < 2 || !(t.Scale.PerCode > 0) {
+		return true // the record holds nothing of the source (the one-channel mode's other channel)
 	}
 	// the samples about the index, the only ones the check and the
 	// placement look at (triggerRefineSpan)
@@ -100,13 +100,9 @@ func (c *HALCycle) placeEdge(f *sample.Frame, whole bool) bool {
 	rising := st.Levels.Slope != hal.Falling
 	envelope := f.Content == sample.PeakPairs || f.Flags.Has(sample.Envelope)
 	confirmed := confirmEdge(disc, q, hi-lo, at, level, rising, envelope, span)
-	if !confirmed && beyond {
+	if !confirmed && (beyond || slowEdge(t, int(f.TriggerAt), n, level, rising)) {
 		c.inst.NoteTrigger(false)
-		return true // it stays where the board fired: at the rail the record need not show the crossing
-	}
-	if !confirmed && slowEdge(t, int(f.TriggerAt), n, level, rising) {
-		c.inst.NoteTrigger(false)
-		return true // it stays where the board fired: the level is passed near it, with no one crossing
+		return true // it stays where the board fired: at the rail the record need not show the crossing, and a slow edge passes the level near it with no one crossing
 	}
 	if !confirmed && c.movedUnder(whole) {
 		return true // the settings moved under the capture: the next one tells

@@ -48,7 +48,12 @@ func stopsAuto(key string) bool { return key != KeyPrint && key != KeyHelp }
 
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-214
 func leavesSearch(key string) bool {
-	return key == KeyRunStop || key == KeySingle || key == KeyDefaultSetup || knobNames[key]
+	switch key {
+	case KeyRunStop, KeySingle, KeyDefaultSetup, KeyForce, KeySet50, KeyTrigLvlPush, KeyTrigAuto, KeyTrigNormal, KeyHorizPosPush,
+		KeyCh1, KeyCh2, KeyCh3, KeyCh4, KeyCh1PosPush, KeyCh2PosPush, KeyCh3PosPush, KeyCh4PosPush:
+		return true // it changes what the search reads
+	}
+	return knobNames[key]
 }
 
 // knobMoves reports a knob that only moves through what is open, a menu's rows
@@ -91,8 +96,8 @@ func (c *Controller) leaveKnob(name string) (busy bool) {
 }
 
 // leave ends AUTO or the search for a bus that key ends, before the key does
-// its own job. busy reports that AUTO still runs (the key does not end it, or
-// it did not end in time).
+// its own job. busy reports that AUTO still runs (the key does not end it), or
+// that it or the search did not end in time, which is said.
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-137, REQ-DSO-214, REQ-DSO-223
 func (c *Controller) leave(key string) (busy bool) {
 	c.mu.Lock()
@@ -104,8 +109,10 @@ func (c *Controller) leave(key string) (busy bool) {
 	if auto && !stopsAuto(key) || !auto && !leavesSearch(key) {
 		return auto
 	}
-	c.endWork()
-	return c.AutosetBusy()
+	if busy = c.endWork(); busy {
+		c.toast(errStillBusy.Error(), noticeFor)
+	}
+	return busy
 }
 
 // endWork ends AUTO and the search for a bus, and waits until the settings are
@@ -211,17 +218,30 @@ func (c *Controller) detectIn(f *sample.Frame, pair [2]int) decode.Result {
 	return res
 }
 
+// detectPair is the detection a look runs.
+var detectPair = framecalc.DetectPairStep
+
 // detectFor is detectIn on the whole of f, for at most d; ok is false without an
-// answer.
+// answer. The calculation may outlast it, so it holds the record itself: once
+// f is let go of, the acquisition writes its next record there.
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) detectFor(f *sample.Frame, pair [2]int, d time.Duration) (res decode.Result, ok bool) {
 	var left atomic.Bool
 	answer := make(chan decode.Result, 1)
-	go atSearchPriority(func() {
-		answer <- framecalc.DetectPairStep(f, "hex", pair, func() {
-			if left.Load() {
-				runtime.Goexit()
-			}
+	own := f
+	if f.Lasting || f.Store.Held() {
+		own = new(sample.Frame)
+		own.KeepFor(f, sample.HeldBySearch)
+	}
+	c.keeper().Go("a bus search", func() {
+		defer own.Release()
+		defer c.failed(func() { answer <- decode.Result{} })
+		atSearchPriority(func() {
+			answer <- detectPair(own, "hex", pair, func() {
+				if left.Load() {
+					runtime.Goexit()
+				}
+			})
 		})
 	})
 	defer left.Store(true)

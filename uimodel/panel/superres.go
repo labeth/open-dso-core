@@ -116,7 +116,7 @@ func (c *Controller) srSeeder() {
 // TRLC-LINKS: REQ-DSO-140
 func (c *Controller) srAutoGate() error {
 	c.mu.Lock()
-	active := c.srActive
+	active := c.srActive && c.srStopMode < srStopFPGA // the FPGA's stack has no gate
 	c.srManLo, c.srManHi = -1, -1
 	c.mu.Unlock()
 	if active {
@@ -132,6 +132,10 @@ func (c *Controller) srSetGate(end bool, v int) error {
 	if !c.srActive || c.srStack == nil {
 		c.mu.Unlock()
 		return errors.New("super-res is off")
+	}
+	if c.srStopMode >= srStopFPGA {
+		c.mu.Unlock()
+		return errors.New("the gate is the software stack's: the FPGA stacks about the edge")
 	}
 	if c.srManLo < 0 { // first edit: seed the manual gate from the auto gate
 		c.srManLo, c.srManHi, _ = c.srGate()
@@ -159,8 +163,47 @@ func (c *Controller) srRearm() {
 	c.srManLo, c.srManHi = -1, -1 // Channel/K change → auto gate for the new stack
 	c.mu.Unlock()
 	if active {
-		c.srKick()
+		c.srRestack()
 	}
+}
+
+// srRestack starts the stack over on the settings of now, where Stop on has it
+// stacked: in software or in the FPGA.
+// TRLC-LINKS: REQ-DSO-140, REQ-DSO-141
+func (c *Controller) srRestack() {
+	c.mu.Lock()
+	fpga := c.srStopMode >= srStopFPGA
+	c.mu.Unlock()
+	if !fpga {
+		c.srKick()
+		return
+	}
+	c.srCancel("")
+	if err := c.srFPGARun(); err != nil {
+		c.toast(err.Error(), 2400*time.Millisecond)
+	}
+}
+
+// srSetStop sets what ends the stacking, at its usual target. One under way in
+// software that the FPGA is to do now, or the other way round, starts over there:
+// the software's never meets a target in FPGA records.
+// TRLC-LINKS: REQ-DSO-140, REQ-DSO-141
+func (c *Controller) srSetStop(mode int) error {
+	c.mu.Lock()
+	was := c.srStopMode
+	c.srStopMode = clampInt(mode, 0, srStopFPGAMatch)
+	c.srStopVal = []float64{4, 500, 60, 20, 20}[c.srStopMode]
+	crossed := (was >= srStopFPGA) != (c.srStopMode >= srStopFPGA)
+	again := crossed && (c.srActive || c.srSeeding || c.srFPGABusy)
+	c.mu.Unlock()
+	if !again {
+		return nil
+	}
+	c.srCancel("")
+	if err := c.srArm(); err != nil {
+		c.toast(err.Error(), 2400*time.Millisecond) // the choice stands
+	}
+	return nil
 }
 
 // srFinding is the status while the record is searched for what to stack.
@@ -210,6 +253,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	var cols, winCols int
 	var seq uint64
 	var taken [2]sample.Trace
+	seeded := false
 	grab := func() {
 		c1, c2 = nil, nil
 		st := c.eng.Snapshot()
@@ -240,8 +284,13 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	// band), which the live ones it would be fed are not like: resume and
 	// seed from the first of those, as a running arm does.
 	if c1 != nil && cols*k > srSoftBinsMax && !c.eng.Snapshot().Running && c.srRunUntouched() {
-		stale := seq
+		stale, ran := seq, c.runReq.Load()
 		c.eng.SetRunning(true)
+		defer func() { // no stack came of it: stopped, as the user had it
+			if !seeded && c.runReq.Load() == ran {
+				c.eng.SetRunning(false)
+			}
+		}()
 		for n := 0; n < 60 && !c.ending(); n++ {
 			c.srLeaseRaw()
 			time.Sleep(50 * time.Millisecond)
@@ -254,9 +303,6 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 			}
 		}
 		grab()
-		if c1 == nil {
-			c.eng.SetRunning(false) // leave it stopped, as the user had it
-		}
 	}
 	if c1 == nil {
 		return fail("this record has no samples to stack: use a faster time/div")
@@ -325,6 +371,7 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 		c.running, c.single = true, false
 	}
 	c.mu.Unlock()
+	seeded = true
 	if resume {
 		c.eng.SetRunning(true)
 	}
@@ -354,7 +401,7 @@ func (c *Controller) srCancel(why string) {
 	c.mu.Lock()
 	if c.srFPGACancel != nil {
 		c.srFPGACancel()
-		c.srFPGACancel = nil
+		c.srFPGACancel, c.srFPGABusy = nil, false // the session itself ends later: one begun meanwhile is another
 		c.srFPGAGen++
 	}
 	if c.srStop != nil {
@@ -532,6 +579,8 @@ func (c *Controller) srLoop(stop chan struct{}, st *superres.Stack, span srSpan,
 			done = val > 0 && float64(st.Hits) >= val
 		case 2: // time (wall clock)
 			done = val > 0 && time.Since(t0).Seconds() >= val
+		default: // an FPGA mode came with a setup or an undo: no target of this stack's
+			done = true
 		}
 		if done {
 			c.srReachReview(st, fmt.Sprintf("done: %d stacked", st.Hits))

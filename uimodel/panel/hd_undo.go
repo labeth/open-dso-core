@@ -285,7 +285,7 @@ func (h *HD) restorePanel(was, will *hdSettings) {
 	stacks := c.srActive
 	c.mu.Unlock()
 	if a, b := &was.Panel, &will.Panel; stacks && (a.SuperGrid != b.SuperGrid || a.SuperOf != b.SuperOf) {
-		c.srKick() // it stacks for another grid or channel now
+		c.srRestack() // it stacks for another grid or channel now
 	}
 }
 

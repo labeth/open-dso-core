@@ -98,3 +98,45 @@ func TestHALScopeRollStreamIsTheBoards(t *testing.T) {
 		t.Fatal("a board without a roll stream took the preference")
 	}
 }
+
+// sessionStackBoard stacks, and has a bus stream of its own.
+type sessionStackBoard struct {
+	*stackBoard
+	s busStream
+}
+
+func (b *sessionStackBoard) Session() (hal.Session, bool) { return b.s, true }
+
+type busStream struct {
+	hal.Session
+	active, holds bool
+}
+
+func (s busStream) Active() bool     { return s.active }
+func (s busStream) HoldsImage() bool { return s.holds }
+
+// A stack asked for while a bus stream has the board, or is about to, is
+// refused with the reason: its image went in under the running stream.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-141
+func TestABusStreamKeepsTheStackOff(t *testing.T) {
+	for _, tc := range []struct{ active, holds bool }{{false, false}, {true, false}, {false, true}} {
+		m := instrument.New(instrument.State{Channels: make([]hal.Channel, 2)}, nil)
+		sb := &sessionStackBoard{stackBoard: &stackBoard{Board: halfake.New(halfake.Config{})}, s: busStream{active: tc.active, holds: tc.holds}}
+		fs, _ := NewHALScope(m, sb, "test").Engine().(fpgaStacker)
+		done := make(chan error, 1)
+		go func() {
+			_, err := fs.FPGAStack(context.Background(), superres.StackRequest{Records: 7})
+			done <- err
+		}()
+		for {
+			if w := m.TakeWork(); len(w) > 0 {
+				w[0](context.Background())
+				break
+			}
+		}
+		_, refused := hal.AsRefusal(<-done)
+		if want := tc.active || tc.holds; refused != want || (sb.runs == 0) != want {
+			t.Errorf("stream active %v, starting %v: refused %v, %d runs", tc.active, tc.holds, refused, sb.runs)
+		}
+	}
+}

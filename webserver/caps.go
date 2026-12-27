@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/webserver/wire"
 )
 
@@ -86,7 +87,8 @@ func (s *Server) hCaps(w http.ResponseWriter, r *http.Request) {
 // names an app started since: what a page held of the last one is gone),
 // "frame_ms" (the time between two pictures, which all pages share) and
 // "caps_gen" first
-// (and handler_panics, last_panic once a request ended in a panic) when the
+// (and handler_panics, last_panic once a request ended in a panic, and
+// program_faults, last_fault once a goroutine did) when the
 // scope serves caps (its own document must not carry those keys):
 // the page re-reads /api/caps when caps_gen moves. A scope without caps gets
 // its document encoded exactly as it is.
@@ -112,6 +114,13 @@ func (s *Server) writeStatus(w http.ResponseWriter, st any) {
 	out.WriteString(strconv.FormatInt(s.pace.now().Milliseconds(), 10))
 	out.WriteString(`,"caps_gen":`)
 	out.WriteString(strconv.FormatUint(cs.CapsGen(), 10))
+	if n, what := faults.Seen(); n > 0 { // of the program's own goroutines
+		b, _ := json.Marshal(what) // a string always encodes
+		out.WriteString(`,"program_faults":`)
+		out.WriteString(strconv.FormatUint(n, 10))
+		out.WriteString(`,"last_fault":`)
+		out.Write(b)
+	}
 	if n := s.panics.Load(); n > 0 {
 		out.WriteString(`,"handler_panics":`)
 		out.WriteString(strconv.FormatUint(n, 10))

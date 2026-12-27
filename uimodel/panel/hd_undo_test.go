@@ -33,6 +33,31 @@ func testHDUndoAndRedoAreExact(t *testing.T) {
 	at := []*hdSettings{r.h.settings()} // the settings after each step that is done
 	var ahead []*hdSettings             // and after those that are undone, nearest first
 	changed := 0
+	// The level lines follow the selected channel and stay where the picture has
+	// them: gone to the other channel and back, over a change of its scale, their
+	// volts are others, and no step of the list did it. They are compared with those
+	// of a state that no such way lies between.
+	hops, on, strict := 0, at[0].Panel.CursorOf, 0
+	hop := map[*hdSettings]int{at[0]: 0}
+	look := func() *hdSettings {
+		now := r.h.settings()
+		if now.Panel.CursorOf != on {
+			hops, on = hops+1, now.Panel.CursorOf
+		}
+		return now
+	}
+	same := func(want *hdSettings, when string) {
+		t.Helper()
+		now := look()
+		if hop[want] == hops {
+			strict++
+		} else {
+			like := *want
+			like.Panel.CursorV, like.Panel.CursorOf = now.Panel.CursorV, now.Panel.CursorOf
+			want = &like
+		}
+		r.same(want, when)
+	}
 	for i := 0; changed < 500 && i < 5000; i++ {
 		before := r.h.settings()
 		n := r.done()
@@ -71,8 +96,10 @@ func testHDUndoAndRedoAreExact(t *testing.T) {
 			if r.done() != n+1 && n < 100 {
 				t.Fatalf("%s changed %v in %d steps", what, d, r.done()-n)
 			}
-			at, ahead = append(at, r.h.settings()), nil
-		} else if r.done() != n {
+			now := look()
+			hop[now] = hops
+			at, ahead = append(at, now), nil
+		} else if look(); r.done() != n {
 			t.Fatalf("%s: a step %q without a change", what, r.step())
 		}
 		if rnd.IntN(8) > 0 {
@@ -86,7 +113,7 @@ func testHDUndoAndRedoAreExact(t *testing.T) {
 			r.h.undo()
 			ahead = append([]*hdSettings{at[len(at)-1]}, ahead...)
 			at = at[:len(at)-1]
-			r.same(at[len(at)-1], "Undo of "+step)
+			same(at[len(at)-1], "Undo of "+step)
 			if r.h.partly {
 				t.Fatalf("Undo of %s says that not all came back", step)
 			}
@@ -97,11 +124,14 @@ func testHDUndoAndRedoAreExact(t *testing.T) {
 			}
 			r.h.redo(1)
 			at, ahead = append(at, ahead[0]), ahead[1:]
-			r.same(at[len(at)-1], "Redo of "+r.step())
+			same(at[len(at)-1], "Redo of "+r.step())
 		}
 	}
 	if changed < 500 {
 		t.Errorf("only %d changes", changed)
+	}
+	if strict < 100 {
+		t.Errorf("the level lines were compared after %d of the undone and redone steps only", strict)
 	}
 }
 

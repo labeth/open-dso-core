@@ -36,8 +36,8 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 		c.input, c.ledSet = in, false
 	}
 	c.mu.Unlock()
-	c.looping.Store(true)             // the remote's changes now run on this goroutine
-	c.job(func() { c.snd.run(stop) }) // SOUND reads the audio stream while something needs it
+	c.looping.Store(true)               // the remote's changes now run on this goroutine
+	c.job(func() { c.soundKept(stop) }) // SOUND reads the audio stream while something needs it
 	defer c.looping.Store(false)
 
 	var events <-chan hal.InputEvent
@@ -50,33 +50,42 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 	hdTick, hdStopTicks := c.hdTicks()
 	defer hdStopTicks()
 	hdContacts := c.hdContacts()
-	for {
-		select {
-		case <-stop:
-			return
-		case fn := <-c.inject:
-			c.noteInput(false) // a remote input wakes the screen and still does its job
-			fn()               // API-injected button/knob, run on the panel goroutine
-			c.inputs.Add(1)
-		case ev, ok := <-events:
-			if !ok {
-				events = nil
-				continue
+	// A fault in a key or a tick costs that one: the panel goes on with the next.
+	c.keeper().Again("the panel", stop, func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case fn := <-c.inject:
+				c.noteInput(false) // a remote input wakes the screen and still does its job
+				fn()               // API-injected button/knob, run on the panel goroutine
+				c.inputs.Add(1)
+			case ev, ok := <-events:
+				if !ok {
+					events = nil
+					continue
+				}
+				c.Input(ev)
+				c.inputs.Add(1)
+			case <-hdContacts:
+				c.hd.Load().takeContacts()
+			case <-hdTick:
+				c.hd.Load().Tick()
+			case <-tick.C:
+				// Lamps follow engine-side changes (a SINGLE self-stopping, web/SCPI
+				// run toggles) within a tick, whatever the LCD render costs.
+				c.SyncLEDs()
+				c.checkPageStream()
+				c.checkStream()
 			}
-			c.Input(ev)
-			c.inputs.Add(1)
-		case <-hdContacts:
-			c.hd.Load().takeContacts()
-		case <-hdTick:
-			c.hd.Load().Tick()
-		case <-tick.C:
-			// Lamps follow engine-side changes (a SINGLE self-stopping, web/SCPI
-			// run toggles) within a tick, whatever the LCD render costs.
-			c.SyncLEDs()
-			c.checkPageStream()
-			c.checkStream()
 		}
-	}
+	})
+}
+
+// soundKept is SOUND's service until stop closes, begun again after a fault.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-1101
+func (c *Controller) soundKept(stop <-chan struct{}) {
+	c.keeper().Again("the sound analysis", stop, func() { c.snd.run(stop) })
 }
 
 // InputsDone counts the inputs Run has carried out: when it moved, the next
@@ -229,9 +238,10 @@ func (c *Controller) resyncInto(st *instrument.Stats) (vdiv [maxChans]float64, o
 	*st = c.eng.Snapshot()
 	c.mu.Lock()
 	c.running, c.norm, c.single = st.Running, st.Norm, st.Single // guarded — pushLEDs reads these
-	for i, t := range c.tdivs {                                  // the timebase asked for: one waiting for the next capture counts
+	// the timebase asked for: one waiting for the next capture counts
+	for i, t := range c.tdivs {
 		if ts := st.TdivSet(); ts > 0 && math.Abs(t-ts) <= t*1e-6 {
-			c.tdivIdx = i // the display's goroutine moves it too (noteTdivCap)
+			c.tdivIdx = i // guarded: the display's noteTdivCap writes it
 			break
 		}
 	}

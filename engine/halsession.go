@@ -29,10 +29,14 @@ var _ hal.SessionHost = sessionHost{}
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-018
 func (h sessionHost) SetRunning(on bool) { h.c.inst.SetRunning(on) }
 
-// YieldStreams ends the audio stream before a session takes the stream
-// path; it starts again once the session ends.
-// TRLC-LINKS: REQ-DSO-013, REQ-DSO-018, REQ-DSO-265
+// YieldStreams ends the audio stream and the roll view before a session takes
+// the stream path: ended after, their stop would halt the session's own
+// capture. They start again once the session ends.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-013, REQ-DSO-018, REQ-DSO-265
 func (h sessionHost) YieldStreams() {
+	if h.c.roll.running {
+		h.c.rollStop()
+	}
 	if h.c.snd.running {
 		h.c.soundStop()
 	}
@@ -63,6 +67,14 @@ func (c *HALCycle) serveSessions() {
 // sessionActive reports a session holding the acquisition.
 // TRLC-LINKS: REQ-DSO-013, REQ-DSO-018
 func (c *HALCycle) sessionActive() bool { return c.sess != nil && c.sess.Active() }
+
+// sessionStarting reports a session that has asked for the board and does not
+// hold it yet: its image is loaded, and no stream of the cycle's own may start
+// on another one meanwhile.
+// TRLC-LINKS: REQ-DSO-013, REQ-DSO-018
+func (c *HALCycle) sessionStarting() bool {
+	return c.sess != nil && !c.sess.Active() && c.sess.HoldsImage()
+}
 
 // sessionStep gives the pass to a session that holds the acquisition (the
 // cycle's own streams end first); a record a session ended on is read

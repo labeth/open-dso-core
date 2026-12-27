@@ -5,9 +5,10 @@ package vxi11srv
 import (
 	"errors"
 	"net"
-	"runtime/debug"
 	"sync/atomic"
 	"time"
+
+	"github.com/labeth/open-dso-core/faults"
 )
 
 const (
@@ -53,16 +54,11 @@ func ServeConns(ln net.Listener, name string, limit int32, logf func(string, ...
 		}
 		full = false
 		open.Add(1)
-		go func() {
+		faults.Keeper{Logf: logf}.Go("scpi: "+name+": a session", func() {
 			defer open.Add(-1)
 			defer func() { _ = c.Close() }()
-			defer func() {
-				if r := recover(); r != nil {
-					logf("scpi: %s: a session failed: %v\n%s", name, r, debug.Stack())
-				}
-			}()
 			serve(c)
-		}()
+		})
 	}
 }
 

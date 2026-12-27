@@ -293,6 +293,7 @@ type Controller struct {
 	detectSync     bool                   // tests: run the bus detection inline
 	searchMu       sync.Mutex             // one bus search at a time (findBus steps the timebase)
 	searchDrop     atomic.Bool            // the bus search under way is to end (dropSearch)
+	stuck          atomic.Bool            // a fault left the panel locked (Stuck)
 	autoSearch     atomic.Bool            // the next bus search is AUTO's own (runBusAuto)
 	searchOwn      bool                   // the running bus search is AUTO's own (guarded by searchMu)
 	decGen         uint64                 // counts the protocol settings (set, recalled, defaulted, locked): a search's result stands only if none came meanwhile

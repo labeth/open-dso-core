@@ -430,13 +430,15 @@ func (c *Controller) streamDecode(fresh bool, read AutoSource, current func() bo
 // the analog path still moves. A clock line was 42 codes high in the first
 // capture of a restarted SDS1000CML+ and in place 0.2 s later; the threshold
 // read off that capture lay above the line, and the stream read nothing for
-// as long as it ran. streamSettleMax bounds the wait, streamCodes is how far
-// two thresholds of a settled line lie apart at most.
+// as long as it ran. streamSettleMax bounds the wait, streamFresh that for one
+// capture, streamCodes is how far two thresholds of a settled line lie apart at
+// most.
 const (
-	streamSettle    = 150 * time.Millisecond
-	streamSettleMax = 2 * time.Second
-	streamCodes     = 4
+	streamSettle = 150 * time.Millisecond
+	streamCodes  = 4
 )
+
+var streamSettleMax, streamFresh = 2 * time.Second, freshWait // a loaded PC's tests wait longer
 
 // settledDecode is the decode (res at sampleS, read off the capture on
 // screen) once one of a capture streamSettle later slices the lines at the
@@ -448,7 +450,7 @@ func (c *Controller) settledDecode(res decode.Result, sampleS float64, read Auto
 		time.Sleep(streamSettle)
 		// the second capture published since is taken after it: the next one
 		// may have waited in the pipeline as long as the lines moved
-		for seq, last := c.frameSeq(), time.Now().Add(freshWait); c.frameSeq() < seq+2; time.Sleep(10 * time.Millisecond) {
+		for seq, last := c.frameSeq(), time.Now().Add(streamFresh); c.frameSeq() < seq+2; time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(last) || !current() {
 				return res, sampleS
 			}

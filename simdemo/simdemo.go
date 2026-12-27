@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/hal"
 	"github.com/labeth/open-dso-core/hal/keytable"
 	"github.com/labeth/open-dso-core/hal/simboard"
@@ -303,12 +304,12 @@ func Start(ctx context.Context, profileYAML []byte, d Demo, o Options) (*simboar
 		}
 		ready <- up{b, env}
 	}
-	go func() {
+	faults.Keeper{Logf: o.Logf}.Go("the demo", func() {
 		if o.Ended != nil {
 			defer o.Ended()
 		}
 		done <- Run(ctx, profileYAML, d, o)
-	}()
+	})
 	select {
 	case u := <-ready:
 		return u.b, u.env, nil
