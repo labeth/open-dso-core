@@ -463,6 +463,7 @@ func TestLooksAtPartOfABusNameIt(t *testing.T) {
 		{"manchester", "cml", 20e-6, 9},
 		{"manchester", "800", 10e-6, 28},
 		{"manchester", "800", 20e-6, 85},
+		{"stepper", "cml", 50e-3, 100},
 	} {
 		bus, err := synth.Make(synth.Variants(q.proto)[0], 0)
 		if err != nil {
