@@ -192,11 +192,15 @@ func busTraffics() []busTraffic {
 		bus := "," + rate + ",3.3,1.65,data=" + data + ",idle=" + idle
 		return map[int]string{0: "spi.clk" + bus, 1: "spi.mosi" + bus}
 	}
+	swapped := func(l map[int]string) map[int]string { return map[int]string{0: l[1], 1: l[0]} }
 	list := []busTraffic{
 		{"I2C without a pause", i2c("0"), framecalc.ProtoI2C}, // the STOP and START take half a clock each
 		{"I2C 7 us apart", i2c("2e-6"), framecalc.ProtoI2C},
 		{"SPI of 0x55", spi("200000", "100e-6", "5555555555555555"), framecalc.ProtoSPI},
 		{"SPI of 0xAA", spi("200000", "100e-6", "aaaaaaaaaaaaaaaa"), framecalc.ProtoSPI},
+		{"SPI of 0x55, its clock on CH2", swapped(spi("200000", "100e-6", "5555555555555555")), framecalc.ProtoSPI},
+		{"SPI of 0xAA, its clock on CH2", swapped(spi("200000", "100e-6", "aaaaaaaaaaaaaaaa")), framecalc.ProtoSPI},
+		{"a clock in bursts alone", map[int]string{0: "spi.clk,200000,3.3,1.65,data=5555555555555555,idle=100e-6", 1: "dc,0,0,0"}, framecalc.ProtoOff},
 		{"SPI 1 MHz", spi("1e6", "20e-6", "48692055aa0ff00a"), framecalc.ProtoSPI},
 		{"SPI holding an SWD transfer", spi("1e6", "20e-6", "6c27ddb86b626969"), framecalc.ProtoSPI},
 		{"SPI holding two", spi("1e6", "20e-6", "97069008912959a9"), framecalc.ProtoSPI},

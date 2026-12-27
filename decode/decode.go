@@ -274,6 +274,16 @@ func ShortestRun(codes []uint8) int {
 	return run
 }
 
+// EdgeCount is the edges of a line, 0 for one that holds a level.
+// TRLC-LINKS: REQ-DSO-214
+func EdgeCount(codes []uint8) int {
+	s := sliceChannel(codes, 0, false)
+	if !s.ok {
+		return 0
+	}
+	return len(s.edges)
+}
+
 // MedianRun is the middle one of the runs between a line's edges, in samples; 0
 // for a line of under eight edges.
 // TRLC-LINKS: REQ-DSO-214

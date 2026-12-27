@@ -1456,7 +1456,7 @@ func (c *Controller) detectPart() (decode.Result, float64, bool) {
 // What a name rests on, the weakest first.
 const (
 	evidenceChance = iota // SWD's transfers without two that hold (decode.SWDProven): one message in twelve of another bus's holds one
-	evidenceGuess         // a byte or two, or an SPI clock whose idle level no pause showed
+	evidenceGuess         // a byte or two, an SPI clock whose idle level no pause showed, or two lines that turn by turns
 	evidenceFrames        // the bus's own structure
 	evidenceChecks        // its frames' checks or a handshake (framedFind)
 )
@@ -1469,7 +1469,7 @@ func evidence(res decode.Result) int {
 		return evidenceChecks
 	case res.Proto == "swd":
 		return evidenceChance
-	case scantFind(res) || res.Proto == "spi" && res.Roles.ModeGuess:
+	case scantFind(res) || res.Proto == "quad" || res.Proto == "spi" && res.Roles.ModeGuess:
 		return evidenceGuess
 	}
 	return evidenceFrames
@@ -1481,30 +1481,43 @@ func evidence(res decode.Result) int {
 func replaces(r, earlier decode.Result) bool { return evidence(r) >= evidence(earlier) }
 
 // findConfirmed is a search for a bus whose find another capture confirms
-// (confirmed), or one more without the name that none did. dec is the first
-// look's decimated record.
+// (confirmed, readElsewhere), or one more without the name that none did. dec is
+// the first look's decimated record.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func (c *Controller) findConfirmed(auto AutoSource, wanted func() bool) (r decode.Result, s float64, ok bool, at float64, dec look) {
 	entry := c.snap().st.TdivSet()
 	refused := ""
 	for range 2 {
-		src := auto
-		if refused != "" {
-			src = func() (decode.Result, float64, bool) {
-				res, sampleS, found := auto()
-				if found && res.Proto == refused && evidence(res) < evidenceChecks {
-					return decode.Result{}, sampleS, false
-				}
-				return res, sampleS, found
+		var finds []findAt
+		src := func() (decode.Result, float64, bool) {
+			res, sampleS, found := auto()
+			if found && res.Proto == refused && evidence(res) < evidenceChecks {
+				return decode.Result{}, sampleS, false
 			}
+			if found {
+				finds = append(finds, findAt{look{res: res, sampleS: sampleS, found: true}, c.snap().st.TdivSet(), c.linesActive()})
+			}
+			return res, sampleS, found
 		}
 		var res decode.Result
 		var sampleS float64
 		var found bool
 		res, sampleS, found, dec = c.detectOn(src)
 		r, s, ok, at = c.findOn(src, wanted, res, sampleS, found, dec)
-		if !ok || c.confirmed(r, s, src) || !wanted() {
+		if !ok {
 			return r, s, ok, at, dec
+		}
+		holds, better := c.confirmed(r, s, activeAt(finds, r, s), src)
+		if holds || !wanted() {
+			return r, s, ok, at, dec
+		}
+		if better.found {
+			if set := c.snap().st.TdivSet(); c.holds(better, finds, src) {
+				return better.res, better.sampleS, true, choose(set == entry, 0, set), dec
+			}
+		} else if f, same := readElsewhere(finds, look{res: r, sampleS: s, found: true}, c.snap().st.TdivSet()); same {
+			c.setTdivNearest(f.tdiv)
+			return f.res, f.sampleS, true, choose(f.tdiv == entry, 0, f.tdiv), dec
 		}
 		c.logf("panel: bus search: %s withdrawn: no other capture at %s/div reads as it", r.Proto, si(c.snap().st.TdivSet(), "s"))
 		refused = r.Proto
@@ -1513,19 +1526,79 @@ func (c *Controller) findConfirmed(auto AutoSource, wanted func() bool) (r decod
 	return decode.Result{}, 0, false, 0, look{}
 }
 
+// holds is confirmed for the look l, one of a search's finds.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func (c *Controller) holds(l look, finds []findAt, auto AutoSource) bool {
+	ok, _ := c.confirmed(l.res, l.sampleS, activeAt(finds, l.res, l.sampleS), auto)
+	return ok
+}
+
+// findAt is a look's find and the timebase it was made at.
+type findAt struct {
+	look
+	tdiv   float64
+	active [maxChans]int // linesActive then
+}
+
+// linesActive counts the edges on each channel of the record on screen.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) linesActive() (n [maxChans]int) {
+	c.frameFn(func(f *sample.Frame) {
+		for ch := range n {
+			if codes := f.Codes8(ch); len(codes) >= f.Len() {
+				n[ch] = decode.EdgeCount(codes[:f.Len()])
+			}
+		}
+	})
+	return n
+}
+
+// activeAt is what the lines did on the record that a search's find r, sampled
+// every sampleS, was made on.
+// TRLC-LINKS: REQ-DSO-214
+func activeAt(finds []findAt, r decode.Result, sampleS float64) (active [maxChans]int) {
+	for _, f := range finds {
+		if f.sampleS == sampleS && sameBus(f.look, look{res: r, sampleS: sampleS, found: true}) {
+			active = f.active
+		}
+	}
+	return active
+}
+
+// readElsewhere is the best resolved find of the bus l at a timebase other than
+// tdiv, among a search's finds, that rests on frames: two timebases that read one
+// bus with edges as far apart alias none, though l's screen is too short to hold
+// a message each time (an SDS1000DL+'s full-rate record is 82 us, a third of an
+// I2C message).
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func readElsewhere(finds []findAt, l look, tdiv float64) (best findAt, ok bool) {
+	for _, f := range finds {
+		if math.Abs(f.tdiv-tdiv) > 1e-3*tdiv && evidence(f.res) >= evidenceFrames && sameBus(f.look, l) && (!ok || f.sampleS < best.sampleS) {
+			best, ok = f, true
+		}
+	}
+	return best, ok
+}
+
 // confirmLooks is how many more captures may confirm a find.
 const confirmLooks = 3
 
 // confirmed reports that the find r, on a record sampled every sampleS at the
 // timebase set, is a name to give: its frames' checks held, or another capture
-// there reads as the same bus. Captures with the bus's lines still say nothing
-// against frames read (a bus that seldom sends), nor does a scope that takes none, but do not confirm a guess: two
-// squares at 7 and 431 kHz read as SPI on one screen of 100 us, and never again.
+// there reads as the same bus. Against frames read speak one capture that reads
+// another bus on better evidence, or captures that hold as much as the find's on
+// each of the bus's lines (active, by linesActive) and do not read as it: one with
+// less may hold no whole message (a stepper that keeps its direction, a remote's
+// burst, a bus that seldom sends). The other bus is better.
+// What reads as a clock that never rests (an SPI bus whose mode is a guess, two
+// lines that turn by turns, SWD by chance) runs on in the next capture, and needs
+// one that reads it: two squares at 7 and 431 kHz read as SPI on one screen of
+// 100 us, and never again.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
-func (c *Controller) confirmed(r decode.Result, sampleS float64, auto AutoSource) bool {
+func (c *Controller) confirmed(r decode.Result, sampleS float64, active [maxChans]int, auto AutoSource) (holds bool, better look) {
 	how := evidence(r)
-	if how == evidenceChecks || c.waitingForTrigger(c.snap()) {
-		return true
+	if how == evidenceChecks && r.Proto != "pdi" || c.waitingForTrigger(c.snap()) { // even lines pass PDI's one check, a parity bit a byte
+		return true, look{}
 	}
 	set := c.snap().st.TdivSet()
 	full := c.fullRateS()
@@ -1538,27 +1611,33 @@ func (c *Controller) confirmed(r decode.Result, sampleS float64, auto AutoSource
 			return (f.Seq == 0 || f.Seq > after) && (f.Snapshot.TdivS == 0 || math.Abs(f.Snapshot.TdivS-set) <= 1e-3*set) &&
 				f.SampleS <= 1.5*sampleS
 		}
-		moved := false
+		asMuch := false
 		l := c.detectWith(decimated, true, accept, func() (decode.Result, float64, bool) {
 			c.frameFn(func(f *sample.Frame) {
 				seen, came = max(seen, f.Seq), true
-				for _, ch := range busLines(r) {
-					moved = moved || len(f.Codes8(ch)) >= f.Len() && decode.MedianRun(f.Codes8(ch)[:f.Len()]) > 0
-				}
 			})
+			asMuch = true
+			now := c.linesActive()
+			for _, ch := range busLines(r) {
+				asMuch = asMuch && 10*now[ch] >= 9*active[ch]
+			}
 			return auto()
 		}, choose(decimated, decimatedWait, detectWait))
 		if c.searchDropped() || l.found && sameBus(look{found: true, res: r, sampleS: sampleS}, l) {
-			return true
+			return true, look{}
 		}
-		if moved {
+		if l.found && l.res.Proto != r.Proto && evidence(l.res) > how {
+			return false, l // another bus, on better evidence (a PDI bus read as SPI once in a while)
+		}
+		if asMuch {
 			against++
 		}
 		if !came {
 			break // none comes
 		}
 	}
-	return !came || how > evidenceGuess && against < confirmLooks
+	runsOn := how == evidenceChance || r.Proto == "quad" || r.Proto == "spi" && r.Roles.ModeGuess
+	return !came || !runsOn && against < confirmLooks, look{}
 }
 
 // namedFirst reports that the bus the first look named stands over the find
@@ -1643,6 +1722,9 @@ func (c *Controller) findOn(auto AutoSource, wanted func() bool, res decode.Resu
 		switch {
 		case ok && !weakFind(r) && !partSPI(r):
 			return r, s, true, stepped
+		case ok && found && !scantFind(res) && sameBus(look{found: true, res: res, sampleS: sampleS}, look{found: true, res: r, sampleS: s}):
+			c.setTdivNearest(entry) // the same bus, of which the short record holds less
+			return res, sampleS, true, 0
 		case ok && found && !replaces(r, res):
 			c.setTdivNearest(entry)
 		case ok:
@@ -2428,10 +2510,10 @@ func (c *Controller) noBusNote(none string) string {
 		return none + " (peak detect records extremes at this time/div, not samples: Normal, then again)"
 	}
 	if !s.st.Running && c.linesOutrun() {
-		return none + ": the line changes faster than this stopped record's samples show - Run, a faster time/div, then again"
+		return "no bus: the line outruns this stopped record's samples - Run at a faster time/div"
 	}
 	if !s.st.Running {
-		return none + " in this stopped record: Run, or stop at another time/div, then again"
+		return "no bus in this stopped record - Run, or stop at another time/div"
 	}
 	return none
 }

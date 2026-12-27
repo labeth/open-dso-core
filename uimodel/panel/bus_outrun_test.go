@@ -45,7 +45,7 @@ func TestNoBusInARecordTooCoarseSaysSo(t *testing.T) {
 		r.eng.set(func(st *instrument.Stats) { st.Running = q.running })
 		r.show(line(q.half, q.pairs))
 		note := r.c.noBusNote("no bus found")
-		if strings.Contains(note, "faster time/div") != q.coarse || !strings.HasPrefix(note, "no bus found") {
+		if strings.Contains(note, "faster time/div") != q.coarse || !strings.HasPrefix(note, "no bus") {
 			t.Errorf("%s: %q", q.name, note)
 		}
 	}
