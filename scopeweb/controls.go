@@ -90,7 +90,7 @@ func (c controls) apply(m *instrument.Model, req webserver.Control) (any, bool, 
 		divs := c.s.divsH()
 		return v, false, edit(func(st *instrument.State) error { st.DelayS = (0.5 - v) * divs * st.TimeDivS; return nil })
 	case "holdoff":
-		h := instrument.ClampHoldoff(v)
+		h := instrument.ClampHoldoff(v, m.MaxHoldoff())
 		return h, true, edit(func(st *instrument.State) error {
 			st.Trigger.Running().HoldoffS = h
 			return nil
@@ -442,20 +442,15 @@ func hzOf(name string) float64 {
 // TRLC-LINKS: REQ-DSO-162, REQ-DSO-011
 func (c controls) trigParam(m *instrument.Model, id string, req webserver.Control) (any, bool, error) {
 	var t instrument.TrigType
-	var got instrument.ParamValue
 	err := m.Change(func(st *instrument.State) error {
 		t = st.Trigger.Type
 		v := instrument.ParamValue{Num: req.Value, Text: req.Text, Ch: max(req.Ch, 0)}
-		if id == "holdoff" {
-			v.Num = instrument.ClampHoldoff(v.Num)
-		}
-		if err := st.SetTrigParam(t, id, v); err != nil {
-			return err
-		}
-		var err error
-		got, err = st.TrigParam(t, id, v.Ch)
-		return err
+		return st.SetTrigParam(t, id, v)
 	})
+	if err != nil {
+		return nil, false, err
+	}
+	got, err := m.State().TrigParam(t, id, max(req.Ch, 0))
 	if err != nil {
 		return nil, false, err
 	}

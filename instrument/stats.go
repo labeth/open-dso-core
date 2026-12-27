@@ -78,6 +78,7 @@ type Stats struct {
 	Roll            bool     `json:"roll"`                   // the live view is rolling (slow timebase, AUTO)
 	ViewPending     bool     `json:"view_pending"`           // stopped: the held record is being re-shown at a new view
 	HoldoffS        float64  `json:"holdoff_s"`              // trigger holdoff (0 = off)
+	HoldoffMostS    float64  `json:"-"`                      // the longest the board's trigger takes (0: MaxHoldoffS)
 	Seq             uint64   `json:"seq"`
 	MmapDrain       bool     `json:"mmap_drain"` // the fast (EDMA) BURST drain is active; json name kept for the UI
 	BandKind        string   `json:"band"`       // native-fast | decimated | envelope | roll

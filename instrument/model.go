@@ -28,35 +28,36 @@ type Model struct {
 	scales   uint64 // the last State.ScaleGen given
 	// wantStats is Snapshot's part from want while wantOK; every write of
 	// want clears wantOK
-	wantStats Stats
-	wantOK    bool
-	check     func(State) error
-	run       RunState
-	force     bool
-	posted    []func(ctx context.Context)
-	refused   []func(error)
-	frames    FrameSource
-	last      *sample.Frame
-	published uint64    // the newest published frame's number, whoever keeps the frame
-	lastAt    time.Time // when it was published (SincePublish)
-	runMem    runMemory // the trigger mode an armed single shot replaced
-	tdivs     []float64 // the timebase ladder SetTdiv snaps to
-	leases    map[string]lease
-	views     [ViewSurfaces]viewLease   // each surface's view window lease (LeaseView)
-	viewDue   [ViewSurfaces]atomic.Bool // a surface waits for a frame with its window (AskView)
-	moments   time.Time                 // until when a mean or RMS is shown (LeaseMoments)
-	trig      trigHealth                // the hardware triggers dropped (NoteTrigger)
-	backends  Backends
-	rateNote  string  // SetRateNote
-	peakWhy   string  // SetPeakWhy
-	peakNote  string  // SetPeakNote
-	peakTdivS float64 // the timebase it is of
-	caps      func() hal.TrigCaps
-	busy      busy                            // what the owner is busy with, the image (SetBusy, SetImage)
-	count     counters                        // the frames read, held and matched, the pass's stages (CountFrame)
-	sourced   []func()                        // hear SetTrigSource (OnTrigSource)
-	typed     []func(s *State, from TrigType) // project a type change (OnTrigType)
-	sloped    []func(s *State, sl hal.Slope)  // keep a slope the type has no setting for (OnTrigSlope)
+	wantStats  Stats
+	wantOK     bool
+	check      func(State) error
+	run        RunState
+	force      bool
+	posted     []func(ctx context.Context)
+	refused    []func(error)
+	frames     FrameSource
+	last       *sample.Frame
+	published  uint64    // the newest published frame's number, whoever keeps the frame
+	lastAt     time.Time // when it was published (SincePublish)
+	runMem     runMemory // the trigger mode an armed single shot replaced
+	tdivs      []float64 // the timebase ladder SetTdiv snaps to
+	leases     map[string]lease
+	views      [ViewSurfaces]viewLease   // each surface's view window lease (LeaseView)
+	viewDue    [ViewSurfaces]atomic.Bool // a surface waits for a frame with its window (AskView)
+	moments    time.Time                 // until when a mean or RMS is shown (LeaseMoments)
+	trig       trigHealth                // the hardware triggers dropped (NoteTrigger)
+	backends   Backends
+	rateNote   string  // SetRateNote
+	peakWhy    string  // SetPeakWhy
+	peakNote   string  // SetPeakNote
+	peakTdivS  float64 // the timebase it is of
+	caps       func() hal.TrigCaps
+	maxHoldoff float64                         // the longest holdoff caps gives, 0 without them (holdoffMost)
+	busy       busy                            // what the owner is busy with, the image (SetBusy, SetImage)
+	count      counters                        // the frames read, held and matched, the pass's stages (CountFrame)
+	sourced    []func()                        // hear SetTrigSource (OnTrigSource)
+	typed      []func(s *State, from TrigType) // project a type change (OnTrigType)
+	sloped     []func(s *State, sl hal.Slope)  // keep a slope the type has no setting for (OnTrigSlope)
 
 	hardwareCounter CounterReading
 	haveCounter     bool
@@ -86,11 +87,13 @@ func New(s State, check func(State) error) *Model {
 // SetTrigCaps gives the trigger's capabilities (the board's
 // Trigger.Caps): a change to a trigger type they do not serve is refused
 // with the reason, on the caller's goroutine, and the type stays as it was.
-// Without them any type is staged and the board refuses at the commit.
+// Without them any type is staged and the board refuses at the commit. The
+// longest holdoff is taken from them once.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (m *Model) SetTrigCaps(caps func() hal.TrigCaps) {
+	most := HoldoffMost(caps())
 	m.mu.Lock()
-	m.caps = caps
+	m.caps, m.maxHoldoff = caps, most
 	m.mu.Unlock()
 }
 
@@ -148,6 +151,7 @@ func (m *Model) Change(fn func(*State) error) error {
 // TRLC-LINKS: REQ-DSO-008
 func (m *Model) commitLocked(s State, r runMemory) error {
 	s.Trigger.Fill(len(s.Channels))
+	m.boundHoldoffs(&s)
 	followShownChannel(m.want, &s)
 	if s.Trigger.Type != m.want.Trigger.Type && m.caps != nil {
 		if ok, why := s.Trigger.Type.Avail(m.caps()); !ok {
@@ -175,6 +179,34 @@ func (m *Model) commitLocked(s State, r runMemory) error {
 		m.wantOK = false
 	}
 	return nil
+}
+
+// MaxHoldoff is the longest holdoff the board's trigger takes, seconds: every way to
+// set one ends there.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (m *Model) MaxHoldoff() float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.holdoffMost()
+}
+
+// holdoffMost is MaxHoldoff; m.mu is held.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (m *Model) holdoffMost() float64 {
+	if m.maxHoldoff > 0 {
+		return m.maxHoldoff
+	}
+	return MaxHoldoffS
+}
+
+// boundHoldoffs keeps each trigger type's holdoff in s within the board's, whoever
+// wrote it; m.mu is held.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (m *Model) boundHoldoffs(s *State) {
+	for t := range s.Trigger.Configs {
+		c := &s.Trigger.Configs[t]
+		c.HoldoffS = ClampHoldoff(c.HoldoffS, m.holdoffMost())
+	}
 }
 
 // Depth is the wanted record depth (State.Depth), read without copying

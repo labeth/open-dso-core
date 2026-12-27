@@ -82,7 +82,7 @@ func (s *Scope) capsDoc() wire.Caps {
 	c.Vertical.BWLimits = s.cfg.BWLimits
 	tc := hal.ReachableTrigCaps(b) // the types another image runs are the user's to pick too
 	c.Trigger = wire.CapsTrigger{
-		Sources: sources, Modes: []string{"auto", "normal", sweepSingle}, HoldoffS: [2]float64{0, 10},
+		Sources: sources, Modes: []string{"auto", "normal", sweepSingle}, HoldoffS: [2]float64{0, instrument.HoldoffMost(tc)},
 	}
 	trigSrc := hal.Source{}
 	switch {

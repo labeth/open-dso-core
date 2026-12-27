@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -412,10 +413,26 @@ func timeQualRow(id, label string, val func(*sv) float64, setNs func(*Controller
 
 var condOpts = []opt{{0, "Any"}, {1, "< min"}, {2, "> max"}, {3, "In range"}}
 
-// holdoffLadder is the holdoff the knob and Down/Up step through.
-// holdoffLadder is Off, then 1-2-5 steps up to the row's 10 s, so 200 ms or
-// 5 s are reached by the knob, not only typed.
-var holdoffLadder = []float64{0, 100e-6, 200e-6, 500e-6, 1e-3, 2e-3, 5e-3, 10e-3, 20e-3, 50e-3, 100e-3, 200e-3, 500e-3, 1, 2, 5, 10}
+// holdoffLadder is the holdoff the knob and Down/Up step through, up to the
+// board's longest (holdoffSteps): Off, then 1-2-5 steps, so 200 ms or 5 s are
+// reached by the knob, not only typed.
+var holdoffLadder = []float64{0, 100e-6, 200e-6, 500e-6, 1e-3, 2e-3, 5e-3, 10e-3, 20e-3, 50e-3, 100e-3, 200e-3, 500e-3, 1, 2, 5, 10, 20, 50, 100}
+
+// holdoffMost is the longest holdoff the board takes.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-212
+func holdoffMost(st *instrument.Stats) float64 {
+	if st.HoldoffMostS > 0 {
+		return st.HoldoffMostS
+	}
+	return instrument.MaxHoldoffS
+}
+
+// holdoffSteps is holdoffLadder up to most, which ends it.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-212
+func holdoffSteps(most float64) []float64 {
+	n := sort.SearchFloat64s(holdoffLadder, most*(1-1e-6))
+	return append(slices.Clone(holdoffLadder[:n]), most)
+}
 
 // trigRows are the TRIG tab's rows.
 // TRLC-LINKS: REQ-DSO-212
@@ -485,7 +502,7 @@ func trigRows() []*row {
 		id: "trig.holdoff", label: "Holdoff", kind: wsview.Number, unit: "s",
 		help: "Minimum time between triggers; steadies bursts.",
 		val:  func(s *sv) float64 { return s.st.HoldoffS },
-		lim:  constLim(0, 10), step: constStep(0),
+		lim:  func(s *sv) (float64, float64) { return 0, holdoffMost(&s.st) }, step: constStep(0),
 		setN: func(c *Controller, v float64) error { return c.setHoldoff(v) },
 		fmtN: func(v float64) string {
 			if v == 0 {
@@ -493,19 +510,20 @@ func trigRows() []*row {
 			}
 			return si(v, "s") // a negative one typed reads as itself in the refusal
 		},
-		ladder: func(*sv) []float64 { return holdoffLadder },
+		ladder: func(s *sv) []float64 { return holdoffSteps(holdoffMost(&s.st)) },
 		presets: func(*sv) []preset {
 			return []preset{{t: "Off", v: 0}, {t: "100 us", v: 100e-6}, {t: "1 ms", v: 1e-3}}
 		},
 		def: func(c *Controller) error { return c.setHoldoff(0) },
 	}
 	holdoff.stepN = func(c *Controller, n int) error {
-		v := c.eng.Snapshot().HoldoffS
+		st := c.eng.Snapshot()
+		v, steps := st.HoldoffS, holdoffSteps(holdoffMost(&st))
 		for ; n > 0; n-- {
-			v = nextHoldoff(v, 1, false)
+			v = nextHoldoff(steps, v, 1, false)
 		}
 		for ; n < 0; n++ {
-			v = nextHoldoff(v, -1, false)
+			v = nextHoldoff(steps, v, -1, false)
 		}
 		return c.setHoldoff(v)
 	}

@@ -275,6 +275,9 @@ type TrigCaps struct {
 	Reset     bool                  `yaml:"reset"`
 	Protocols []string              `yaml:"protocols"`
 	Sources   []SourceKind          `yaml:"sources"`
+	// MaxHoldoffS is the longest holdoff the trigger takes, seconds; 0: the
+	// instrument's usual one (instrument.MaxHoldoffS).
+	MaxHoldoffS float64 `yaml:"max_holdoff_s"`
 }
 
 // Has reports whether node n is in c.

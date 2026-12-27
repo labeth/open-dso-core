@@ -281,7 +281,7 @@ func New(cfg Config) (*Board, error) {
 // analog sources, one stage.
 // TRLC-LINKS: REQ-DSO-1001
 func softwareCaps(caps hal.TrigCaps) hal.TrigCaps {
-	out := hal.TrigCaps{Nodes: map[hal.TrigNode]hal.NodeCaps{}, MaxStages: 1, Sources: []hal.SourceKind{hal.Analog}}
+	out := hal.TrigCaps{Nodes: map[hal.TrigNode]hal.NodeCaps{}, MaxStages: 1, Sources: []hal.SourceKind{hal.Analog}, MaxHoldoffS: caps.MaxHoldoffS}
 	for n, c := range swNodes {
 		if len(caps.Nodes) == 0 || caps.Has(n) {
 			out.Nodes[n] = c

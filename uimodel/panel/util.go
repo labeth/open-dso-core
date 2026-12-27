@@ -89,11 +89,10 @@ func modViews(x int) int { return ((x % numViews) + numViews) % numViews }
 // TRLC-LINKS: REQ-DSO-136
 func mod3(x int) int { return ((x % 3) + 3) % 3 }
 
-// nextHoldoff steps the trigger-holdoff ladder (holdoffLadder: Off, then
-// 1-2-5 from 100 µs to 10 s), clamped at the ends.
+// nextHoldoff steps the trigger-holdoff ladder opts (holdoffSteps: Off, then
+// 1-2-5 from 100 µs to the board's longest), clamped at the ends.
 // TRLC-LINKS: REQ-DSO-136
-func nextHoldoff(cur float64, dir int, wrap bool) float64 {
-	opts := holdoffLadder
+func nextHoldoff(opts []float64, cur float64, dir int, wrap bool) float64 {
 	if dir > 0 {
 		for _, v := range opts {
 			if v > cur*(1+1e-6) {
