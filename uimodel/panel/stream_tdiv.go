@@ -180,7 +180,7 @@ type levelLook struct {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-212, REQ-DSO-222, REQ-DSO-228
 func (c *Controller) lookForLevels(read levelSource, current func() bool) (l levelLook) {
 	defer c.giveBackTdiv()
-	for try := 0; try < levelTries; try++ {
+	for try := range levelTries {
 		if try > 0 {
 			time.Sleep(streamMoveRest)
 		}

@@ -139,8 +139,10 @@ func TestASessionTakesTheStoppedRecordsMemory(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-008
 func TestAPassingArmRefusalIsPlannedAgainQuietly(t *testing.T) {
 	var log []string
-	_, c := NewHALLoop(HALConfig{Board: halfake.New(halfake.Config{}), Instrument: instrument.New(loopState(hal.Auto), nil), IdleWait: 1,
-		Logf: func(f string, a ...any) { log = append(log, fmt.Sprintf(f, a...)) }})
+	_, c := NewHALLoop(HALConfig{
+		Board: halfake.New(halfake.Config{}), Instrument: instrument.New(loopState(hal.Auto), nil), IdleWait: 1,
+		Logf: func(f string, a ...any) { log = append(log, fmt.Sprintf(f, a...)) },
+	})
 	c.Open()
 	if _, ok := c.Plan(context.Background()); !ok || c.gen == 0 {
 		t.Fatal("no capture planned")
