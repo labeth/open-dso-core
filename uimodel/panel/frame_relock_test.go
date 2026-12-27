@@ -81,3 +81,32 @@ func TestAMasterEndsWhileASnapshotWaits(t *testing.T) {
 	c.clearMask()
 	returns(t, "the mask's build", func() { <-c.End() })
 }
+
+// The touch layout and the page's drawers show a pulse trigger's level as a
+// share of the record they are given; without one they ask for no other.
+// TRLC-LINKS: REQ-DSO-020, REQ-DSO-401, REQ-DSO-418
+func TestDrawersReadNoFrameUnderTheFramesLock(t *testing.T) {
+	src := &busyFrames{f: &sample.Frame{}} // no record yet
+	w := newWebRig(t)
+	set(t, w.c, hdRowType, "Pulse")
+	w.c.lv.SetTrigLevel(0.1, 0)
+	w.c.SetFrameSource(src.WithFrame)
+	returns(t, "the page's drawers", func() { w.d = w.p.Drawers(0) })
+	found := false
+	for _, d := range w.d.Drawers {
+		for _, pg := range d.Pages {
+			for _, ct := range pg.Controls {
+				found = found || ct.Row == hdRowPulseAt
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no pulse level row: the test looks at nothing")
+	}
+	r := newHDHand(t)
+	set(t, r.c, hdRowType, "Pulse")
+	r.open(hdDrawTrigger, 2)
+	r.c.lv.SetTrigLevel(0.1, 0)
+	r.c.SetFrameSource(src.WithFrame)
+	returns(t, "the touch layout", func() { src.WithFrame(func(f *sample.Frame) { r.h.View(&r.v, f) }) })
+}
