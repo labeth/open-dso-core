@@ -207,6 +207,7 @@ function sndPitch(x, fs, o) {
   const n = x.length;
   if (n < 64 || !(fs > 0)) return { hz: 0, clarity: 0, ok: false };
   let y = x, yfs = fs, ny = n;
+  const top = o.fmax;
   if (n > SND_YIN_MAX) {
     let dec = 1;
     while (Math.floor(n / dec) > SND_YIN_MAX) dec *= 2;
@@ -241,10 +242,41 @@ function sndPitch(x, fs, o) {
     const a = cm[tau - 1], b = cm[tau], c = cm[tau + 1], den = a - 2 * b + c;
     if (den > 0) ft += 0.5 * (a - c) / den;
   }
-  return { hz: sndRefine(x, fs, yfs / ft), clarity: Math.max(0, 1 - dip), ok: true };
+  let f = yfs / ft;
+  if (o.fmax < top) f = sndHighPitch(x, fs, f, o.fmax, top);
+  return { hz: sndRefine(x, fs, f), clarity: Math.max(0, 1 - dip), ok: true };
 }
 
 const SND_YIN_MAX = 8192;
+
+// sndHighPitch is the pitch f read from block means, too few of them to a period
+// of a high note, or the high one the samples themselves repeat at: above half
+// of from, the highest the means carry, and up to top (Go highPitch).
+// TRLC-LINKS: REQ-DSO-267
+function sndHighPitch(x, fs, f, from, top) {
+  x = x.slice(x.length - Math.min(x.length, SND_YIN_MAX / 2));
+  let m = 0;
+  for (const v of x) m += v;
+  m /= x.length;
+  let e = 0;
+  // TRLC-LINKS: REQ-DSO-267
+  const diff = (lag) => {
+    let d = 0; e = 0;
+    for (let i = lag; i < x.length; i++) { const a = x[i] - m, b = x[i - lag] - m; d += (a - b) * (a - b); e += a * a + b * b; }
+    return d;
+  };
+  const first = Math.max(2, Math.trunc(fs / top));
+  let last = diff(first - 1);
+  for (let lag = first; lag <= 2 * fs / from; lag++) {
+    const next = diff(lag + 1), half = diff(Math.trunc(lag / 2)), d = diff(lag);
+    if (d < 0.1 * e && d < last && d <= next && d < half / 4) {
+      const den = last - 2 * d + next;
+      return sndRefine(x, fs, sndRefine(x.slice(-1024), fs, fs / (den > 0 ? lag + 0.5 * (last - next) / den : lag)));
+    }
+    last = d;
+  }
+  return f;
+}
 
 // TRLC-LINKS: REQ-DSO-267
 function sndBlockMeanN(x, k) {
@@ -326,9 +358,9 @@ function sndBlockMeans(x, fs, block) {
 
 // TRLC-LINKS: REQ-DSO-268
 function sndCrossUp(e, i0, i1, level) {
-  for (let i = Math.max(1, i0); i < i1 && i < e.length; i++) {
+  if (i0 >= 0 && i0 < i1 && i0 < e.length && e[i0] >= level) return i0;
+  for (let i = Math.max(1, i0 + 1); i < i1 && i < e.length; i++) {
     if (e[i] >= level && e[i - 1] < level) return i - 1 + (level - e[i - 1]) / (e[i] - e[i - 1]);
-    if (i === i0 && e[i] >= level) return i;
   }
   return -1;
 }
@@ -397,7 +429,7 @@ function sndADSR(env, fs, gateOn, gateOff) {
   }
   for (let i = Math.trunc(start); i < pi; i++) if (e[i] >= 0.995) { pi = i; break; }
   r.start = start / fs; r.peakAt = pi / fs; r.attack0100 = (pi - start) / fs;
-  const a10 = sndCrossUp(e, Math.trunc(start), pi + 1, 0.1), a90 = sndCrossUp(e, Math.trunc(start), pi + 1, 0.9);
+  const a10 = sndCrossUp(e, Math.ceil(start), pi + 1, 0.1), a90 = sndCrossUp(e, Math.ceil(start), pi + 1, 0.9);
   if (a10 >= 0 && a90 >= a10) r.attack1090 = (a90 - a10) / fs;
   let rel = -1, sus = 0;
   if (gateOff >= 0 && gateOff * fs > pi) {

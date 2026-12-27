@@ -52,7 +52,7 @@ func DetectPitch(x []float64, fs float64, o PitchOpts) Pitch {
 	// Past yinMax samples the difference is taken on block means: the
 	// period needs no more, the cost grows with the window, and the
 	// refinement below reads the full-rate samples.
-	y, yfs := x, fs
+	y, yfs, top := x, fs, o.Fmax
 	if n > yinMax {
 		dec := 1
 		for n/dec > yinMax {
@@ -115,11 +115,47 @@ func DetectPitch(x []float64, fs float64, o PitchOpts) Pitch {
 		}
 	}
 	f := yfs / ft
+	if o.Fmax < top {
+		f = highPitch(x, fs, f, o.Fmax, top)
+	}
 	return Pitch{Hz: refinePitch(x, fs, f), Clarity: math.Max(0, 1-dip), OK: true}
 }
 
 // yinMax is the longest stretch YIN's difference runs on.
 const yinMax = 8192
+
+// highPitch is the pitch f read from block means, too few of them to a period of
+// a high note, or the high one the samples themselves repeat at: above half of
+// from, the highest the means carry, and up to top.
+// TRLC-LINKS: REQ-DSO-267
+func highPitch(x []float64, fs, f, from, top float64) float64 {
+	x = x[len(x)-min(len(x), yinMax/2):]
+	m := mean(x)
+	diff := func(lag int) (d, e float64) { // YIN's, and what it is of no likeness
+		for i := lag; i < len(x); i++ {
+			a, b := x[i]-m, x[i-lag]-m
+			d += (a - b) * (a - b)
+			e += a*a + b*b
+		}
+		return d, e
+	}
+	last, _ := diff(max(2, int(fs/top)) - 1)
+	for lag := max(2, int(fs/top)); float64(lag) <= 2*fs/from; lag++ {
+		d, e := diff(lag)
+		next, _ := diff(lag + 1)
+		half, _ := diff(lag / 2)
+		if d < 0.1*e && d < last && d <= next && d < half/4 { // a period, not a slow signal's next sample
+			at := float64(lag)
+			if den := last - 2*d + next; den > 0 {
+				at += 0.5 * (last - next) / den
+			}
+			// near enough for the whole stretch's phase, by a short one's
+			return refinePitch(x, fs, refinePitch(x[len(x)-min(len(x), 1024):], fs, fs/at))
+		}
+		last = d
+	}
+	return f
+}
 
 // blockMeanN averages x in blocks of k samples into out (a partial block
 // dropped; out holds len(x)/k).

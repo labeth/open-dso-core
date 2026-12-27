@@ -85,12 +85,12 @@ type ADSR struct {
 // reaches level going up, -1 when it never does before i1.
 // TRLC-LINKS: REQ-DSO-268
 func crossUp(e []float64, i0, i1 int, level float64) float64 {
-	for i := max(1, i0); i < i1 && i < len(e); i++ {
+	if i0 >= 0 && i0 < i1 && i0 < len(e) && e[i0] >= level {
+		return float64(i0)
+	}
+	for i := max(1, i0+1); i < i1 && i < len(e); i++ {
 		if e[i] >= level && e[i-1] < level {
 			return float64(i-1) + (level-e[i-1])/(e[i]-e[i-1])
-		}
-		if i == i0 && e[i] >= level {
-			return float64(i)
 		}
 	}
 	return -1
@@ -206,8 +206,9 @@ func AnalyzeADSR(env []float64, fs, gateOn, gateOff float64) ADSR {
 	}
 	r.Start, r.PeakAt = at(start), at(float64(pi))
 	r.Attack0100 = at(float64(pi) - start)
-	a10 := crossUp(e, int(start), pi+1, 0.1)
-	a90 := crossUp(e, int(start), pi+1, 0.9)
+	from := int(math.Ceil(start)) // no earlier than the note itself
+	a10 := crossUp(e, from, pi+1, 0.1)
+	a90 := crossUp(e, from, pi+1, 0.9)
 	if a10 >= 0 && a90 >= a10 {
 		r.Attack1090 = at(a90 - a10)
 	}
