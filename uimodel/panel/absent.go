@@ -18,6 +18,8 @@ const (
 	featDeep   = "deep-memory" // the deep record memory
 	featSound  = "sound"       // SOUND's gap-free audio stream
 	featStream = "bus-stream"  // BUS's Stream view
+	// featPrecision is the acquisition mode whose words the FPGA filters
+	featPrecision = "precision"
 )
 
 // absentNamer is hardware that knows why the scope lacks a feature ("" it
@@ -46,8 +48,8 @@ func (s *sv) absentWhy(name string) string {
 			return why
 		}
 	}
-	if name == featDeep {
-		return "" // a scope that says nothing records as its depth row reads
+	if name == featDeep || name == featPrecision {
+		return "" // a scope that says nothing records as its depth row reads, and filters
 	}
 	if a, ok := s.hw.(streamAbsentee); ok {
 		if why := a.StreamAbsent(); why != "" {

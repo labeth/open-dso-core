@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net"
+	"os"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -272,5 +274,51 @@ func TestEndFlagTerminatesMessage(t *testing.T) {
 	tc.write(t, lid, "N?")
 	if errc, _, data := tc.read(t, lid, 0x400000); errc != 0 || string(data) != "Siglent,TEST,0,0\n" {
 		t.Fatalf("split *IDN?: err=%d data=%q", errc, data)
+	}
+}
+
+// portmapper answers every call with accept status stat and the bool ok, on a port of
+// its own.
+// TRLC-LINKS: REQ-DSO-024
+func portmapper(t *testing.T, stat, ok uint32) func(int) (net.Conn, error) {
+	t.Helper()
+	return func(int) (net.Conn, error) {
+		c, s := net.Pipe()
+		go func() {
+			defer func() { _ = s.Close() }()
+			msg, err := readRecord(s, maxCall)
+			if err != nil {
+				return
+			}
+			r := append([]byte(nil), msg[:4]...) // the xid
+			for _, v := range []uint32{1, 0, 0, 0, stat, ok} {
+				r = putU32(r, v)
+			}
+			_ = writeRecord(s, r)
+		}()
+		return c, nil
+	}
+}
+
+// The instrument's port is registered when the portmapper says so, not when it answers
+// anything; and one that does not answer the dial is asked once, not from 424 ports.
+// TRLC-LINKS: REQ-DSO-024
+func TestThePortmappersAnswerIsRead(t *testing.T) {
+	if err := registerPortmapFrom(portmapper(t, 0, 1), 5555, t.Logf); err != nil {
+		t.Errorf("a registration taken: %v", err)
+	}
+	for _, c := range [][2]uint32{{0, 0}, {1, 1}} {
+		if registerPortmapFrom(portmapper(t, c[0], c[1]), 5555, t.Logf) == nil {
+			t.Errorf("a registration refused with %v is told as done", c)
+		}
+	}
+	for _, c := range []struct {
+		err  error
+		most int
+	}{{os.ErrDeadlineExceeded, 2}, {syscall.EADDRINUSE, 2 * 424}} {
+		n := 0
+		if err := registerPortmapFrom(func(int) (net.Conn, error) { n++; return nil, c.err }, 5555, t.Logf); err == nil || n > c.most || c.most > 2 && n < c.most {
+			t.Errorf("%v: %d dials, %v", c.err, n, err)
+		}
 	}
 }

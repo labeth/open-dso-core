@@ -122,7 +122,7 @@ func specOfStepRef(samples []float64, stride, pair, valid int, step, sampleS, bw
 
 // TRLC-LINKS: REQ-DSO-070
 func spectrumRef(f *sample.Frame, ch int, sampleS float64) (Spec, bool) {
-	if f == nil || f.Flags.Has(sample.Envelope) || ch < 0 || ch >= len(f.Traces) || len(codes8(f, ch)) == 0 {
+	if f == nil || f.Flags.Has(sample.Envelope) || f.Content == sample.PeakPairs || ch < 0 || ch >= len(f.Traces) || len(codes8(f, ch)) == 0 {
 		return Spec{}, false
 	}
 	valid := Valid(f)

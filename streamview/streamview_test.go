@@ -387,3 +387,36 @@ func TestStreamThatLostUnitsIsNotGapFree(t *testing.T) {
 		t.Fatalf("a stream that lost 3: %v lost %d %q", v.State, v.Lost, v.Mode)
 	}
 }
+
+// slowFreeze is a source whose owner is busy until the caller's patience is over.
+type slowFreeze struct{ *fakeSource }
+
+// TRLC-LINKS: REQ-DSO-018
+func (f slowFreeze) FreezeDecodedStream(ctx context.Context, _ ID) (Status, bool, error) {
+	<-ctx.Done()
+	return Status{}, false, ctx.Err()
+}
+
+// TRLC-LINKS: REQ-DSO-018
+func (f slowFreeze) EndDecodedCapture(ctx context.Context, id ID) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return f.fakeSource.EndDecodedCapture(ctx, id)
+}
+
+// A stream whose record could not be frozen in time is ended all the same: left
+// open, it holds the acquisition with nobody to read it.
+// TRLC-LINKS: REQ-DSO-018
+func TestAStreamEndsAlsoWhenTheFreezeTookAllTheTime(t *testing.T) {
+	f := &fakeSource{}
+	c := New(slowFreeze{f}, t.Logf)
+	c.patience = 20 * time.Millisecond
+	if err := c.Start(engine.SerialParams{Proto: 1}, engine.StreamManual, 0, "UART"); err != nil {
+		t.Fatal(err)
+	}
+	c.Stop()
+	if !f.ended {
+		t.Error("the stream was not ended")
+	}
+}

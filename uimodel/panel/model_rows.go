@@ -806,7 +806,7 @@ func acqRows() []*row {
 			if s.st.PeakWhy != "" {
 				o[3].t = noPeakHere
 			}
-			if isSRAM(s) {
+			if isSRAM(s) && s.absentWhy(featPrecision) == "" {
 				o = append(o, opt{4, "Precision"})
 			}
 			return o

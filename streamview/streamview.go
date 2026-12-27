@@ -54,8 +54,9 @@ const historyLines = 16384
 
 // Controller runs at most one stream.
 type Controller struct {
-	src  Source
-	logf func(string, ...any)
+	patience time.Duration // for a stream's freeze and drain, and again for its end
+	src      Source
+	logf     func(string, ...any)
 
 	mu      sync.Mutex
 	view    View
@@ -73,7 +74,7 @@ func New(src Source, logf func(string, ...any)) *Controller {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	return &Controller{src: src, logf: logf, view: View{TriggerLine: -1}, t: decodedlines.New(0, historyLines)}
+	return &Controller{patience: 5 * time.Second, src: src, logf: logf, view: View{TriggerLine: -1}, t: decodedlines.New(0, historyLines)}
 }
 
 // Snapshot returns the current state and counters.
@@ -349,7 +350,7 @@ func (c *Controller) drainEvents(ctx context.Context, id ID, buf []decodedlines.
 // the trigger and the record's span in the transcript.
 // TRLC-LINKS: REQ-DSO-018
 func (c *Controller) finish(id ID, state State, cause error, lineMode bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), c.patience)
 	defer cancel()
 	m, adopted, err := c.src.FreezeDecodedStream(ctx, id)
 	c.mu.Lock()
@@ -362,7 +363,10 @@ func (c *Controller) finish(id ID, state State, cause error, lineMode bool) {
 	if err == nil {
 		c.drainRecord(ctx, id, m, lineMode)
 	}
-	if endErr := c.src.EndDecodedCapture(ctx, id); err == nil {
+	// A time of its own: a stream that is not ended holds the acquisition.
+	end, cancelEnd := context.WithTimeout(context.Background(), c.patience)
+	defer cancelEnd()
+	if endErr := c.src.EndDecodedCapture(end, id); err == nil {
 		err = endErr
 	}
 	c.mu.Lock()

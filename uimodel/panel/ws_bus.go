@@ -2188,7 +2188,8 @@ func (c *Controller) windowTdiv() float64 {
 
 // noBusNote is what a bus search that found nothing says: none says no bus
 // was there, but a scope waiting for a trigger (Normal with the level off the
-// signal) sends no new capture to search.
+// signal) sends no new capture to search, and one in peak detect may record no
+// samples.
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) noBusNote(none string) string {
 	s := c.snap()
@@ -2197,6 +2198,13 @@ func (c *Controller) noBusNote(none string) string {
 	}
 	if c.waitingForTrigger(s) { // the Run/Stop lamp's amber
 		return "no new capture - the scope waits for a trigger: Auto or Force, then again"
+	}
+	peak := false
+	if c.frameFn != nil {
+		c.frameFn(func(f *sample.Frame) { peak = peakOnly(f, &s.st) })
+	}
+	if peak {
+		return none + " (peak detect records extremes at this time/div, not samples: Normal, then again)"
 	}
 	return none
 }

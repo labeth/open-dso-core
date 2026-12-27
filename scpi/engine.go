@@ -82,7 +82,6 @@ type Engine struct {
 	st     status
 	hdr    HeaderMode
 	digits int
-	pushes int
 	before func() error // BeforeSetting
 
 	// reported are the errors Report brought while a message ran, under their own
@@ -233,7 +232,6 @@ func (e *Engine) lookup(header string) (*command, []int) {
 // pushError queues an error and sets the ESR bit of its class.
 // TRLC-LINKS: REQ-DSO-024
 func (e *Engine) pushError(code int, info string) {
-	e.pushes++
 	if e.st.rule == NoStatus {
 		return
 	}
@@ -311,6 +309,11 @@ func (e *Engine) takeReported() {
 	}
 }
 
+// maxAnswer is what one message's queries may have answered when another one of it
+// runs: a line of 200 pictures or waveforms would fill the scope's memory. One answer
+// alone is as long as it is.
+const maxAnswer = 8 << 20
+
 // Exec runs one program message (without its transport terminator) and
 // returns the reply bytes, possibly none.
 // TRLC-LINKS: REQ-DSO-024
@@ -343,6 +346,10 @@ func (e *Engine) execIEEE(msg []byte) []byte {
 			e.pushError(ErrInvalidCharacter, "")
 			continue
 		}
+		if out.Len() > maxAnswer {
+			e.pushError(ErrOutOfMemory, "")
+			return nil
+		}
 		hdr := u.header
 		if !strings.HasPrefix(hdr, ":") && !strings.HasPrefix(hdr, "*") && path != "" {
 			hdr = path + hdr
@@ -367,9 +374,8 @@ func (e *Engine) execIEEE(msg []byte) []byte {
 			e: e, Header: hdr, Suffix: suf, arg: u.params, params: toks, out: &out,
 			pendingSemi: lastOut && strings.HasSuffix(hdr, "?"),
 		}
-		before := e.pushes
 		err := e.run(cmd, c)
-		pushed := e.pushes != before
+		pushed := c.failed
 		if err != nil && !pushed {
 			e.pushError(ErrExecution, "")
 			pushed = true
@@ -396,6 +402,10 @@ func (e *Engine) execLine(msg []byte) []byte {
 		var part string
 		part, rest, more = strings.Cut(rest, ";")
 		if part = strings.TrimSpace(part); part != "" {
+			if out.Len() > maxAnswer {
+				e.pushError(ErrOutOfMemory, "")
+				return nil
+			}
 			e.lineUnit(c, part)
 		}
 	}
@@ -457,8 +467,8 @@ func (e *Engine) lineUnit(c *Call, unit string) {
 		return
 	}
 	c.Header, c.Suffix, c.arg, c.outputs = cmd.Pattern, c.sufBuf[:nsuf], arg, 0
-	before := e.pushes
-	if err := e.run(cmd, c); err != nil && e.pushes == before {
+	c.failed = false
+	if err := e.run(cmd, c); err != nil && !c.failed {
 		e.lineFail(c.out, ErrExecution)
 	}
 }

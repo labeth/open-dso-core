@@ -318,6 +318,50 @@ func TestBeforeSetting(t *testing.T) {
 	}
 }
 
+// One message full of queries does not collect answers without end: it is given up
+// with an error and without an answer, and the next one is answered.
+// TRLC-LINKS: REQ-DSO-024
+func TestTheAnswersOfOneMessageAreBounded(t *testing.T) {
+	for name, e := range map[string]*Engine{"line": line(), "ieee": ieee(EdgeSummaries)} {
+		calls := 0
+		e.Register(Command{"BIG?", func(c *Call) error { calls++; c.Text(strings.Repeat("x", 1<<20)); return nil }})
+		if out := e.Exec([]byte(strings.Repeat("BIG?;", 200))); len(out) != 0 || calls > 20 {
+			t.Errorf("%s: %d queries run, %d bytes answered", name, calls, len(out))
+		}
+		if out := e.Exec([]byte("BIG?;BIG?")); len(out) < 2<<20 {
+			t.Errorf("%s: the next message is answered with %d bytes", name, len(out))
+		}
+	}
+}
+
+// A command that fails while another session's error comes in still answers its own
+// error: it works without the engine's lock now and then.
+// TRLC-LINKS: REQ-DSO-024
+func TestAnErrorBesideAnotherSessionsIsTold(t *testing.T) {
+	var e *Engine
+	e = New(Dialect{Grammar: Line, Status: NoStatus, Commands: []Command{{"SLOW", func(c *Call) error {
+		c.Unlocked(func() { e.Exec([]byte("CHDR MAYBE;NOSUCH")); e.Report(errors.New("elsewhere")) })
+		return errors.New("it did not work")
+	}}}}, nil)
+	want := errorText(e.d.Errors, ErrExecution) + "\n"
+	if got := string(e.Exec([]byte("SLOW"))); got != want {
+		t.Errorf("answers %q, want %q", got, want)
+	}
+}
+
+// A block whose length has a sign is a syntax error.
+// TRLC-LINKS: REQ-DSO-024
+func TestABlockLengthIsDigits(t *testing.T) {
+	for _, s := range []string{"#2-1", "#2-1abc", "#2+3abc"} {
+		if _, ok := lexParams(s); ok {
+			t.Errorf("%q is taken", s)
+		}
+	}
+	if toks, ok := lexParams("#13abc"); !ok || len(toks) != 1 || string(toks[0].Data) != "abc" {
+		t.Errorf("a good block: %v %v", toks, ok)
+	}
+}
+
 // A refusal reported while a command runs does not wait for the command, which
 // may itself wait for a capture of who reports it; it is in the queue after.
 // TRLC-LINKS: REQ-DSO-024

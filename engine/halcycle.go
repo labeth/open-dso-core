@@ -1080,21 +1080,16 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 		}
 		s.Channels[ch] = got
 	}
-	req := c.request(s)
-	req.Trigger = new(s.WantedSpec()) // planned before it is programmed: not the one wanted by then
-	plan, err := c.b.Planner().Plan(req)
+	req, plan, err := c.stage(s)
+	if _, refused := hal.AsRefusal(err); refused && c.need != (instrument.RecordNeed{}) {
+		// what a reader asks of the records is no setting: the scope captures without
+		c.cfg.Logf("settings: %v (without what a reader of the records asks)", err)
+		need := c.need
+		c.need = instrument.RecordNeed{}
+		req, plan, err = c.stage(s)
+		c.need = need
+	}
 	if err != nil {
-		return s, err
-	}
-	if room := serialRoom(s, plan); room > 0 {
-		// a serial trigger fires at its match's end: the record holds the
-		// match before it, where the board takes such room
-		req.PretrigRoom = room
-		if p, err := c.b.Planner().Plan(req); err == nil {
-			plan = p
-		}
-	}
-	if err := c.b.Acquirer().Configure(plan); err != nil {
 		return s, err
 	}
 	c.plan = plan
@@ -1106,6 +1101,26 @@ func (c *HALCycle) commit(s instrument.State) (instrument.State, error) {
 	}
 	c.inst.SetRateNote(note)
 	return s, err
+}
+
+// stage plans state s with the record need c.need and configures the board for it.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-010, REQ-DSO-1001
+func (c *HALCycle) stage(s instrument.State) (hal.Request, hal.Plan, error) {
+	req := c.request(s)
+	req.Trigger = new(s.WantedSpec()) // planned before it is programmed: not the one wanted by then
+	plan, err := c.b.Planner().Plan(req)
+	if err != nil {
+		return req, plan, err
+	}
+	if room := serialRoom(s, plan); room > 0 {
+		// a serial trigger fires at its match's end: the record holds the
+		// match before it, where the board takes such room
+		req.PretrigRoom = room
+		if p, err := c.b.Planner().Plan(req); err == nil {
+			plan = p
+		}
+	}
+	return req, plan, c.b.Acquirer().Configure(plan)
 }
 
 // peakWhy is why the board's record of request r, asked for in peak detect,

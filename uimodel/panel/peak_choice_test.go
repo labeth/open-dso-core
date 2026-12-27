@@ -59,3 +59,27 @@ func TestAFailedAutoLeavesPeakChosen(t *testing.T) {
 		}
 	}
 }
+
+// Precision is offered where the scope has its filter: one whose hardware keeps picked
+// samples does not name the mode, and refuses it with its reason.
+// TRLC-LINKS: REQ-DSO-212, REQ-DSO-313
+func TestPrecisionOnlyWhereItIs(t *testing.T) {
+	r := rowByID["acq.mode"]
+	s := &sv{}
+	s.st.BandKind = "sram"
+	if o := r.options(s); o[len(o)-1].t != "Precision" {
+		t.Fatalf("a scope with the filter offers %v", o)
+	}
+	s.hw = absentHW{why: map[string]string{"precision": "no filter"}}
+	if o := r.options(s); o[len(o)-1].t == "Precision" {
+		t.Errorf("a scope without it offers %v", o)
+	}
+	b := newSimBench(t, func(float64, float64, int) float64 { return 0 })
+	b.c.hw = absentHW{why: map[string]string{"precision": "no filter"}}
+	if err := b.c.setAcqMode(engine.AcqPrecision); err == nil || !strings.Contains(err.Error(), "no filter") {
+		t.Errorf("set: %v", err)
+	}
+	if got := b.eng.Snapshot().AcqMode; got != engine.AcqNormal {
+		t.Errorf("mode %d", got)
+	}
+}

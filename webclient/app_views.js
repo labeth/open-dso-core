@@ -82,6 +82,7 @@ function drawSpgMain() {
   ctx.save(); ctx.scale(dpr, dpr);
   sgBlit(ctx, CW / dpr, CH / dpr, spg.sg, DIMCOL);
   ctx.restore();
+  fftSayNone(ctx);
 }
 // TRLC-LINKS: REQ-DSO-125, REQ-DSO-216
 function drawBodeMain() {
@@ -96,11 +97,11 @@ function spgPushCurrent() {
   // spectrogram is shown, as the LCD's waterfall
   const f = fftUseRaw() ? fftRaw : frame;
   if (!spg.armed || !f || typeof spectrum !== "function") return;
-  if (f.seq === spg.lastSeq || f.is_env) return;
+  if (f.seq === spg.lastSeq || f.is_env || f.peak_detect) return;
   const src = capturedPart(f, spg.ch);
   if (!src || src.length < 32) return;
   spg.lastSeq = f.seq;
-  const g = gapFill(f.peak_detect ? pairMids(src) : src);
+  const g = gapFill(src);
   // a row per stretch of the record, as the scope's waterfall (oldest first,
   // so the newest lands on top)
   const rows = g ? fftRows(g, peakNyq(), f.bandwidth_hz || 0, FFT_MAX, fftWin, f.droop_hz || 0) : [];

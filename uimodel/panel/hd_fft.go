@@ -94,6 +94,8 @@ func (h *hdFill) spectrum(a *anaState) {
 	switch {
 	case s.viewMode != viewFFT:
 		why, x.Empty = "FFT is not shown", join(viewName(s.viewMode), " has no picture here yet")
+	case a.specPeak:
+		why, x.Empty = "no spectrum", noSpectrumPeak
 	case !a.specOK || len(a.specDBV) == 0 || !(a.spec.BinHz > 0):
 		why, x.Empty = "no spectrum", "No spectrum of this record"
 	}

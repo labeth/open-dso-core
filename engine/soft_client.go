@@ -37,6 +37,9 @@ const ClientBitsBudget = 32e6
 // ClientInboxMax bounds the page's frames queued for the owner.
 const ClientInboxMax = 1 << 16
 
+// ClientInboxSpans bounds their spans: more than two seconds of the densest bus.
+const ClientInboxSpans = 1 << 18
+
 // ClientStreamInfo is what a page needs to decode the stream as the scope
 // would: the protocol and its settings, the digital stream's period and the
 // stream decoder's sizes (in samples) and the quiet line's (in words).

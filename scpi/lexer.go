@@ -239,7 +239,8 @@ func lexParams(s string) ([]Token, bool) {
 			if i+2+nd > len(s) {
 				return toks, false
 			}
-			n, err := strconv.Atoi(s[i+2 : i+2+nd])
+			size, err := strconv.ParseUint(s[i+2:i+2+nd], 10, 31) // digits only
+			n := int(size)
 			if err != nil || i+2+nd+n > len(s) {
 				return toks, false
 			}

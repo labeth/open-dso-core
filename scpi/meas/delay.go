@@ -27,8 +27,8 @@ func FindEdges(c []uint8) *Edges {
 	up, down := int(math.Ceil(mid+hy)), int(math.Floor(mid-hy))
 	e := &Edges{}
 	state := 0 // unknown until the first excursion past a hysteresis band
-	for i := 1; i < len(c); i++ {
-		v := int(c[i])
+	for i, b := range c {
+		v := int(b)
 		switch {
 		case v >= up && state <= 0:
 			if state < 0 {

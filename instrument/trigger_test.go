@@ -280,3 +280,18 @@ func TestTriggerJSONRoundTrip(t *testing.T) {
 		t.Fatalf("round trip differs: %s", b)
 	}
 }
+
+// A holdoff set by its trigger setting is bounded as by every other way: one of a day
+// held the scope without a capture.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func TestTheHoldoffSettingIsBounded(t *testing.T) {
+	for v, want := range map[float64]float64{-1: 0, 1e-3: 1e-3, 86400: MaxHoldoffS} {
+		m := New(twoChannels(), nil)
+		if err := m.Change(func(s *State) error { return s.SetTrigParam(TrigEdge, "holdoff", ParamValue{Num: v}) }); err != nil {
+			t.Fatal(err)
+		}
+		if got := m.State().Trigger.Configs[TrigEdge].HoldoffS; got != want {
+			t.Errorf("%g s is set as %g", v, got)
+		}
+	}
+}

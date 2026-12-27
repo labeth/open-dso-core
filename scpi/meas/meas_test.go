@@ -76,6 +76,14 @@ func TestReadings(t *testing.T) {
 	}
 }
 
+// An edge between the first two samples counts.
+// TRLC-LINKS: REQ-DSO-024
+func TestTheFirstSamplesEdgeIsFound(t *testing.T) {
+	if e := FindEdges([]uint8{0, 200, 200, 0, 0, 200}); e == nil || len(e.Rise) != 2 || e.Rise[0] != .5 || len(e.Fall) != 1 {
+		t.Errorf("edges %+v", e)
+	}
+}
+
 // Of a single step the overshoot is told, and of a single pulse the width: neither
 // needs a period, and the screen shows both.
 // TRLC-LINKS: REQ-DSO-024
