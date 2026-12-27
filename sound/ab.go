@@ -17,7 +17,7 @@ type AB struct {
 	F0        float64
 	GainDB    float64 // at the fundamental
 	PhaseDeg  float64 // output against input, -180..180
-	RMSGainDB float64 // broadband (AC RMS)
+	RMSGainDB float64 // broadband (AC RMS); NaN: one of the two is silent
 	DelayS    float64
 	DelayOK   bool
 	THDA      float64 // percent (NaN: none found)
@@ -34,7 +34,7 @@ const maxDelayS = 0.02
 // pitch; 0 finds it in a).
 // TRLC-LINKS: REQ-DSO-271
 func CompareAB(a, b []float64, fs, f0 float64) AB {
-	r := AB{THDA: math.NaN(), THDB: math.NaN(), AddedPct: math.NaN(), AddedDB: math.NaN()}
+	r := AB{THDA: math.NaN(), THDB: math.NaN(), AddedPct: math.NaN(), AddedDB: math.NaN(), RMSGainDB: math.NaN()}
 	n := min(len(a), len(b))
 	if n < 256 || !(fs > 0) {
 		r.Why = "too short"
@@ -71,7 +71,7 @@ func CompareAB(a, b []float64, fs, f0 float64) AB {
 	ha, hb := Harmonics(sa, f0), Harmonics(sb, f0)
 	r.THDA, r.THDB = ha.THDPct, hb.THDPct
 	ta, tb := ha.THDPct, hb.THDPct
-	if math.IsNaN(ta) && hb.OK {
+	if math.IsNaN(ta) && ha.OK {
 		ta = 0
 	}
 	if math.IsNaN(tb) && hb.OK {

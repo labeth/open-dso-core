@@ -342,7 +342,7 @@ func soundPageLines(ss *soundSvc, set SoundSettings) []wsview.Span {
 			break
 		}
 		out = append(out, t(fmt.Sprintf("gain %.2f dB at %s", uimodel.ZeroAt(r.GainDB, 2), si(r.F0, "Hz"))), t(fmt.Sprintf("phase %.1f deg", uimodel.ZeroAt(r.PhaseDeg, 1))),
-			t(fmt.Sprintf("RMS gain %.2f dB", uimodel.ZeroAt(r.RMSGainDB, 2))))
+			t(choose(math.IsNaN(r.RMSGainDB), "RMS gain - (one is silent)", fmt.Sprintf("RMS gain %.2f dB", uimodel.ZeroAt(r.RMSGainDB, 2)))))
 		if r.DelayOK {
 			out = append(out, t("delay "+si(r.DelayS, "s")))
 		}

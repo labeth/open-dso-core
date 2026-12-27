@@ -939,7 +939,7 @@ function sndDelay(a, b, fs, maxS) {
 
 // TRLC-LINKS: REQ-DSO-271
 function sndCompareAB(a, b, fs, f0) {
-  const r = { ok: false, why: "", f0: 0, gainDB: 0, phaseDeg: 0, rmsGainDB: 0, delayS: 0, delayOK: false,
+  const r = { ok: false, why: "", f0: 0, gainDB: 0, phaseDeg: 0, rmsGainDB: NaN, delayS: 0, delayOK: false,
     thdA: NaN, thdB: NaN, addedPct: NaN, addedDB: NaN, match: 0 };
   const n = Math.min(a.length, b.length);
   if (n < 256 || !(fs > 0)) { r.why = "too short"; return r; }
@@ -963,7 +963,7 @@ function sndCompareAB(a, b, fs, f0) {
   const ha = sndHarmonics(sndSpectrum(a, fs, nn), f0), hb = sndHarmonics(sndSpectrum(b, fs, nn), f0);
   r.thdA = ha.thdPct; r.thdB = hb.thdPct;
   let ta = ha.thdPct, tb = hb.thdPct;
-  if (Number.isNaN(ta) && hb.ok) ta = 0;
+  if (Number.isNaN(ta) && ha.ok) ta = 0;
   if (Number.isNaN(tb) && hb.ok) tb = 0;
   r.addedPct = tb - ta;
   if (ta > 0 && tb > 0) r.addedDB = 20 * Math.log10(tb / ta);
