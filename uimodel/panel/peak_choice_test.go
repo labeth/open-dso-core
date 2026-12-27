@@ -83,3 +83,18 @@ func TestPrecisionOnlyWhereItIs(t *testing.T) {
 		t.Errorf("mode %d", got)
 	}
 }
+
+// What the trigger does not see in peak detect stands at the mode, on the
+// scope's own sheet and the page's, and not where there is nothing to say.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-212
+func TestThePeakNoteIsAtTheMode(t *testing.T) {
+	r := rowByID["acq.mode"]
+	s := &sv{}
+	if m := rowModel(s, r); strings.Contains(m.Help, "Peak now") {
+		t.Errorf("nothing to say: %q", m.Help)
+	}
+	s.st.PeakNote = "short glitches are drawn but do not trigger"
+	if m := rowModel(s, r); !strings.HasSuffix(m.Help, " Peak now: short glitches are drawn but do not trigger.") {
+		t.Errorf("the help says %q", m.Help)
+	}
+}

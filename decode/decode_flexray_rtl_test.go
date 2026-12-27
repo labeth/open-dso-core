@@ -133,6 +133,8 @@ func TestFlexRayTriggerRTL(t *testing.T) {
 		}
 		return events
 	}
+	// The trigger reports a frame's end once its CRC checks and once it is cut on
+	// a byte alike; only the decoder knows the length its header tells.
 	check := func(t *testing.T, codes []uint8, bitrate int, pattern []int, args ...string) []canRTLEvent {
 		t.Helper()
 		ref := FlexRay(codes, canRTLTicks, FlexRayCfg{Bitrate: bitrate, Threshold: 128, HaveThr: true})
@@ -142,7 +144,7 @@ func TestFlexRayTriggerRTL(t *testing.T) {
 			case "start":
 				frames = append(frames, flexRefFrame{tss: s.I1})
 			case "frame-error":
-				frames[len(frames)-1].bad = true
+				frames[len(frames)-1].bad = !strings.HasPrefix(s.Text, "!LEN")
 			case "data":
 				frames[len(frames)-1].data = append(frames[len(frames)-1].data, s.Val)
 			}
@@ -234,7 +236,7 @@ func TestFlexRayTriggerRTL(t *testing.T) {
 		badHeader[3] ^= 0x40 // header CRC bit
 		badTrailer := append([]int{}, good[1]...)
 		badTrailer[len(badTrailer)-1] ^= 1
-		truncated := append([]int{}, good[1][:12]...) // complete header, short frame: valid like the reference
+		truncated := append([]int{}, good[1][:12]...) // complete header, short frame: the trigger reads it as ended
 		short := append([]int{}, good[0][:3]...)      // no complete header: ERROR in hardware
 		frames := [][]int{badHeader, badTrailer, truncated, short, good[0]}
 		check(t, flexRenderRate(frames, 12.5, 6), 10000000, []int{0x48, 0x69})

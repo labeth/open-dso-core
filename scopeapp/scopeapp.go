@@ -259,18 +259,6 @@ func debugRoutes(env *Env) []webserver.Option {
 	return opts
 }
 
-// webHeaderTimeout bounds a request's header only: the frame route parks a
-// request up to 2 s (its long poll), so a global write timeout would kill
-// every parked request; slow peers are bounded per response inside the
-// handler (SetWriteDeadline).
-const webHeaderTimeout = 10 * time.Second
-
-// newWebServer is the HTTP server of h at listen.
-// TRLC-LINKS: REQ-DSO-295
-func newWebServer(listen string, h http.Handler) *http.Server {
-	return &http.Server{Addr: listen, Handler: h, ReadHeaderTimeout: webHeaderTimeout}
-}
-
 // limitMemory sets the collector's limits o names, unless the environment does.
 // TRLC-LINKS: REQ-DSO-295
 func limitMemory(o Options) {

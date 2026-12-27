@@ -619,7 +619,7 @@ func decodePJDL(codes lineIn, colTimeS float64, cfg LineCfg) Result {
 }
 
 // pjonFields adds a PJON frame's bytes (starting at fx, each nine data
-// times): true when its header CRC checks.
+// times): true when it is whole and both its CRCs check.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-253
 func pjonFields(o *wireOut, b []int, fx []float64, dt float64) bool {
 	put := func(i int, txt string, bad bool) {
@@ -658,7 +658,7 @@ func pjonFields(o *wireOut, b []int, fx []float64, dt float64) bool {
 	if crc32 {
 		endLen = 4
 	}
-	complete := length == len(b) && length > head+endLen
+	complete := length == len(b) && length >= head+endLen
 	endOK := false
 	if complete {
 		if crc32 {
@@ -685,7 +685,7 @@ func pjonFields(o *wireOut, b []int, fx []float64, dt float64) bool {
 		}
 		put(i, txt, bad)
 	}
-	return metaOK
+	return metaOK && complete && endOK
 }
 
 // DSI decodes DSI (Digital Serial Interface) lighting frames (sigrok's

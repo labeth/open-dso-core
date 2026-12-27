@@ -21,6 +21,7 @@ func StreamSlot(hud render.HUD) int64 {
 
 // streamPageKey is what a cached transcript page depends on.
 type streamPageKey struct {
+	gen        int // which stream it is of (streamGen)
 	state      streamwire.State
 	list       bool
 	top, lines int
@@ -47,6 +48,7 @@ func (c *Controller) FillStreamHUD(hud *render.HUD) {
 		Snapshot() streamwire.View
 		Window(rows, line int) streamwire.Page
 	})
+	gen := c.streamGen
 	c.mu.Unlock()
 	if !ok {
 		return
@@ -62,7 +64,7 @@ func (c *Controller) FillStreamHUD(hud *render.HUD) {
 	if v.State == streamwire.Streaming {
 		lines = 0 // the slot paces a streaming page; its line count grows every tick
 	}
-	key := streamPageKey{v.State, hud.StreamList, top, lines, v.TriggerLine, StreamSlot(*hud)}
+	key := streamPageKey{gen, v.State, hud.StreamList, top, lines, v.TriggerLine, StreamSlot(*hud)}
 	if cached := c.streamPage.Load(); cached != nil && cached.key == key {
 		hud.StreamPage = cached.page
 		return

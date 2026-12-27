@@ -9,7 +9,8 @@ function fmtTdiv(s) {
   if (s >= 1) return strip(s.toPrecision(3)) + " s";
   if (s >= 1e-3) return strip((s * 1e3).toPrecision(3)) + " ms";
   if (s >= 1e-6) return strip((s * 1e6).toPrecision(3)) + " µs";
-  return Math.round(s * 1e9) + " ns";
+  if (s >= 0.9995e-9) return +(s * 1e9).toPrecision(3) + " ns";
+  return +(s * 1e12).toPrecision(3) + " ps"; // a part of 1 ns/div, zoomed
 }
 
 // TRLC-LINKS: REQ-DSO-125
@@ -210,7 +211,7 @@ function bodeFollow() {
 // 1 Hz: refresh the curve + the live-point readout while armed (or non-empty),
 // and whenever the Bode view is shown.
 setInterval(async () => {
-  if (!st) return;
+  if (!st || superseded || document.hidden) return;
   bodeFollow();
   const active = st.bode_mode > 0 || (st.bode_points || 0) > 0 || bode.armed;
   if (!active && view.mode !== "BODE") return;
@@ -241,8 +242,9 @@ $("spgCh").onchange = () => { const n = +$("spgCh").value | 0; spg.ch = chanNums
 $("spgFloor").onchange = () => { if (spg.sg) spg.sg.floorDb = +$("spgFloor").value || -60; };
 // push + render on a fast tick so the waterfall scrolls at ~frame rate
 setInterval(() => {
-  if (!spg.armed && (!spg.sg || spg.sg.rows === 0)) return;
+  if (document.hidden || !spg.armed && (!spg.sg || spg.sg.rows === 0)) return;
+  const at = spg.lastSeq;
   spgPushCurrent();
-  spgRender();
+  if (spg.lastSeq !== at) spgRender(); // else nothing is new: other changes draw themselves
   if (spg.armed) spgStatus(`waterfall live · ${spg.sg ? spg.sg.rows : 0} rows · span 0 – ${eng(displayNyq(), "Hz", 3)}`);
 }, 80);

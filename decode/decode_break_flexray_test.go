@@ -160,31 +160,22 @@ func brFlexHeaderBytes(sync, startup, frameID, payloadLen, crc, cycle int) []int
 	}
 }
 
-// brFlexFixCRC rewrites the header-CRC field (bits 6..16 of the 40-bit header) of a
-// >=5-byte frame so it matches the frame's own sync/startup/frameID/payloadLen,
-// turning an otherwise-random header into a genuinely valid FlexRay frame that the
-// (now CRC-checking) decoder accepts. Frames shorter than a header are unchanged.
+// brFlexFixCRC makes a whole frame of a header and payload bytes: the header's
+// length and CRC-11 are the frame's own and the frame CRC follows (channel A). A
+// payload is whole words: an odd last byte is left out.
 // TRLC-LINKS: REQ-DSO-018
 func brFlexFixCRC(fb []int) []int {
 	if len(fb) < 5 {
 		return fb
 	}
-	var h uint64
-	for i := range 5 {
-		h = (h << 8) | uint64(fb[i]&0xff)
-	}
-	sync := int((h >> 36) & 1)
-	startup := int((h >> 35) & 1)
-	frameID := int((h >> 24) & 0x7FF)
-	payloadLen := int((h >> 17) & 0x7F)
-	crc := brFlexHeaderCRC11(sync, startup, frameID, payloadLen)
-	h = (h &^ (uint64(0x7FF) << 6)) | (uint64(crc&0x7FF) << 6)
-	fb[0] = int((h >> 32) & 0xFF)
-	fb[1] = int((h >> 24) & 0xFF)
-	fb[2] = int((h >> 16) & 0xFF)
-	fb[3] = int((h >> 8) & 0xFF)
-	fb[4] = int(h & 0xFF)
-	return fb
+	words := (len(fb) - 5) / 2
+	fb = append([]int(nil), fb[:5+2*words]...)
+	crc := brFlexHeaderCRC11(fb[0]>>4&1, fb[0]>>3&1, fb[0]&7<<8|fb[1], words)
+	fb[2] = words<<1 | crc>>10
+	fb[3] = crc >> 2 & 0xff
+	fb[4] = crc&3<<6 | fb[4]&0x3f
+	c := flexFrameCRC24(flexSeedA, fb)
+	return append(fb, c>>16, c>>8&0xff, c&0xff)
 }
 
 // brFlexSafe runs FlexRay under a recover so a panic is reported as a
@@ -231,7 +222,7 @@ func TestBreakFlexray(t *testing.T) {
 				for i := range fb {
 					fb[i] = rng.Intn(256)
 				}
-				brFlexFixCRC(fb) // a real FlexRay frame carries a valid header CRC
+				fb = brFlexFixCRC(fb) // a real FlexRay frame carries valid CRCs
 				frames = append(frames, fb)
 				want = append(want, fb...)
 			}
@@ -539,7 +530,7 @@ func TestBreakFlexray(t *testing.T) {
 			for i := range fb {
 				fb[i] = fill
 			}
-			brFlexFixCRC(fb) // valid header CRC over the fill bytes
+			fb = brFlexFixCRC(fb) // valid CRCs over the fill bytes
 			w := brFlexFrame(fb, spb, tss, 8, 8)
 			r, pan := brFlexSafe(t, fmt.Sprintf("fill%02X-explicit", fill), w, ctForExact(10_000_000, spb), FlexRayCfg{Bitrate: 10_000_000})
 			if !pan && (!r.OK || !brFlexEq(r.Bytes, fb)) {
@@ -604,7 +595,7 @@ func TestBreakFlexray(t *testing.T) {
 			for i := range payload {
 				payload[i] = rng.Intn(256)
 			}
-			good := append(append([]int{}, hdr...), payload...)
+			good := brFlexFixCRC(append(append([]int{}, hdr...), payload...))
 
 			spb := 12
 			wGood := brFlexFrame(good, spb, 8, 8, 8)

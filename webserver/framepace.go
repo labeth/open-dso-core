@@ -110,12 +110,16 @@ func (p *framePace) changed() {
 	}
 }
 
-// noteChanges is h, each POST carried out noted as a page's setting.
+// polls are the requests a page sends by POST all the time: no settings.
+var polls = map[string]bool{"/api/sound.bin": true, "/api/stream/frames.bin": true}
+
+// noteChanges is h, each POST carried out noted as a page's setting, a poll's
+// apart.
 // TRLC-LINKS: REQ-DSO-163
 func (p *framePace) noteChanges(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(w, r)
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost && !polls[r.URL.Path] {
 			p.changed() // carried out: the next frames show it
 		}
 	})

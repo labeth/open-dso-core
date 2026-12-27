@@ -169,7 +169,7 @@ function decodeFlexRay(codes, colTimeS, cfg) {
     // Header bonus: the first 5 bytes are the FlexRay header —
     // flags(5) frameID(11) payloadLen(7) headerCRC(11) cycle(6) = 40 bits,
     // MSB-first. Emit a note span (kind "addr") right after the TSS.
-    let crcOK = false, fcrcOK = true, channel = ""; // the channel the frame CRC checks for
+    let crcOK = false, fcrcOK = false, channel = ""; // the channel the frame CRC checks for
     if (frameBytes.length >= 5) {
       let hdr = 0;
       for (let hb = 0; hb < 5; hb++) hdr = hdr * 256 + (frameBytes[hb] & 0xff); // 40-bit value
@@ -181,16 +181,15 @@ function decodeFlexRay(codes, colTimeS, cfg) {
       const sync = Math.floor(hdr / 2 ** 36) & 1;
       const startup = Math.floor(hdr / 2 ** 35) & 1;
       crcOK = flexHeaderCRC11(sync, startup, frameID, payloadLen) === hdrCRC;
-      // Frame CRC-24 seals header + payload; the last 3 bytes carry it. Only
-      // checkable when the capture holds exactly the LEN-implied byte count —
-      // a truncated tail already reads as untrustworthy.
+      // Frame CRC-24 seals header + payload; the last 3 bytes carry it.
+      // Another byte count than LEN implies is a cut or damaged frame.
       const want = 5 + 2 * payloadLen + 3;
       if (frameBytes.length === want) {
         const got = frameBytes[want - 3] * 65536 + frameBytes[want - 2] * 256 + frameBytes[want - 1];
         const body = frameBytes.slice(0, want - 3); // the seed that checks tells the channel
         if (flexFrameCRC24(FLEX_SEED_A, body) === got) channel = " CH A";
         else if (flexFrameCRC24(FLEX_SEED_B, body) === got) channel = " CH B";
-        else fcrcOK = false;
+        fcrcOK = channel !== "";
       }
       let note = "ID=" + frameID + " LEN=" + payloadLen + " CYC=" + cycle;
       if (sync === 1) note += " SYNC";
@@ -200,6 +199,7 @@ function decodeFlexRay(codes, colTimeS, cfg) {
       // so a consumer never treats the (still-extracted) bytes as trustworthy.
       let kind = "addr";
       if (!crcOK) { kind = "frame-error"; note = "!CRC " + note; }
+      else if (frameBytes.length !== want) { kind = "frame-error"; note = "!LEN " + note; }
       else if (!fcrcOK) { kind = "frame-error"; note = "!FCRC " + note; }
       frameSpans.splice(1, 0, { i0: frameSpans[1].i0, i1: frameSpans[5].i1, text: note, kind, val: frameID });
       frameToks.unshift("[" + note + "]");

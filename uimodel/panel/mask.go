@@ -43,8 +43,16 @@ func maskTolCodes(tol int, cpd float64) int {
 // channel is not DC-coupled (zone/mask test RAW capture codes; AC/GND are
 // display-only transforms here — what the user sees would not be what is
 // tested; same guard as the web).
+// It reads the newest frame: not for a caller under the frame source's lock
+// (maskBuildFrom).
 // TRLC-LINKS: REQ-DSO-139
-func (c *Controller) maskBuildStart() {
+func (c *Controller) maskBuildStart() { c.maskBuildFrom(true) }
+
+// maskBuildFrom is maskBuildStart; look says to read the newest frame first,
+// so that a clipped trace is refused at once and not at the build's first
+// capture. OnFrame, whose caller holds the frame source's lock, must not look.
+// TRLC-LINKS: REQ-DSO-139
+func (c *Controller) maskBuildFrom(look bool) {
 	c.mu.Lock()
 	if c.maskBuilding {
 		c.mu.Unlock()
@@ -68,14 +76,7 @@ func (c *Controller) maskBuildStart() {
 		c.maskNone(fmt.Sprintf("MASK: set C%d coupling to DC first", ch+1))
 		return
 	}
-	clipped := false // on the screen now: said at once, not after the first capture
-	c.frameFn(func(f *sample.Frame) {
-		if f != nil && c.maskTakes(f) {
-			low, high := measure.TraceClips(&f.Traces[ch], min(f.Len(), len(f.Codes8(ch))))
-			clipped = low || high
-		}
-	})
-	if clipped {
+	if look && c.maskClips(ch) { // on the screen now: said at once, not after the first capture
 		c.maskNone(maskClipped(ch))
 		return
 	}
@@ -103,6 +104,19 @@ func (c *Controller) maskNone(msg string) {
 	}
 }
 
+// maskClips reports that ch is clipped in the newest frame, one a mask could
+// be built from.
+// TRLC-LINKS: REQ-DSO-139
+func (c *Controller) maskClips(ch int) (clipped bool) {
+	c.frameFn(func(f *sample.Frame) {
+		if f != nil && c.maskTakes(f) {
+			low, high := measure.TraceClips(&f.Traces[ch], min(f.Len(), len(f.Codes8(ch))))
+			clipped = low || high
+		}
+	})
+	return clipped
+}
+
 // maskClipped is why no mask is built of a clipped trace.
 // TRLC-LINKS: REQ-DSO-139
 func maskClipped(ch int) string {
@@ -121,6 +135,21 @@ func (c *Controller) maskTakes(f *sample.Frame) bool {
 		return false
 	}
 	return f.Content != sample.PeakPairs || f.Flags.Has(sample.Ordered) || st.AcqMode == engine.AcqPeak
+}
+
+// maskGivenUp says why a mask of n frames is not built further with got of them
+// taken: "" while it is. unlocked captures were not taken, the newest came at.
+// TRLC-LINKS: REQ-DSO-139
+func maskGivenUp(running bool, got, n, unlocked int, at time.Time) string {
+	switch {
+	case !running:
+		return "MASK: build failed - the scope was stopped"
+	case unlocked >= maskUnlocked && got == 0, unlocked >= maskUnlocked*n:
+		return "MASK: build failed - no locked frames: put the trigger level on the signal"
+	case time.Since(at) >= captureGap:
+		return "MASK: build failed - no captures come"
+	}
+	return ""
 }
 
 // maskBuildRun accumulates the per-column envelope over n distinct locked
@@ -175,6 +204,11 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 			if win != w || sampleS != f.SampleS || tdivS != f.Snapshot.TdivS || peak != (f.Content == sample.PeakPairs) || set != f.CaptureGen {
 				// A stopped full record can precede the first live preview.
 				// Start a new envelope when acquisition geometry changes.
+				if win != 0 { // the trigger was moved too, maybe
+					if at := c.eng.Snapshot().TrigPosFrac; at >= 0 && at <= 1 {
+						posFrac = at
+					}
+				}
 				got, set = 0, f.CaptureGen
 				sampleS, tdivS, peak = f.SampleS, f.Snapshot.TdivS, f.Content == sample.PeakPairs
 				cpd, taken = traceCodesPerDiv(f, ch), engine.MaskTaken(&f.Traces[ch])
@@ -205,14 +239,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 				unlocked++
 			}
 		}
-		switch {
-		case !running:
-			why = "MASK: build failed - the scope was stopped"
-		case unlocked >= maskUnlocked && got == 0, unlocked >= maskUnlocked*n:
-			why = "MASK: build failed - no locked frames: put the trigger level on the signal"
-		case time.Since(newest) >= captureGap:
-			why = "MASK: build failed - no captures come"
-		}
+		why = maskGivenUp(running, got, n, unlocked, newest)
 	}
 	switch {
 	case c.maskCleared(gen): // the mask was cleared while this one was built
@@ -233,6 +260,13 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 	m.FrameIdent, m.TdivS, m.SampleS, m.PeakDetect = true, tdivS, sampleS, peak
 	m.PosFrac, m.PosOK, m.Taken = posFrac, true, taken
 	c.eng.SetMask(m)
+	defer func() {
+		if c.maskCleared(gen) && !c.ending() { // while it was set: that stands
+			c.eng.SetMaskMode(0)
+			c.eng.SetMask(nil)
+			c.maskSetMsg("")
+		}
+	}()
 	c.noteMaskSetup()
 	c.mu.Lock()
 	auto, mode := c.maskAutoTest, max(c.maskAutoMode, 1)
@@ -296,13 +330,15 @@ func (c *Controller) maskCleared(gen uint64) bool {
 // TRLC-LINKS: REQ-DSO-139, REQ-DSO-218
 func (c *Controller) clearMask() {
 	c.mu.Lock()
-	c.maskGen++
-	c.maskAutoTest, c.maskAutoMode, c.maskBack = false, 0, 0
 	stacking := c.stack != nil
 	c.mu.Unlock()
-	if stacking {
+	if stacking { // first: one that ends just now starts a build
 		c.stackCancel("", false)
 	}
+	c.mu.Lock()
+	c.maskGen++
+	c.maskAutoTest, c.maskAutoMode, c.maskBack = false, 0, 0
+	c.mu.Unlock()
 	c.eng.SetMaskMode(0)
 	c.eng.SetMask(nil)
 	c.eng.ClearMaskFails()

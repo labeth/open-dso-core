@@ -137,7 +137,6 @@ func (st *Stack) ResetKeepRef() {
 		clear(C.cntA)
 	}
 	st.Frames, st.Rejected, st.Clipped, st.Hits = 0, 0, 0, 0
-	st.Scores, st.Shifts = st.Scores[:0], st.Shifts[:0]
 	st.Hits = 1
 	for ch := range 2 {
 		if st.C[ch].ref != nil {
@@ -145,8 +144,6 @@ func (st *Stack) ResetKeepRef() {
 		}
 	}
 	st.Frames = 1
-	st.Scores = append(st.Scores, 1)
-	st.Shifts = append(st.Shifts, 0)
 }
 
 // gainOffset fits g,b minimizing |ref − (g·sig[·+lag] + b)|² over [wLo,wHi).
@@ -258,8 +255,6 @@ func (st *Stack) Feed(sig1, sig2 []uint8, edgeX float64) string {
 			}
 			st.drizzleHit(ch, f, p, odd)
 		}
-		st.Scores = append(st.Scores, h.score)
-		st.Shifts = append(st.Shifts, float64(lag)+h.delta)
 	}
 	st.Frames++
 	return "stacked:" + strconv.Itoa(len(hits))

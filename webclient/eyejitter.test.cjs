@@ -125,6 +125,25 @@ const SAMPLE_S = 2e-9;
     "inject: fundamental amplitude ≈ (4/π)·10 ns", (res.specPeakAmp * 1e9).toFixed(2) + " ns vs " + (expAmp * 1e9).toFixed(2) + " ns");
 }
 
+// ---- rising against falling edges, past the edges kept: their part of the jitter stays
+{
+  const bits = prbs7(300), n = 20480;
+  // TRLC-LINKS: REQ-DSO-199
+  const tieFn = (k) => (bits[k] ? 3 : -3);
+  // a record with as many rises as falls, over and over: every second edge is
+  // then always of one kind
+  // TRLC-LINKS: REQ-DSO-199
+  const fed = (sig, count) => { const st = EJ.ejNew({}); st.tieCap = 1000; for (let i = 0; i < count; i++) EJ.ejFeed(st, sig, n, SAMPLE_S); return st; };
+  let even = null;
+  for (let r = 0; r < 20 && !even; r++) {
+    const sig = genRecord(n, 100, 20 + (r * 37.3) % 100, bits, tieFn, 1.2, 9), st = fed(sig, 1);
+    if (st.tieSeen > 0 && st.tieSeen % 2 === 0) even = sig;
+  }
+  check(!!even, "a long run: a record with as many rises as falls");
+  const st = fed(even, 40), want = 6 * SAMPLE_S, dj = EJ.ejResult(st).dj;
+  check(st.tieDecim > 1 && dj > .7 * want && dj < 1.3 * want, "a long run keeps both kinds of edges", (dj * 1e9).toFixed(2) + " ns of " + (want * 1e9).toFixed(2));
+}
+
 // ---- 3) negative control: a sine must NOT lock as a bit stream ----
 {
   const st = EJ.ejNew({});

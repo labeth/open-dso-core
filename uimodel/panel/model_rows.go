@@ -793,6 +793,10 @@ func chanSwitchRow(id, label, help string, rel func(*sv) bool, why string, on fu
 // (Stats.PeakWhy); choosing it says why.
 const noPeakHere = "Peak (not here)"
 
+// peakNoteLine is Stats.PeakNote as the help of the mode says it.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-212
+func peakNoteLine(note string) string { return "Peak now: " + note + "." }
+
 // acqRows are the ACQ tab's rows: the acquisition, super-res and run
 // control.
 // TRLC-LINKS: REQ-DSO-212
@@ -1802,6 +1806,44 @@ var protoRates = map[int]int{
 	framecalc.ProtoCaliper: 12500, framecalc.ProtoIRMP: 1786,
 }
 
+// i2cMatchRows are the address and the direction of the I2C transactions the
+// serial trigger takes.
+// TRLC-LINKS: REQ-DSO-214
+func i2cMatchRows(serialBus func(*sv) bool) (addr, dir *row) {
+	addr = numRow(rowI2CAddr, "I2C address", "", func(s *sv) float64 {
+		if !s.hasSerial {
+			return -1
+		}
+		return float64(s.serial.Addr)
+	}, constLim(-1, 127), constStep(1), func(c *Controller, v float64) error { return c.setI2CAddr(int(math.Round(v))) },
+		func(v float64) string {
+			if v == -1 {
+				return "Any"
+			}
+			return hexText(v)
+		})
+	addr.whole = true // written in hex
+	addr.help = "The I2C address the serial trigger requires (Any: every address)."
+	addr.rel, addr.why = func(s *sv) bool { return serialBus(s) && s.decProto == framecalc.ProtoI2C }, "Protocol = I2C"
+	addr.presets = func(*sv) []preset { return []preset{{t: "Any", v: -1}} }
+	addr.def = func(c *Controller) error { return c.setI2CAddr(-1) }
+	dir = &row{
+		id: rowI2CDir, label: "I2C direction", kind: wsview.Enum,
+		help: "The I2C transactions the serial trigger takes: writes to the device, reads from it, or either.",
+		rel:  addr.rel, why: addr.why,
+		opts: staticOpts([]opt{{2, "Either"}, {0, "Write"}, {1, "Read"}}),
+		get: func(s *sv) int {
+			if !s.hasSerial {
+				return 2
+			}
+			return s.serial.RW
+		},
+		set: func(c *Controller, v int) error { return c.setI2CDir(v) },
+		def: func(c *Controller) error { return c.setI2CDir(2) },
+	}
+	return addr, dir
+}
+
 // isSPI reports SPI as the decoder.
 // TRLC-LINKS: REQ-DSO-214
 func isSPI(s *sv) bool { return s.decProto == framecalc.ProtoSPI }
@@ -1991,37 +2033,7 @@ func busTabRows() []*row {
 		},
 	}
 	arm.def = func(c *Controller) error { return arm.set(c, 0) }
-	addr := numRow(rowI2CAddr, "I2C address", "", func(s *sv) float64 {
-		if !s.hasSerial {
-			return -1
-		}
-		return float64(s.serial.Addr)
-	}, constLim(-1, 127), constStep(1), func(c *Controller, v float64) error { return c.setI2CAddr(int(math.Round(v))) },
-		func(v float64) string {
-			if v == -1 {
-				return "Any"
-			}
-			return hexText(v)
-		})
-	addr.whole = true // written in hex
-	addr.help = "The I2C address the serial trigger requires (Any: every address)."
-	addr.rel, addr.why = func(s *sv) bool { return serialBus(s) && s.decProto == framecalc.ProtoI2C }, "Protocol = I2C"
-	addr.presets = func(*sv) []preset { return []preset{{t: "Any", v: -1}} }
-	addr.def = func(c *Controller) error { return c.setI2CAddr(-1) }
-	dir := &row{
-		id: rowI2CDir, label: "I2C direction", kind: wsview.Enum,
-		help: "The I2C transactions the serial trigger takes: writes to the device, reads from it, or either.",
-		rel:  addr.rel, why: addr.why,
-		opts: staticOpts([]opt{{2, "Either"}, {0, "Write"}, {1, "Read"}}),
-		get: func(s *sv) int {
-			if !s.hasSerial {
-				return 2
-			}
-			return s.serial.RW
-		},
-		set: func(c *Controller, v int) error { return c.setI2CDir(v) },
-		def: func(c *Controller) error { return c.setI2CDir(2) },
-	}
+	addr, dir := i2cMatchRows(serialBus)
 	parity := parityRow()
 	rows := append([]*row{proto, format}, streamRows()...)
 	rows = append(rows, baud, rate, dataRateRow(), oneWireRow(), parity, lineRow(), line, scl, sda, clk, data, spiMode, bitOrder)

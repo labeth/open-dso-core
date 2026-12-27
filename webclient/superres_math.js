@@ -207,7 +207,8 @@ function srNew(n, K) {
     gated: false, hits: 0, // locked reference: gate grid + occurrence count
     frames: 0, rejected: 0, clipped: 0, reseeds: 0,
     attempts: 0, // frames offered since the current reference was adopted
-    scores: [], shifts: [],
+    scores: [], // of the newest frames stacked without a gate (srFeed)
+    shifts: [], // of the newest frame's hits on the gate (srGateFeed)
     refEdgeX: -1,
     statLo: 0, statHi: n, // coarse-sample range the sigma stats cover (the
     // alignment window): dead-tail bins vary per frame by drain boundary and

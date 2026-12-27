@@ -5,6 +5,7 @@ package scopeweb
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -542,21 +543,30 @@ func (st soundWithTakes) Take() *wire.SoundTake {
 	}
 	return &wire.SoundTake{
 		SoundBlock: st.s.soundBlock(t.SoundBlock), ID: t.ID, Why: t.Why,
-		HasTrig: t.HasTrig, Trig: t.Trig, TrigCh: t.TrigCh, TrigRising: t.TrigRising, TrigLevel: t.TrigLevel,
+		HasTrig: t.HasTrig, Trig: t.Trig, TrigCh: t.TrigCh, TrigRising: t.TrigRising != triggers{st.s}.inverted(t.TrigCh), TrigLevel: t.TrigLevel,
 	}
 }
 
-// soundBlock is an engine block with its scales as volts at the tip.
-// TRLC-LINKS: REQ-DSO-265
+// soundBlock is an engine block with its scales as volts at the tip and its
+// marks' edges as shown: an inverted channel's turned over.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-020
 func (s *Scope) soundBlock(b engine.SoundBlock) wire.SoundBlock {
+	marks, shown := b.Marks, triggers{s}
+	if shown.inverted(0) || shown.inverted(1) {
+		marks = slices.Clone(marks) // a take's are the engine's
+		for i := range marks {
+			marks[i].Rising = marks[i].Rising != shown.inverted(marks[i].Ch)
+		}
+	}
 	return wire.SoundBlock{
 		First: b.First, N: b.N, Q1: b.Q1, Q2: b.Q2, RateHz: b.RateHz,
-		Scales: s.soundScales(b.Scales), Gaps: b.Gaps, Marks: b.Marks, Next: b.Next,
+		Scales: s.soundScales(b.Scales), Gaps: b.Gaps, Marks: marks, Next: b.Next,
 	}
 }
 
-// soundScales are the stream's scales as volts at the probe tip.
-// TRLC-LINKS: REQ-DSO-265
+// soundScales are the stream's scales as volts at the probe tip, negative for a
+// channel shown upside down.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-020
 func (s *Scope) soundScales(scales []engine.SoundScale) []wire.SoundScale {
 	var out []wire.SoundScale
 	sc := s.scales()
@@ -575,6 +585,9 @@ func (s *Scope) soundScales(scales []engine.SoundScale) []wire.SoundScale {
 			p := sc.Probe(ch)
 			if !(p > 0) {
 				p = 1
+			}
+			if (triggers{s}).inverted(ch) {
+				p = -p
 			}
 			o.VPC[lane], o.Off[lane] = vpc*p, off*p
 		}

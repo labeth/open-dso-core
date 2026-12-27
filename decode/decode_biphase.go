@@ -461,18 +461,25 @@ func spdifHalf(sl sliced) float64 {
 		return 0
 	}
 	sort.Float64s(gaps)
-	g0 := gaps[len(gaps)/20]
-	sum, cnt := 0.0, 0
-	for _, g := range gaps {
-		if g >= 0.7*g0 && g <= 1.35*g0 {
-			sum += g
-			cnt++
+	about := func(g0 float64) (mean float64, cnt int) {
+		sum := 0.0
+		for _, g := range gaps {
+			if g >= 0.7*g0 && g <= 1.35*g0 {
+				sum += g
+				cnt++
+			}
 		}
+		if cnt == 0 {
+			return 0, 0
+		}
+		return sum / float64(cnt), cnt
 	}
-	if cnt == 0 {
-		return 0
+	h, _ := about(gaps[len(gaps)/20])
+	// Silence is whole cells but for its preambles' few halves, 3 gaps of 64.
+	if half, cnt := about(h / 2); 50*cnt >= len(gaps) {
+		return half
 	}
-	return sum / float64(cnt)
+	return h
 }
 
 // SPDIF decodes S/PDIF (IEC 60958): biphase-mark cells at 64 times

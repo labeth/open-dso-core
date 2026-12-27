@@ -818,7 +818,7 @@ func sliceChannel(codes []uint8, thr float64, haveThr bool) sliced {
 		threshold = thr
 	}
 	band := hystFrac * amp / 2
-	thHi, thLo := threshold+band, threshold-band
+	thHi, thLo := hystWithin(threshold, band, lowRail, highRail)
 	var edges []edge
 	// The codes are integers, so v >= t is v >= ceil(t) and v <= t is
 	// v <= floor(t): the loop compares integers and walks each level's run
@@ -841,8 +841,13 @@ func sliceChannel(codes []uint8, thr float64, haveThr bool) sliced {
 		}
 		if j > 0 { // sample 0 only sets the first level
 			frac := float64(j)
-			if p := j - 1; codes[j] != codes[p] {
-				frac = float64(p) + (threshold-float64(codes[p]))/(float64(codes[j])-float64(codes[p]))
+			// back from the hysteresis's bound to the pair about the threshold
+			p := j - 1
+			for p > 0 && (int(codes[p]) >= on) == (cur == 0) {
+				p--
+			}
+			if a, b := codes[p], codes[p+1]; a != b {
+				frac = float64(p) + (threshold-float64(a))/(float64(b)-float64(a))
 			}
 			d := 1
 			if cur == 1 {
@@ -862,6 +867,17 @@ func sliceChannel(codes []uint8, thr float64, haveThr bool) sliced {
 		ok: true, n: n, codes: codes, threshold: threshold, lowRail: lowRail,
 		highRail: highRail, amp: amp, thHi: thHi, thLo: thLo, first: first, edges: edges,
 	}
+}
+
+// hystWithin is the hysteresis about thr, band to each side: at most half way
+// to the rails, so that a line sliced near one of them still leaves both levels.
+// TRLC-LINKS: REQ-DSO-018
+func hystWithin(thr, band, low, high float64) (thHi, thLo float64) {
+	thHi, thLo = thr+band, thr-band
+	if low < thr && thr < high {
+		thHi, thLo = min(thHi, (thr+high)/2), max(thLo, (thr+low)/2)
+	}
+	return thHi, thLo
 }
 
 // Line finds the edges of one line about a place in a record, sliced as a

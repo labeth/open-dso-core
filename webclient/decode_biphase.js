@@ -267,13 +267,20 @@ function spdifHalf(S) {
     seen += cs ? cs[i] : 1;
     if (seen > at) { g0 = gs[i]; break; }
   }
-  let sum = 0, c = 0;
-  for (let i = 0; i < gs.length; i++) {
-    const g = gs[i];
-    if (!(g >= 0.7 * g0 && g <= 1.35 * g0)) continue;
-    for (let m = cs ? cs[i] : 1; m > 0; m--) { sum += g; c++; }
-  }
-  return c ? sum / c : 0;
+  let c = 0;
+  // TRLC-LINKS: REQ-DSO-018, REQ-DSO-235
+  const about = (at) => {
+    let sum = 0; c = 0;
+    for (let i = 0; i < gs.length; i++) {
+      const g = gs[i];
+      if (!(g >= 0.7 * at && g <= 1.35 * at)) continue;
+      for (let m = cs ? cs[i] : 1; m > 0; m--) { sum += g; c++; }
+    }
+    return c ? sum / c : 0;
+  };
+  // Silence is whole cells but for its preambles' few halves, 3 gaps of 64.
+  const h = about(g0), half = about(h / 2);
+  return 50 * c >= n ? half : h;
 }
 
 // spdifCrossings is a sliced line's crossings as one typed array: the

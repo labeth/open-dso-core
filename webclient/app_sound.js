@@ -756,7 +756,7 @@ function sndRenderCtx() {
       title = "A/B";
       const r = sndSteady("ab", snd.ab);
       if (r && r.ok) rows.push(sndRow("gain at " + eng(r.f0, "Hz"), r.gainDB.toFixed(2) + " dB", "phase", r.phaseDeg.toFixed(1) + "°"),
-        sndRow("RMS gain", r.rmsGainDB.toFixed(2) + " dB", "delay", r.delayOK ? eng(r.delayS, "s") : "—"),
+        sndRow("RMS gain", Number.isFinite(r.rmsGainDB) ? r.rmsGainDB.toFixed(2) + " dB" : "—", "delay", r.delayOK ? eng(r.delayS, "s") : "—"),
         sndRow("THD in", pct(r.thdA), "THD out", pct(r.thdB)), sndRow("added THD", pct(r.addedPct), "", ""));
       else if (r) rows.push(sndRow("waiting", r.why || ""));
       break;

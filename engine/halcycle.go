@@ -69,32 +69,33 @@ type HALCycle struct {
 	b    hal.Board
 	inst *instrument.Model
 
-	seq     uint64                // the last published frame's sequence number
-	gen     uint64                // the generation committed last
-	cur     instrument.State      // the state committed last
-	good    instrument.State      // the state last committed without a refusal
-	need    instrument.RecordNeed // the leased record need committed last
-	ext     []extent              // each channel's learned extent (learn)
-	placed  []bool                // the channels whose extent places the trigger committed
-	replace bool                  // a placing extent moved: the trigger is placed again
-	avg     average               // the average of a board that runs none (halaverage.go)
-	stopped stoppedRecord         // the stopped record shown whole (halstopped.go)
-	settle  settling              // the captures made while the input settled (halsettle.go)
-	turns   turns                 // a tool's turns at whole records (halturns.go)
-	plan    hal.Plan              // the plan committed last
-	edges   edgeCarry             // the edge windows read last, carried to the frames between reads (haldetail.go)
-	moments momentCarry           // the means and RMS read last, as those (halmoments.go)
-	from    hal.RecordID          // the record every read must be of (halstopped.go); zero: the newest
-	lastRaw time.Time             // when a live picture was last read as samples (liveEnvelope)
-	eresLen int                   // the boxcar a board that filters nothing gets in software (haleres.go)
-	noPeak  string                // why the peak detect chosen is not in effect (sayPeak), said once
-	peakAt  time.Time             // when the board is asked again whether it is (peakAgain)
-	thinned string                // the mode said to work on a thinned record (sayThinned)
-	basis   basisMemo
-	match   matchMove   // where the last serial trigger's point was moved to (placeTrigger)
-	gate    *Liveness   // AUTO's rule for a protocol or zone trigger the board runs; nil: none (Liveness)
-	gates   [2]Liveness // the protocol trigger's, the zones'
-	pubAt   time.Time   // when the newest frame was published
+	seq      uint64                // the last published frame's sequence number
+	gen      uint64                // the generation committed last
+	cur      instrument.State      // the state committed last
+	good     instrument.State      // the state last committed without a refusal
+	need     instrument.RecordNeed // the leased record need committed last
+	ext      []extent              // each channel's learned extent (learn)
+	placed   []bool                // the channels whose extent places the trigger committed
+	replace  bool                  // a placing extent moved: the trigger is placed again
+	avg      average               // the average of a board that runs none (halaverage.go)
+	stopped  stoppedRecord         // the stopped record shown whole (halstopped.go)
+	settle   settling              // the captures made while the input settled (halsettle.go)
+	turns    turns                 // a tool's turns at whole records (halturns.go)
+	plan     hal.Plan              // the plan committed last
+	edges    edgeCarry             // the edge windows read last, carried to the frames between reads (haldetail.go)
+	moments  momentCarry           // the means and RMS read last, as those (halmoments.go)
+	from     hal.RecordID          // the record every read must be of (halstopped.go); zero: the newest
+	lastRaw  time.Time             // when a live picture was last read as samples (liveEnvelope)
+	eresLen  int                   // the boxcar a board that filters nothing gets in software (haleres.go)
+	noPeak   string                // why the peak detect chosen is not in effect (sayPeak), said once
+	peakAt   time.Time             // when the board is asked again whether it is (peakAgain)
+	peakTrig string                // what was said of the trigger in peak detect (sayPeakNote)
+	thinned  string                // the mode said to work on a thinned record (sayThinned)
+	basis    basisMemo
+	match    matchMove   // where the last serial trigger's point was moved to (placeTrigger)
+	gate     *Liveness   // AUTO's rule for a protocol or zone trigger the board runs; nil: none (Liveness)
+	gates    [2]Liveness // the protocol trigger's, the zones'
+	pubAt    time.Time   // when the newest frame was published
 
 	quietAcq bool          // the board shares its core with the display (halpace.go)
 	quiet    quietGate     // held while the owner reads a record, on such a board
@@ -386,6 +387,7 @@ const forcedRoom = 10 * time.Second
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) Watch(bool) Interrupt {
 	c.out.waiting(time.Now())
+	c.sayPeakNote()
 	if c.sessionActive() {
 		return Leave // a board session took the acquisition
 	}
@@ -1167,6 +1169,26 @@ func (c *HALCycle) sayPeak() {
 		c.inst.Refused(hal.Refuse("peak detect", why))
 	}
 	c.noPeak = why
+}
+
+// sayPeakNote keeps the instrument told what the trigger does not see in peak
+// detect, which a board may know only once a capture is armed, and says it once
+// each time peak detect is switched on.
+// TRLC-LINKS: REQ-DSO-012
+func (c *HALCycle) sayPeakNote() {
+	n, ok := c.b.Acquirer().(hal.PeakNoter)
+	if !ok {
+		return
+	}
+	note := n.PeakNote()
+	c.inst.SetPeakNote(note)
+	switch {
+	case c.cur.Mode != hal.PeakDetect:
+		c.peakTrig = ""
+	case note != "" && note != c.peakTrig:
+		c.peakTrig = note
+		c.inst.Refused(hal.Refuse("trigger in peak detect", note))
+	}
 }
 
 // peakRequest is the committed state's request in peak detect.

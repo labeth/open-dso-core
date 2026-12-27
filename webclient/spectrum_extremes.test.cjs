@@ -18,6 +18,7 @@ const c = Object.assign({ specMemo: { 1: {} }, frozen: false, fftRaw: null, fram
   // TRLC-LINKS: REQ-DSO-070
   frameDtS: (f) => f.sample_s }, require('./peaks.js'));
 vm.createContext(c);
+vm.runInContext(fs.readFileSync('binframe.js', 'utf8'), c);
 vm.runInContext(['fftUseRaw', 'fftNoSamples', 'fftBandHz', 'fftDroopHz'].map(line).join('\n') + '\n' +
   ['peakSrcCh', 'peakNyq', 'gapFill', 'fftNoneWhy', 'spectrumFor'].map(pick).join(''), c);
 // TRLC-LINKS: REQ-DSO-070
@@ -26,6 +27,12 @@ c.st = { running: true, acq_mode: 0 };
 c.fftRaw = rec();
 assert.ok(c.spectrumFor(1), 'samples have a spectrum');
 assert.equal(c.fftNoneWhy(), "");
+c.fftRaw = null; c.frame = rec(); // the picture's own samples, before a record of its own came
+assert.ok(c.spectrumFor(1), 'the picture has one too');
+assert.ok(Math.abs(c.peakNyq() - 5e5) < 1, 'its axis ends at half the sample rate');
+c.frame = rec({ peak_detect: true });
+assert.equal(c.spectrumFor(1), null, 'its extremes have none');
+c.frame = null;
 c.fftRaw = rec({ peak_detect: true });
 assert.equal(c.spectrumFor(1), null, 'extremes have none');
 assert.equal(c.fftNoneWhy(), "", 'the live picture before the first samples is no reason');

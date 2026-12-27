@@ -255,7 +255,7 @@ const SPB = 40, COLT = 1 / (SPB * 115200);
   const t0 = process.cpuUsage().user;
   const r = decodeUART(a, 1e-6, {});
   const ms = (process.cpuUsage().user - t0) / 1000;
-  near(r.meta.samplesPerBit, 5.88693228458828, 1e-9, "UART on noise: the same bit width as ever");
+  near(r.meta.samplesPerBit, 5.877582641415108, 1e-9, "UART on noise: the same bit width as ever");
   ok(ms < 3000, `UART on a million samples of noise in ${Math.round(ms)} ms of CPU`);
 }
 

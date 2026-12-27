@@ -54,7 +54,8 @@ function decodePS2(clk, data, colTimeS, cfg) {
     let v = 0, ones = 0;
     for (let k = 0; k < 8; k++) { v |= F[i + 1 + k].d << k; ones += F[i + 1 + k].d; }
     const par = F[i + 9].d, stop = F[i + 10].d;
-    const host = i + 11 < F.length && F[i + 11].x - F[i + 10].x <= 1.4 * per && F[i + 11].d === 0;
+    const host = i + 11 < F.length && F[i + 11].x - F[i + 10].x <= 1.4 * per && F[i + 11].d === 0
+      && (i + 12 >= F.length || F[i + 12].x - F[i + 11].x > 1.4 * per); // the acknowledge clock is the last (Go decodePS2)
     spans.push(pspan(F[i].x, F[i].x, n, "", "sof", 0));
     let txt = host ? "H" + hex2(v) : fmtByte(v, cfg.format);
     let kind = "data";

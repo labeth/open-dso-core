@@ -213,7 +213,7 @@ func rfidWrites(proto string, codes []uint8, colTimeS float64, cfg LineCfg) Resu
 					x := last + float64(i)*32*fc
 					bits = append(bits, rbit{1, x, x + 32*fc})
 				}
-				if glen > 15*fc && glen < 27*fc {
+				if rem := d - float64(k)*32*fc; rem > 15*fc && rem < 27*fc { // the next 0's field
 					bits = append(bits, rbit{0, last + float64(k)*32*fc, g.x1})
 				}
 			}

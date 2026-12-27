@@ -112,7 +112,7 @@ func (p *TouchPage) with(u *HDState, fn func(h *hdFill)) {
 	s := p.c.snapLent()
 	defer s.release()
 	h := &u.fill
-	*h = hdFill{c: p.c, s: s, u: u, v: &p.view, shape: s.shape(), page: true}
+	*h = hdFill{c: p.c, s: s, u: u, v: &p.view, shape: s.shape(), page: true, drawn: u == &p.read}
 	defer func() { *h = hdFill{} }()
 	h.optsKey = hdOptsKeyOf(s)
 	h.record()

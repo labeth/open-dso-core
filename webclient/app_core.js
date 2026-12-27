@@ -481,7 +481,6 @@ function applyStatus() {
   upd($("memdepth"), "title", st.band === "sram" ? "Full SRAM retained; RUN transfers a preview, STOP recalls the complete record" : "Memory depth");
   if (!held($("holdoff"))) $("holdoff").value = st.holdoff_s || 0;
   upd($("holdHint"), "textContent", st.holdoff_s > 0 ? "s" : "s · Off");
-  if (!lvlDragging && levelKnown()) { $("lvl").value = st.trig_volts; $("lvlv").textContent = eng(st.trig_volts, "V"); }
   // the ladders the status carries, else the scope's caps'
   const tdivs = st.tdivs || (caps.timebase && caps.timebase.tdivs);
   const vdivs = st.vdivs || (caps.vertical && caps.vertical.vdivs);
@@ -527,13 +526,16 @@ function applyStatus() {
   }
   {
     const src = trigChan(), vd = st["vdiv" + src] || 1, p = trigProbe();
-    const off = Number.isFinite(st["off" + src + "_v"]) ? st["off" + src + "_v"] : 0;
+    // the volts at the screen's centre, as shown
+    const mid = -(Number.isFinite(st["off" + src + "_v"]) ? st["off" + src + "_v"] : 0) * (st["inv" + src] ? -1 : 1);
     // ±5 div of screen, its ends on whole steps of one code from 0 V: a range snaps to min + n·step, and an
     // offset-shifted min (-4.56 mV after Default setup) would leave 0 V off the grid (back at the centre the
     // level would read 4.39 mV)
     const step = vd * p / 25;
     upd($("lvl"), "step", step);
-    upd($("lvl"), "min", Math.floor((-5 * vd * p - off) / step) * step); upd($("lvl"), "max", Math.ceil((5 * vd * p - off) / step) * step);
+    upd($("lvl"), "min", Math.floor((mid - 5 * vd * p) / step) * step); upd($("lvl"), "max", Math.ceil((mid + 5 * vd * p) / step) * step);
+    // in its range: set before, it stood at the end of the old one
+    if (!lvlDragging && levelKnown()) { $("lvl").value = st.trig_volts; $("lvlv").textContent = eng(st.trig_volts, "V"); }
   }
   if (!offDragging) {
     for (const ch of chans) {
@@ -638,11 +640,15 @@ function acqCounted(control) {
 // TRLC-LINKS: REQ-DSO-204
 function updateAcqN() {
   const rate=$("precisionRate");
+  const base = caps.timebase && caps.timebase.full_rate_s > 0 ? Math.round(1 / caps.timebase.full_rate_s) : 500e6;
+  if (rate._base !== base) { rate._base = base; rate.replaceChildren(); }
   if (!rate.options.length) for(let log=4;log<=20;log++) {
-    const hz=500e6/2**log,o=document.createElement("option");o.value=hz;o.textContent=hz.toLocaleString(undefined,{maximumFractionDigits:6})+" S/s";rate.appendChild(o);
+    const hz=base/2**log,o=document.createElement("option");o.value=hz;o.textContent=hz.toLocaleString(undefined,{maximumFractionDigits:6})+" S/s";rate.appendChild(o);
   }
   $("precisionRateLabel").hidden = +$("acq").value !== 4;
-  if(!held(rate)) rate.value=(st && st.precision_rate_hz)||31250000;
+  // the scope takes the next slower rate it has
+  const asked = (st && st.precision_rate_hz) || 31250000, has = [...rate.options].find((o) => +o.value <= asked * (1 + 1e-9));
+  if (!held(rate) && has) rate.value = has.value;
 
   const m = +$("acq").value, row = $("acqnRow");
   const counted = acqCounted(m === 2 ? "eres" : "avgcount");
@@ -662,6 +668,7 @@ function updateAcqN() {
   const left = (m === 1 || m === 2) && frame && /average|ERES/.test(frame.filter || "") ? frame.bandwidth_hz : 0;
   if (left > 0) an += (an ? " " : "") + "At this time/div it keeps the signal up to " + engTrim(+left.toPrecision(2), "Hz") + ".";
   if (!an && st && st.acq_mode === 3 && st.peak_why) an = "Normal records: peak detect is " + st.peak_why;
+  if (!an && st && st.acq_mode === 3 && st.peak_note) an = "In peak detect " + st.peak_note + ".";
   if ($("avgNote").textContent !== an) { $("avgNote").textContent = an; $("avgNote").hidden = !an; }
   if ($("acqSub").textContent !== sub) $("acqSub").textContent = sub;
 }
@@ -687,6 +694,7 @@ function setMode(m) {
   // (resize() ends with redraw()).
   nav.style.display = (m === "YT" || m === "FFT") ? "" : "none";
   clearPersist(); resize();
+  specPoll();
 }
 
 // TRLC-LINKS: REQ-DSO-071
@@ -854,19 +862,13 @@ async function pollFrameBin() {
       // snapshot clobbered by the late reply. lastSeq stays put, so unfreezing
       // immediately long-polls the newest frame.
       if (!f.unchanged && !frozen) applyFrame(f);
+      specPoll(); // a reply brings the frames of a second
     });
     if (!f) throw new Error("no frame");
     // In FFT and spectrogram mode, keep a fresh spectrum frame for the source
     // (the display frame is the live envelope's extremes). Throttled;
     // fire-and-forget so it never paces the display loop.
-    const specView = (view.mode === "FFT" || view.mode === "SPG") && !frozen && !(typeof sr !== "undefined" && sr.showing);
-    if (specView && performance.now() - fftRawT > 150) fetchFftRaw();
-    else if (!specView && fftLeased) {
-      // give the lease back at once: its decimated frames are filtered, and
-      // MEASURE's statistics would take them for 3 s (the scope's SPECTRUM does too)
-      fftLeased = false;
-      ask("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
-    }
+    specPoll();
     // Ask again at once: the request parks at the scope until the next frame,
     // which is the pacing, and a frame published while none is parked waits
     // for the next one. Two frames with no paint between them are faster than
@@ -880,6 +882,18 @@ async function pollFrameBin() {
     // with jittered backoff; the endpoint comes back at full speed.
     binFailures++;
     setTimeout(pollFrameBin, Math.min(2000, 250 * binFailures) + 250 * Math.random());
+  }
+}
+
+// specPoll asks for the spectrum frame while a spectrum is shown, and gives its
+// lease back once none is: its decimated frames are filtered, and MEASURE's
+// statistics would take them for 3 s (the scope's SPECTRUM does too).
+// TRLC-LINKS: REQ-DSO-070
+function specPoll() {
+  const specView = (view.mode === "FFT" || view.mode === "SPG") && !frozen && !(typeof sr !== "undefined" && sr.showing);
+  if (specView) { if (performance.now() - fftRawT > 150) fetchFftRaw(); } else if (fftLeased) {
+    fftLeased = false;
+    ask("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
   }
 }
 
@@ -1127,10 +1141,12 @@ function setShown(body, s) {
   const tenth = (ch) => 0.1 * (s["vdiv" + ch] || 0) * probeOf(ch); // of a division, at the tip
   if (m && m[1] === "offset") { now = s["off" + n + "_v"]; want *= probeOf(n); eps = tenth(n); }
   else if (m) now = s[(m[1] === "vdiv" ? "vdiv" : "cpl") + n];
-  else if (body.control === "tdiv") now = s.tdiv_s;
+  else if (body.control === "tdiv") now = s.tdiv_set_s || s.tdiv_s;
   else if (body.control === "trigpos") { now = s.trig_pos_frac; eps = 0.01; }
   else if (body.control === "trigsource") now = s.trig_source;
   else if (body.control === "triglevel") { now = s.trig_volts; want = body.value_v; eps = tenth(body.ch + 1); }
+  else if (body.control === "triglevelcode") // a DAC code: its one-hundredth is no measure
+    return Number.isFinite(s.trig_code) ? { now: s.trig_code, want, eps: Math.max(1, 0.1 * (s["vdiv" + trigSourceChan(s.trig_source)] || 0) * (s.trig_cpv || 911)) } : null;
   return Number.isFinite(now) && Number.isFinite(want) ? { now, want, eps: Math.max(eps, 0.01 * Math.abs(want)) } : null;
 }
 // setOvertaken: the setting of write w, answered now, is neither what w sent

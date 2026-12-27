@@ -79,6 +79,15 @@ func (m *Model) SetPeakWhy(s string, tdivS float64) {
 	m.mu.Unlock()
 }
 
+// SetPeakNote records what the trigger does not see in peak detect
+// (hal.PeakNoter), "" for nothing (OWNER).
+// TRLC-LINKS: REQ-DSO-012
+func (m *Model) SetPeakNote(s string) {
+	m.mu.Lock()
+	m.peakNote = s
+	m.mu.Unlock()
+}
+
 // SetRateNote records what holds a channel shown alone at the rate of more
 // (hal.RateNoter), "" for nothing (OWNER).
 // TRLC-LINKS: REQ-DSO-010

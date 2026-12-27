@@ -608,7 +608,6 @@ func (c *Controller) single1() error {
 	c.endWebCapture()
 	c.runReq.Add(1)
 	c.mu.Lock()
-
 	c.norm, c.running, c.single = true, true, true
 	c.mu.Unlock()
 	c.eng.SetSingle()

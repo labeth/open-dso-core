@@ -40,6 +40,7 @@ type Server struct {
 	// long is held by the one reply that sends a long record (serveLong);
 	// longServed and longRefused count them.
 	long                    chan struct{}
+	lines                   chan struct{} // held by the one /api/stream/lines.bin reply under way
 	longServed, longRefused atomic.Uint64
 
 	// panics counts the requests that ended in a panic, lastPanic says what
@@ -70,7 +71,7 @@ func WithPprof() Option { return func(s *Server) { s.pprof = true } }
 // New is the web server over sc.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
 func New(sc Scope, opts ...Option) *Server {
-	s := &Server{sc: sc, claims: NewEpoch(), clock: threadTime, long: make(chan struct{}, 1)}
+	s := &Server{sc: sc, claims: NewEpoch(), clock: threadTime, long: make(chan struct{}, 1), lines: make(chan struct{}, 1)}
 	for _, o := range opts {
 		o(s)
 	}
@@ -145,7 +146,7 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("GET /debug/triggers", s.hFalseTriggers)
 	}
 	// "/" catches the page plus every embedded .js/.css (served in hRoot).
-	return s.counted(sameOrigin(s.claims.owned(s.pace.noteChanges(mux))))
+	return s.counted(sameOrigin(bodiesWithin(s.claims.owned(s.pace.noteChanges(mux)))))
 }
 
 // setting is h for a route whose POST changes settings past the panel: the UI
@@ -206,7 +207,7 @@ func (s *Server) hScreen(w http.ResponseWriter, _ *http.Request) {
 	}
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(sc.PNG())
+	WriteWithin(w, sc.PNG(), jsonWithin)
 }
 
 // hRoot serves the page at "/" (with the strict CSP) and every embedded

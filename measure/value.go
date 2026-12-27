@@ -70,11 +70,11 @@ func (r *Result) Value(id string) float64 {
 
 // shootKnown reports an overshoot and a preshoot: the record holds an edge (one
 // is enough: a single step has them) of a signal that settles at a top and a base,
-// and its shape. An envelope alone holds no
-// edge shape, and a triangle has no levels - unknown, not 0 %.
+// and its shape. An envelope alone, or the decimated window a fast signal is timed
+// on, holds no edge shape, and a triangle has no levels - unknown, not 0 %.
 // TRLC-LINKS: REQ-DSO-017, REQ-DSO-311
 func (r *Result) shootKnown() bool {
-	return (r.HasTiming || r.RiseS > 0 || r.FallS > 0) && !r.ShootUnknown && (!r.EnvTiming || r.EdgeShape)
+	return (r.HasTiming || r.RiseS > 0 || r.FallS > 0) && !r.ShootUnknown && (!r.EnvTiming && !r.WindowTiming || r.EdgeShape)
 }
 
 // Saying is how a figure that is not exact reads: the mark before it, "" for no

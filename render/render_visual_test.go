@@ -181,3 +181,38 @@ func TestDMXSlotReadWrongKeepsItsPlace(t *testing.T) {
 		t.Errorf("levels beside an RDM packet: drawn %q, %q", got, sub)
 	}
 }
+
+// A reading is of one frame that checked: a frame cut or wrong after a whole one
+// leaves the whole one's, and mixes nothing into it.
+// TRLC-LINKS: REQ-DSO-281
+func TestVisualReadingsAreOfOneWholeFrame(t *testing.T) {
+	sp := func(kind, text string, val int) decode.Span { return decode.Span{Kind: kind, Text: text, Val: val} }
+	button := []decode.Span{sp("sof", "LDR", 0), sp("data", "A04", 4), sp("data", "FB", 0xfb), sp("data", "C16", 0x16), sp("data", "E9", 0xe9)}
+	card := []decode.Span{sp("sof", "", 0), sp("rw", "26b", 26), sp("data", "F42", 42), sp("data", "C4660", 4660)}
+	minute := []decode.Span{sp("sof", "", 0), sp("data", "MIN59", 0x59), sp("data", "HR23", 0x23), sp("data", "DAY1", 1), sp("data", "MON2", 2), sp("data", "YR26", 0x26)}
+	for _, k := range []struct {
+		what  string
+		read  func([]decode.Span) (string, string, bool)
+		spans []decode.Span
+		want  string // none: ""
+	}{
+		{"IR", visIRReading, button, "A 04  C 16"},
+		{"IR, then a wrong inverse", visIRReading, append(button[:5:5], sp("sof", "LDR", 0), sp("data", "A05", 5), sp("data", "FA", 0xfa), sp("data", "C17", 0x17), sp("frame-error", "!00", 0)), "A 04  C 16"},
+		{"IR, then a frame cut", visIRReading, append(button[:5:5], sp("sof", "LDR", 0), sp("data", "A05", 5), sp("frame-error", "!", 0)), "A 04  C 16"},
+		{"IR, the repeat code", visIRReading, append(button[:5:5], sp("sof", "REP", 0)), "A 04  C 16"},
+		{"IR, only a wrong one", visIRReading, append(button[:4:4], sp("frame-error", "!00", 0)), ""},
+		{"Wiegand", visWiegandReading, card, "card 4660"},
+		{"Wiegand, then a bad odd parity", visWiegandReading, append(card[:4:4], sp("sof", "", 0), sp("rw", "26b", 26), sp("data", "F7", 7), sp("parity-error", "!C9", 9)), "card 4660"},
+		{"Wiegand, a bad even parity", visWiegandReading, []decode.Span{sp("sof", "", 0), sp("rw", "26b", 26), sp("parity-error", "!F7", 7), sp("data", "C9", 9)}, ""},
+		{"Wiegand, 32 bits in bytes", visWiegandReading, []decode.Span{sp("sof", "", 0), sp("rw", "32b", 32), sp("data", "F0", 0xf0), sp("data", "C4", 0xc4)}, ""},
+		{"DCF77", visDCFReading, minute, "23:59"},
+		{"DCF77 into the next hour", visDCFReading, append(minute[:6:6], sp("sof", "", 0), sp("data", "MIN0", 0)), "23:59"},
+		{"DCF77, the next hour in", visDCFReading, append(minute[:6:6], sp("sof", "", 0), sp("data", "MIN0", 0), sp("data", "HR0", 0)), "00:00"},
+		{"DCF77, a bad hour", visDCFReading, append(minute[:6:6], sp("sof", "", 0), sp("data", "MIN0", 0), sp("parity-error", "!HR5", 5)), "23:59"},
+	} {
+		got, under, ok := k.read(k.spans)
+		if ok != (k.want != "") || ok && got != k.want {
+			t.Errorf("%s: %q / %q (%t), want %q", k.what, got, under, ok, k.want)
+		}
+	}
+}

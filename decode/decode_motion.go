@@ -149,8 +149,9 @@ func decodeSteps(proto string, a, b lineIn, colTimeS float64, cfg ClockedCfg, qu
 	bMid, bAll := 0, 0 // B's edges, those a quarter cycle from A's
 	ia, ib := 0, 0
 	steps := 0
+	both := min(1, T/16) // edges this close are one jump of both lines
 	for ia < len(A.edges) || (quad && ib < len(B.edges)) {
-		useA := ia < len(A.edges) && (!quad || ib >= len(B.edges) || A.edges[ia].x <= B.edges[ib].x)
+		useA := ia < len(A.edges) && (!quad || ib >= len(B.edges) || A.edges[ia].x <= B.edges[ib].x+both)
 		if !useA { //nolint:nestif // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
 			e := B.edges[ib]
 			ib++
@@ -192,6 +193,11 @@ func decodeSteps(proto string, a, b lineIn, colTimeS float64, cfg ClockedCfg, qu
 			la = 1
 		}
 		if quad {
+			if ib < len(B.edges) && B.edges[ib].x <= e.x+both {
+				lb = max(B.edges[ib].dir, 0)
+				ib++
+				bAll++
+			}
 			np := phase()
 			d := ((np-ph+1)%4+4)%4 - 1
 			ph = np

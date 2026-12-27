@@ -80,7 +80,29 @@ function toDisplay(t, words, len, head) {
   const k = DISPLAY_CPD / t.scale.codes_per_div, z = t.scale.zero;
   // a stopped record drawn on finer divisions than it was taken on runs off
   // the screen: it clips there, and is no gap (below 0)
-  for (let i = 0; i < words.length; i++) out[head + i] = Math.min(Math.max(DISPLAY_MID + (words[i] - z) * k, 0), 2 * DISPLAY_MID);
+  let clipped = false;
+  for (let i = 0; i < words.length; i++) {
+    const v = DISPLAY_MID + (words[i] - z) * k, on = Math.min(Math.max(v, 0), 2 * DISPLAY_MID);
+    if (v !== on) clipped = true;
+    out[head + i] = on;
+  }
+  if (clipped) CLIPPED.set(out, { words, head, k, z });
+  return out;
+}
+
+// CLIPPED: the columns toDisplay stopped at the screen's edge, each with the
+// trace's words it was made of.
+const CLIPPED = new WeakMap();
+// WHOLE: the arrays of wholeUnits, whose values under 0 are samples.
+const WHOLE = new WeakSet();
+// wholeUnits is columns src in display units past the screen's edge too, NaN
+// where there is no sample: what a file, a spectrum or math is made of.
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-069
+function wholeUnits(src) {
+  if (!src || WHOLE.has(src)) return src;
+  const out = new Float64Array(src.length), c = CLIPPED.get(src);
+  for (let i = 0; i < src.length; i++) out[i] = !(src[i] >= 0) ? NaN : c && c.words[i - c.head] !== undefined ? DISPLAY_MID + (c.words[i - c.head] - c.z) * c.k : src[i];
+  WHOLE.add(out);
   return out;
 }
 
@@ -151,4 +173,4 @@ function frameDisplay(h) {
 // TRLC-LINKS: REQ-DSO-023
 function decodeFrameReply(buf) { return frameDisplay(decodeFrame(buf)); }
 
-if (typeof module !== "undefined") module.exports = { decodeFrame, frameDisplay, decodeFrameReply };
+if (typeof module !== "undefined") module.exports = { decodeFrame, frameDisplay, decodeFrameReply, wholeUnits };

@@ -90,13 +90,13 @@ func (p *Packet) Bad() bool { return p.Err != "" || p.NoteErr || slices.Contains
 // TRLC-LINKS: REQ-DSO-214
 func Packets(r decode.Result, recordLen int) []Packet {
 	if len(r.Parts) == 0 {
-		return packets(r, 0, recordLen)
+		return packets(r, 0, recordLen, wordWidth(r))
 	}
 	var out []Packet
-	spans, at := r.Spans, 0
+	spans, at, width := r.Spans, 0, wordWidth(r) // of all: a 9-bit bus has parts without a ninth bit set
 	for _, p := range r.Parts {
 		r.Spans, at = spans[at:p.Spans], p.Spans
-		ps := packets(r, p.From, p.Upto)
+		ps := packets(r, p.From, p.Upto, width)
 		if out == nil {
 			out = ps
 		} else {
@@ -106,9 +106,9 @@ func Packets(r decode.Result, recordLen int) []Packet {
 	return out
 }
 
-// packets is Packets of the samples from to recordLen.
+// packets is Packets of the samples from to recordLen, a word width bytes.
 // TRLC-LINKS: REQ-DSO-214
-func packets(r decode.Result, from, recordLen int) []Packet {
+func packets(r decode.Result, from, recordLen, width int) []Packet {
 	if len(r.Spans) == 0 {
 		return nil
 	}
@@ -118,7 +118,7 @@ func packets(r decode.Result, from, recordLen int) []Packet {
 		}
 	}
 	recordLen = max(recordLen, 1)
-	g := grouper{from: from, n: recordLen, bit: r.SPB, width: wordWidth(r)}
+	g := grouper{from: from, n: recordLen, bit: r.SPB, width: width}
 	if !(g.bit > 0) || !finite(g.bit) {
 		g.bit = 0
 	}

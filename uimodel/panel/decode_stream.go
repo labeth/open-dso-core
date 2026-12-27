@@ -75,7 +75,7 @@ func (c *Controller) startStream() {
 // stopHoldingImage ends the stream s and keeps the FPGA image it runs on loaded
 // for the one that follows.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
-func (c *Controller) stopHoldingImage(s Stream) {
+func (c *Controller) stopHoldingImage(s Stream, wanted func() bool) {
 	if h, ok := c.eng.(interface {
 		HoldDecodedImage(ctx context.Context) error
 	}); ok {
@@ -85,7 +85,7 @@ func (c *Controller) stopHoldingImage(s Stream) {
 		}
 		cancel()
 	}
-	stopWait(s)
+	stopWait(s, wanted)
 }
 
 // runStream is startStream. again: the stream under way read nothing, and
@@ -110,7 +110,7 @@ func (c *Controller) runStream(again bool) {
 		return
 	}
 	if refused != "" {
-		stopWait(s)
+		stopWait(s, nil)
 		s.Refuse(refused)
 		return
 	}
@@ -121,14 +121,7 @@ func (c *Controller) runStream(again bool) {
 	}
 	queued := time.Now()
 	c.offPanel(func() {
-		defer func() {
-			c.mu.Lock()
-			c.streamStarts--
-			if c.streamBegins == gen { // no later start, and no Stop
-				c.streamBegins = 0
-			}
-			c.mu.Unlock()
-		}()
+		defer c.streamBegun(gen)
 		t0 := time.Now()
 		if d := t0.Sub(queued); d > 50*time.Millisecond {
 			c.logf("panel: stream: waited %v to start", d.Round(time.Millisecond))
@@ -147,11 +140,11 @@ func (c *Controller) runStream(again bool) {
 			})
 		}
 		if s.Active() { // started again: the image it runs on stays for the next
-			c.stopHoldingImage(s)
+			c.stopHoldingImage(s, current)
 		}
 		front := streamFront(c.snap())
-		if !current() {
-			return // Stop, or a newer start, while the one before ended
+		if !c.streaming() || !current() {
+			return // it would wait for memory, and the scope capture, with Stream off or stopped
 		}
 		if err := streamRoom(s); err != nil {
 			c.awaitStream(s, err.Error(), false)
@@ -191,7 +184,7 @@ func (c *Controller) runStream(again bool) {
 		// quickly) ends first: Start is refused while one is starting, and that
 		// one then stops as the Off asked, leaving Stream On with none running.
 		tStop := time.Now()
-		stopWait(s)
+		stopWait(s, current)
 		if d := time.Since(tStop); d > 50*time.Millisecond {
 			c.logf("panel: stream: the stream before took %v to end", d.Round(time.Millisecond))
 		}
@@ -203,13 +196,7 @@ func (c *Controller) runStream(again bool) {
 		if p.Proto == engine.SerPWM {
 			rate = p.Baud // the measured frequency decides the stream's image
 		}
-		if sn, ok := s.(interface {
-			StartNoted(engine.SerialParams, engine.StreamTrigger, int, string, string) error
-		}); ok {
-			err = sn.StartNoted(p, decTrigKinds[trig%3], value, name, streamImageNote(c.hw, sv.decProto, rate, c.eng.Snapshot().Image))
-		} else {
-			err = s.Start(p, decTrigKinds[trig%3], value, name)
-		}
+		err = startNoted(s, p, decTrigKinds[trig%3], value, name, streamImageNote(c.hw, sv.decProto, rate, c.eng.Snapshot().Image))
 		// ARINC 429's slicer levels are learned from a sampled record a moment
 		// after the settings name it: a stream started right after BUS entry
 		// waits for them
@@ -221,11 +208,36 @@ func (c *Controller) runStream(again bool) {
 		c.haltedStart(s)
 		switch {
 		case hal.Passes(err): // short of memory since it was looked at
-			c.awaitStream(s, err.Error(), false)
+			if c.streaming() && current() {
+				c.awaitStream(s, err.Error(), false)
+			}
 		case err != nil:
 			c.logf("panel: stream: %v", err)
 		}
 	})
+}
+
+// startNoted starts stream s, with a note of the image it takes where the stream
+// has a place for one.
+// TRLC-LINKS: REQ-DSO-018
+func startNoted(s Stream, p engine.SerialParams, trig engine.StreamTrigger, value int, name, note string) error {
+	if sn, ok := s.(interface {
+		StartNoted(engine.SerialParams, engine.StreamTrigger, int, string, string) error
+	}); ok {
+		return sn.StartNoted(p, trig, value, name, note)
+	}
+	return s.Start(p, trig, value, name)
+}
+
+// streamBegun ends start gen of the stream, begun or not.
+// TRLC-LINKS: REQ-DSO-018
+func (c *Controller) streamBegun(gen int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.streamStarts--
+	if c.streamBegins == gen { // no later start, and no Stop
+		c.streamBegins = 0
+	}
 }
 
 // RefuseStream has the next start of the stream refused with why, whoever asks for
@@ -548,6 +560,10 @@ func (c *Controller) checkStream() {
 		return
 	}
 	c.mu.Lock()
+	if c.streamStarts > 0 { // one is starting: what the stream shows is of the one before
+		c.mu.Unlock()
+		return
+	}
 	s, q, chs := c.stream, c.streamQuiet, [2]int{c.decChA, c.decChB}
 	two, onError := framecalc.TwoLine(c.decProto), decTrigKinds[mod3(c.decTrig)] == engine.StreamOnError
 	c.mu.Unlock()
@@ -710,14 +726,15 @@ func (c *Controller) stopStream() {
 
 // stopWait ends a stream for live captures or another stream (its record is
 // not shown: End, where the stream has it) and waits (bounded) for its end:
-// one still starting ends at its first read.
+// one still starting ends at its first read. wanted, when given, says that this
+// end still holds: a stream that a newer start has begun is not its to stop.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
-func stopWait(s Stream) {
+func stopWait(s Stream, wanted func() bool) {
 	stop := s.Stop
 	if e, ok := s.(interface{ End() }); ok {
 		stop = e.End
 	}
-	for end := time.Now().Add(30 * time.Second); s.Active() && time.Now().Before(end); {
+	for end := time.Now().Add(30 * time.Second); s.Active() && time.Now().Before(end) && (wanted == nil || wanted()); {
 		stop()
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -728,27 +745,32 @@ func stopWait(s Stream) {
 // TRLC-LINKS: REQ-DSO-018
 func (c *Controller) leaveStream() {
 	c.mu.Lock()
-	s := c.stream
+	s, gen := c.stream, c.streamGen
 	c.mu.Unlock()
 	if s == nil || !s.Active() {
-		c.endStream()
+		c.endStream(gen)
 		return
 	}
-	c.offPanel(c.endStream)
+	c.offPanel(func() { c.endStream(gen) })
 }
 
-// endStream ends stream mode's stream and resumes live captures. The engine
+// endStream ends stream mode's stream, start gen's (streamGen), and resumes live
+// captures; a newer start ends the one before it itself. The engine
 // ends a stream stopped, its record on the display, so RUN waits for that
 // end: a RUN before it leaves the scope stopped (the packets frozen on the
 // stream's record after the Stream view, "Trigger on it" or DEFAULT SETUP
 // from a stream).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
-func (c *Controller) endStream() {
+func (c *Controller) endStream(gen int) {
 	c.mu.Lock()
 	s := c.stream
 	c.mu.Unlock()
 	if s != nil {
-		stopWait(s)
+		stopWait(s, func() bool {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return c.streamGen == gen
+		})
 	}
 	if !c.streaming() { // Stream on again meanwhile: its own start stops the scope
 		c.eng.SetRunning(true)
@@ -784,7 +806,7 @@ func (c *Controller) syncStream(wait bool) {
 	c.mu.Lock()
 	want := c.ui.ws == wsview.Bus && c.ui.busStream && serialProto(c.decProto) && c.stream != nil &&
 		!c.ui.busDetecting && !c.autosetBusy
-	was := c.decMode == decModeStream
+	was, gen := c.decMode == decModeStream, c.streamGen
 	c.decMode = decModeView
 	if want {
 		c.decMode = decModeStream
@@ -794,7 +816,7 @@ func (c *Controller) syncStream(wait bool) {
 	case want && !was:
 		c.startStream()
 	case !want && was && wait:
-		c.endStream()
+		c.endStream(gen)
 	case !want && was:
 		c.leaveStream()
 	}

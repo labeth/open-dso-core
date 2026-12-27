@@ -110,3 +110,51 @@ func TestPrecisionThatThePictureDoesNotHaveIsSaid(t *testing.T) {
 		t.Errorf("switched on again: said %d times in all, want 2", said)
 	}
 }
+
+// notingBoard's acquirer has a note on the trigger in peak detect.
+type notingBoard struct {
+	hal.Board
+	a notingAcquirer
+}
+
+type notingAcquirer struct {
+	hal.Acquirer
+	note *string
+}
+
+// TRLC-LINKS: REQ-DSO-012
+func (b notingBoard) Acquirer() hal.Acquirer { return b.a }
+
+// TRLC-LINKS: REQ-DSO-012
+func (a notingAcquirer) PeakNote() string { return *a.note }
+
+// What the trigger misses in peak detect is said once, when the board knows it,
+// and again after another mode.
+// TRLC-LINKS: REQ-DSO-012
+func TestPeakTriggerNoteIsSaidOnce(t *testing.T) {
+	s := loopState(hal.Auto)
+	s.Mode = hal.PeakDetect
+	inst := instrument.New(s, nil)
+	said, note := 0, ""
+	inst.OnRefused(func(error) { said++ })
+	c := &HALCycle{inst: inst, b: notingBoard{a: notingAcquirer{note: &note}}, cur: s}
+	for i, step := range []struct {
+		note string
+		mode hal.AcqMode
+		want int
+	}{
+		{"", hal.PeakDetect, 0},
+		{"glitches do not trigger", hal.PeakDetect, 1},
+		{"glitches do not trigger", hal.PeakDetect, 1},
+		{"", hal.PeakDetect, 1}, // a faster timebase, and back
+		{"glitches do not trigger", hal.PeakDetect, 1},
+		{"", hal.Normal, 1},
+		{"glitches do not trigger", hal.PeakDetect, 2},
+	} {
+		note, c.cur.Mode = step.note, step.mode
+		c.sayPeakNote()
+		if said != step.want || inst.Snapshot().PeakNote != step.note {
+			t.Errorf("step %d: said %d times, want %d; the note is %q", i, said, step.want, inst.Snapshot().PeakNote)
+		}
+	}
+}

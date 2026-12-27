@@ -137,7 +137,10 @@ func (c *Controller) fillHUDBode(hud *render.HUD, st *instrument.Stats) {
 		return
 	}
 	if hud.ViewMode == bodeView {
-		b.SetBodeMode(true, st.BodeRef, st.BodeDut)
+		if st.BodeMode == 0 { // else it is a page's
+			b.SetBodeMode(true, st.BodeRef, st.BodeDut)
+			c.hudBodeArmed.Store(true)
+		}
 		hud.BodeRef, hud.BodeDut = st.BodeRef, st.BodeDut
 		pts := b.BodePoints()
 		hud.BodeFreq = make([]float64, len(pts))
@@ -146,7 +149,6 @@ func (c *Controller) fillHUDBode(hud *render.HUD, st *instrument.Stats) {
 		for i, p := range pts {
 			hud.BodeFreq[i], hud.BodeGain[i], hud.BodePhase[i] = p.FreqHz, p.GainDB, p.PhaseDeg
 		}
-		c.hudBodeArmed.Store(true)
 		return
 	}
 	if st.BodeMode > 0 && c.hudBodeArmed.Swap(false) {

@@ -237,9 +237,7 @@ func TestBreakPhysChecksFlagged(t *testing.T) {
 		w := newTimeline(2e6)
 		w.Add(0, 500e-6)
 		pjdlFrame(w, 1, pjonPacket(0x05, 0x00, []int{0x48, 0x69}, true), 1e-3)
-		r := PJDL(w.Codes(), 5e-7, LineCfg{})
-		r.OK = false // the header checks: only the frame's end CRC fails
-		cases = append(cases, tc{"PJON CRC", r})
+		cases = append(cases, tc{"PJON CRC", PJDL(w.Codes(), 5e-7, LineCfg{})})
 	}
 	{
 		w := newTimeline(200e3)
@@ -257,11 +255,12 @@ func TestBreakPhysChecksFlagged(t *testing.T) {
 	{
 		w := newTimeline(1000)
 		w.Add(0, 1.3)
-		dcf77Minute(w, 0, 0, 1, 1, 1, 0, false)
+		dcf77Minute(w, 0, 0, 1, 1, 1, 0, false) // a lead-in: no marker before it
 		dcf77Minute(w, 0x37, 0x12, 0x18, 0x7, 0x10, 0x26, true)
-		r := DCF77(w.Codes(), 1e-3, LineCfg{})
-		r.OK = false // the hour and date check: the minute's parity is broken
-		cases = append(cases, tc{"DCF77 parity", r})
+		// the hour and the date have parities of their own and check
+		if r := DCF77(w.Codes(), 1e-3, LineCfg{}); !r.OK || strings.Count(r.Text, "!") != 1 {
+			t.Errorf("DCF77 with the minutes' parity broken: ok=%v %q", r.OK, r.Text)
+		}
 	}
 	{
 		const T = 22 / 4e6

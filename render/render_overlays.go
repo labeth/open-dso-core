@@ -693,7 +693,7 @@ func drawMaskBounds(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, le
 		sf.SetPixel(x, rows[hud.MaskHi[j]], colMask)
 	}
 	switch {
-	case mw == win && hud.MaskShift == 0 && !stretched(f, hud):
+	case mw == win && hud.MaskShift == 0 && !stretched(f, hud) && hud.Zoom <= 1 && (hud.MaskSampleS == f.SampleS || !(hud.MaskSampleS > 0)):
 		at := steps(win, p.w)
 		for x := range p.w {
 			mark(x, at.v)

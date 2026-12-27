@@ -224,7 +224,7 @@ func drawShellInPlot(sf Canvas, f *sample.Frame, hud HUD, g shellGeo, over *over
 	case note != "":
 		right(note, cWait)
 	case ui.WS != wsview.Scope && pn != nil && pn.Caption != "" && pn.CapCol != wsview.Text: // a pane's warning
-		right(shText(pn.Caption), colorOf(pn.CapCol))
+		right(shText(pn.Caption), inkOf(pn.CapCol))
 	case ui.WS != wsview.Scope: // the pane reads the rest out
 	case !hud.Running && ui.Single && f != nil && f.Seq > 0:
 		b := appendInt(append(buf[:0], "Single captured · frame "...), int(f.Seq%1_000_000))

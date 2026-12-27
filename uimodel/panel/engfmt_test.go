@@ -7,18 +7,18 @@ import (
 	"testing"
 )
 
-// Menu labels (holdoff, pulse width, etc.) must not print scientific notation
-// at a prefix boundary — the same 999.9->"1e+03" rounding trap fmtEng shares
-// with the web/LCD formatters.
+// A label's number (holdoff, pulse width) has no scientific notation where it
+// rounds up to the next prefix: 999.9 ns is 1 us, not 1e+03 ns.
 // TRLC-LINKS: REQ-DSO-136
-func TestFmtEngNoScientific(t *testing.T) {
-	for _, v := range []float64{999.9e-9, 1e-6, 999.6e-6, 0.9999, 999.9e-3, 100e-9, 2e-3, 1.0} {
-		s := fmtEng(v, "s")
-		if strings.Contains(s, "e+") || strings.Contains(s, "e-") {
-			t.Errorf("fmtEng(%g) = %q — scientific notation on a menu label", v, s)
+func TestLabelsHaveNoScientificNotation(t *testing.T) {
+	for _, v := range []float64{999.9e-9, 1e-6, 999.6e-6, 0.9999, 999.9e-3, 100e-9, 2e-3, 1, 999.9, 99.96} {
+		for _, s := range []string{si(v, "s"), qty(v, "s", 3)} {
+			if strings.Contains(s, "e+") || strings.Contains(s, "e-") || strings.HasPrefix(s, "1000") {
+				t.Errorf("%g s is written %q", v, s)
+			}
 		}
 	}
-	if got := fmtEng(999.9e-9, "s"); got != "1 us" {
-		t.Errorf("fmtEng boundary: got %q want %q", got, "1 us")
+	if got := si(999.9e-9, "s"); got != "1us" {
+		t.Errorf("999.9 ns: %q, want 1us", got)
 	}
 }

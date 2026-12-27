@@ -108,7 +108,7 @@ func (c *Controller) captureRefFrom(f *sample.Frame, slot int) bool {
 			r.vdiv[ch] = c.fe.RangeV(ch)
 			r.probe[ch] = hal.ProbeFactor(c.fe.ProbeFactor(ch))
 			cpl[ch] = c.fe.Coupling(ch)
-			if cpl[ch] != dsp.CoupleAC { // as the HUD's offset
+			if cpl[ch] == dsp.CoupleDC { // as the HUD draws it: a coupled trace about the centre
 				r.off[ch] = c.lv.OffsetIn(ch, st)
 			}
 		}

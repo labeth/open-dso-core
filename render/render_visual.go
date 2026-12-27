@@ -410,14 +410,14 @@ func visDrawPS2(sf Canvas, a visArea, spans []decode.Span) string {
 		visSay(sf, a, "No key in this capture.")
 		return ""
 	}
-	rows := max(1, a.h/visRowH)
+	rows, events := max(1, a.h/visRowH), len(lines)
 	if len(lines) > rows {
 		lines = lines[len(lines)-rows:]
 	}
 	for i, l := range lines {
 		UIText(sf, visX, a.y0+i*visRowH, l, cFg, fMono)
 	}
-	return fmt.Sprintf("this capture: %d key events (a key held across the gaps is not known)", len(lines))
+	return fmt.Sprintf("this capture: %d key events (a key held across the gaps is not known)", events)
 }
 
 // visDrawFrames lists the capture's frames by identifier (LIN's protected
@@ -451,7 +451,9 @@ func visDrawFrames(sf Canvas, a visArea, spans []decode.Span, lin bool) string {
 			open = true
 		case !open:
 		case lin && strings.HasPrefix(sp.Text, "ID"):
-			id = sp.Val & 0x3f
+			if id = sp.Val & 0x3f; sp.Kind != kindData {
+				id, open = -1, false // read wrong: whose frame it is, nobody knows
+			}
 		case lin && strings.HasPrefix(strings.TrimPrefix(sp.Text, "!"), "CK"):
 			if sp.Kind != kindData {
 				id = -1 // its checksum failed
@@ -525,22 +527,44 @@ func visBigLast(sf Canvas, a visArea, spans []decode.Span, reading func([]decode
 	return "this capture's newest"
 }
 
+// visLastWhole is the reading of the capture's last frame (from its start to the
+// next) that has one and holds no error: never of two, nor of one read wrong.
+// TRLC-LINKS: REQ-DSO-281
+func visLastWhole(spans []decode.Span, reading func([]decode.Span) (string, string, bool)) (big, small string, ok bool) {
+	for end := len(spans); end > 0; {
+		from := end - 1
+		for from > 0 && spans[from].Kind != "sof" {
+			from--
+		}
+		frame := spans[from:end]
+		end = from
+		if slices.ContainsFunc(frame, func(s decode.Span) bool { return strings.HasSuffix(s.Kind, "-error") }) {
+			continue
+		}
+		if big, small, ok = reading(frame); ok {
+			return big, small, true
+		}
+	}
+	return "", "", false
+}
+
 // visIRReading is the newest button: its address and command (A.. and C..).
 // TRLC-LINKS: REQ-DSO-281
 func visIRReading(spans []decode.Span) (string, string, bool) {
-	addr, cmd, ok := "-", "", false
-	name := ""
-	for _, sp := range spans {
-		switch {
-		case sp.Kind == "sof" && sp.Text != "":
-			name = sp.Text
-		case sp.Kind == kindData && strings.HasPrefix(sp.Text, "A"):
-			addr = sp.Text[1:]
-		case sp.Kind == kindData && strings.HasPrefix(sp.Text, "C"):
-			cmd, ok = sp.Text[1:], true
+	return visLastWhole(spans, func(frame []decode.Span) (string, string, bool) {
+		addr, cmd, name := "-", "", ""
+		for _, sp := range frame {
+			switch {
+			case sp.Kind == "sof":
+				name = sp.Text
+			case sp.Kind == kindData && strings.HasPrefix(sp.Text, "A"):
+				addr = sp.Text[1:]
+			case sp.Kind == kindData && strings.HasPrefix(sp.Text, "C"):
+				cmd = sp.Text[1:]
+			}
 		}
-	}
-	return "A " + addr + "  C " + cmd, name, ok
+		return "A " + addr + "  C " + cmd, name, cmd != ""
+	})
 }
 
 // visCaliperReading is the newest reading ("12.34mm").
@@ -554,21 +578,27 @@ func visCaliperReading(spans []decode.Span) (string, string, bool) {
 	return "", "", false
 }
 
-// visWiegandReading is the newest card: its number, facility and length.
+// visWiegandReading is the newest card: its number, facility and length. A frame
+// of another length has no such fields: its bytes ("C4") are none.
 // TRLC-LINKS: REQ-DSO-281
 func visWiegandReading(spans []decode.Span) (string, string, bool) {
-	bits, fac, card, ok := "", "", "", false
-	for _, sp := range spans {
-		switch {
-		case sp.Kind == "rw":
-			bits = sp.Text
-		case sp.Kind == kindData && strings.HasPrefix(sp.Text, "F"):
-			fac = sp.Text[1:]
-		case sp.Kind == kindData && strings.HasPrefix(sp.Text, "C"):
-			card, ok = sp.Text[1:], true
+	return visLastWhole(spans, func(frame []decode.Span) (string, string, bool) {
+		bits, fac, card := "", "", ""
+		for _, sp := range frame {
+			switch {
+			case sp.Kind == "rw":
+				if sp.Val != 26 && sp.Val != 34 {
+					return "", "", false
+				}
+				bits = sp.Text
+			case sp.Kind == kindData && strings.HasPrefix(sp.Text, "F"):
+				fac = sp.Text[1:]
+			case sp.Kind == kindData && strings.HasPrefix(sp.Text, "C"):
+				card = sp.Text[1:]
+			}
 		}
-	}
-	return "card " + card, bits + " · facility " + fac, ok
+		return "card " + card, bits + " · facility " + fac, card != "" && fac != ""
+	})
 }
 
 // visPWMReading is the capture's mean duty and the periods it holds.
@@ -593,6 +623,12 @@ func visPWMReading(spans []decode.Span) (string, string, bool) {
 // visDCFReading is the minute's time and date (BCD fields).
 // TRLC-LINKS: REQ-DSO-281
 func visDCFReading(spans []decode.Span) (string, string, bool) {
+	return visLastWhole(spans, visDCFMinute)
+}
+
+// visDCFMinute is one minute's time and date, false without the hour and minute.
+// TRLC-LINKS: REQ-DSO-281
+func visDCFMinute(spans []decode.Span) (string, string, bool) {
 	f := map[string]int{}
 	for _, sp := range spans {
 		if sp.Kind != kindData {

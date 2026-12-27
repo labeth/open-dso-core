@@ -283,8 +283,6 @@ func (st *Stack) gateInstall(gLo, gHi int) bool {
 		}
 	}
 	st.Frames = 1
-	st.Scores = append(st.Scores[:0], 1)
-	st.Shifts = append(st.Shifts[:0], 0)
 	return st.gtpl != nil
 }
 

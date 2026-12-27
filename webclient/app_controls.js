@@ -30,6 +30,7 @@ $("single").onclick = async () => {
   let n = 0;
   // TRLC-LINKS: REQ-DSO-204
   const chk = async () => {
+    if (superseded) return;
     const seq = setWrites.seq;
     // one asked for before a setting made meanwhile still has the old value
     try { const got = await readStatus(); if (seq === setWrites.seq) { st = got; applyStatus(); } } catch (e) {}
@@ -185,7 +186,7 @@ function wireChannel(n) {
     if (chanOnServed(n)) {
       tog._sending = (tog._sending || 0) + 1;
       // TRLC-LINKS: REQ-DSO-204
-      const sent = () => { tog._sending--; tog._sentAt = Date.now(); };
+      const sent = (r) => { tog._sending--; tog._sentAt = r && r.stale ? 0 : Date.now(); }; // not sent: what the scope has shows again
       sendBody({ control: "on", ch: n - 1, value: on ? 1 : 0 }).then(sent, sent);
       readersFollow();
     }
@@ -353,9 +354,9 @@ $("eCSV").onclick = () => {
   // 128)·vpc − off, whatever the scope's code format (a channel the frame
   // does not carry leaves its column empty)
   const nums = chanNums(), inv = exportInvert();
-  const cols = nums.map((k) => ({ k, a: frame["c" + k], vpc: chanVpc(frame, k), off: chanOff(frame, k), inv: inv[k - 1] }));
+  const cols = nums.map((k) => ({ k, a: wholeUnits(frame["c" + k]), vpc: chanVpc(frame, k), off: chanOff(frame, k), inv: inv[k - 1] }));
   // TRLC-LINKS: REQ-DSO-069
-  const toV = (code, vpc, off, inv) => (code === undefined || code < 0 ? "" : ((inv ? -1 : 1) * ((code - 128) * vpc - off)).toExponential(6));
+  const toV = (code, vpc, off, inv) => (code === undefined || Number.isNaN(code) ? "" : ((inv ? -1 : 1) * ((code - 128) * vpc - off)).toExponential(6));
   // Decimate huge arrays: a superres stack's K× fine grid is interpolation,
   // so exporting every point (>1M) means ~0.5 s of number-formatting for
   // sub-sample rows that carry no new data. Cap at ~131072 rows — beyond the
