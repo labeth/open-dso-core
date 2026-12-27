@@ -199,3 +199,47 @@ func TestAutodetectNamesNoSDQOnAClockInBursts(t *testing.T) {
 		}
 	}
 }
+
+// Bytes of 0x55 or 0xAA in bursts 100 us apart, their line read alone or beside
+// their clock on the other channel, are no SDQ bus, whatever the line does in the
+// pause: hold its last bit, go to 0 at once or later, or go to 1.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestAutodetectNamesNoSDQOnDataInBursts(t *testing.T) {
+	const dt = 1e-7
+	for _, half := range []int{25, 50, 100, 200} { // 200 kHz to 25 kHz
+		for _, data := range []int{0x55, 0xaa} {
+			for _, bytes := range []int{1, 2, 8} {
+				for _, pause := range [][2]int{{data & 1, data & 1}, {0, 0}, {data & 1, 0}, {1, 1}} {
+					for _, phase := range []int{0, 700, 1900} {
+						var clk, mosi []uint8
+						put := func(c, d, n int) {
+							for range n {
+								clk, mosi = append(clk, uint8(45+165*c)), append(mosi, uint8(45+165*d))
+							}
+						}
+						for range 12 {
+							put(0, pause[0], 500)
+							put(0, pause[1], 500)
+							for k := range 8 * bytes {
+								bit := data >> (7 - k%8) & 1
+								put(0, bit, half)
+								put(1, bit, half)
+							}
+						}
+						flat := make([]uint8, len(clk))
+						for i := range flat {
+							flat[i] = 128
+						}
+						name := fmt.Sprintf("%#x, %d bytes, %d samples a half clock, pause %v, from %d", data, bytes, half, pause, phase)
+						if r := Autodetect(mosi[phase:], flat[phase:], dt, "hex"); r.Proto == protoSDQ {
+							t.Errorf("%s: alone: sdq %.40s", name, r.Text)
+						}
+						if r := Autodetect(mosi[phase:], clk[phase:], dt, "hex"); r.OK && r.Proto != protoSPI {
+							t.Errorf("%s: clock on C2: %q %.40s", name, r.Proto, r.Text)
+						}
+					}
+				}
+			}
+		}
+	}
+}

@@ -955,7 +955,7 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 			// the line that clocks the other is a clock, its duty moved
 			// by noise and slow edges: no PWM, and its bursts no Miller
 			// line code (an MDIO bus's MDC, cut to a frame)
-			if (r.Proto == protoPWM || r.Proto == protoMiller) && locked && clk[k].clockLike() > clk[1-k].clockLike() {
+			if locked && (r.Proto == protoMiller || r.Proto == protoPWM && clk[k].clockLike() > clk[1-k].clockLike()) {
 				return
 			}
 			consider(r, chName(k), line(k))

@@ -184,7 +184,7 @@ func TestDetectOnAStoppedScopeKeepsTheRecord(t *testing.T) {
 			if found := s.decProto == framecalc.ProtoSPI; found != q.found || !q.found && s.decProto != framecalc.ProtoOff {
 				t.Errorf("%s: protocol %d (%q)", q.name, s.decProto, s.ui.notice)
 			}
-			if !q.found && (!strings.Contains(s.ui.notice, "Run") || !strings.Contains(s.ui.notice, "time/div")) {
+			if !q.found && (len(s.ui.notice) > 100 || !strings.Contains(s.ui.notice, "Run") || !strings.Contains(s.ui.notice, "time/div")) {
 				t.Errorf("%s: says %q", q.name, s.ui.notice)
 			}
 		})
@@ -199,6 +199,8 @@ func TestABusIsNamedOnlyWhenConfirmed(t *testing.T) {
 	guess := decode.Result{OK: true, Proto: "spi", SPB: 1000, Bytes: make([]int, 12), Roles: decode.Roles{ChB: 1, ModeGuess: true}}
 	told := guess
 	told.Roles.ModeGuess = false
+	few := told
+	few.Bytes = few.Bytes[:2]
 	swd := decode.Result{OK: true, Proto: "swd", SPB: 1000, Cover: 0.85, Roles: decode.Roles{ChB: 1}}
 	can := decode.Result{OK: true, Proto: "canfd", SPB: 1000}
 	if replaces(swd, told) || replaces(swd, guess) || replaces(guess, told) || !replaces(told, guess) || !replaces(can, told) || !replaces(told, told) {
@@ -206,7 +208,7 @@ func TestABusIsNamedOnlyWhenConfirmed(t *testing.T) {
 	}
 	var still bitLine
 	still.to(0, 0)
-	waves := map[string][]*edgeWave{"squares": squares(7e3, 61), "still": {still.wave(1), still.wave(1)}}
+	waves := map[string][]*edgeWave{"squares": squares(200e3, 5), "half": squares(100e3, 5), "still": {still.wave(1), still.wave(1)}, "one": {squares(200e3, 5)[1], still.wave(1)}}
 	for _, q := range []struct {
 		name, lines string
 		find        decode.Result
@@ -218,11 +220,14 @@ func TestABusIsNamedOnlyWhenConfirmed(t *testing.T) {
 		{"frames never read again on lines that move", "squares", told, 0, false},
 		{"a guess on lines gone still", "still", guess, 0, false},
 		{"frames on lines gone still", "still", told, 0, true},
+		{"frames beside a line gone still", "one", told, 0, true},
 		{"checked frames", "squares", can, 0, true},
+		{"a byte or two on lines gone still", "still", few, 0, true},
+		{"frames of a record that held twice as much", "half", told, 0, true},
 	} {
 		c, _ := averagedRig(t, waves[q.lines], 10e-6)
 		n := 0
-		got := c.confirmed(q.find, 5e-9, func() (decode.Result, float64, bool) {
+		got, _ := c.confirmed(q.find, 5e-9, [maxChans]int{35, 180}, func() (decode.Result, float64, bool) {
 			n++
 			if n == q.again {
 				return q.find, 5e-9, true

@@ -2,7 +2,10 @@
 
 package decode
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // chanceReading reports a reading its bus never gives, or gives no more
 // surely than another line does by chance: a piece of a line too short to
@@ -216,24 +219,27 @@ func (s *sliced) square() bool {
 	if !s.ok {
 		return false
 	}
-	var first [2]float64
-	var n [2]int
+	var runs [2][]float64 // by level
 	for k := 1; k < len(s.edges); k++ {
-		level, run := 0, s.edges[k].x-s.edges[k-1].x
+		level := 0
 		if s.edges[k-1].dir > 0 {
 			level = 1
 		}
-		if n[level]++; n[level] == 1 {
-			first[level] = run
-		} else if math.Abs(run-first[level]) > max(1.5, off*first[level]) {
-			return false
-		}
+		runs[level] = append(runs[level], s.edges[k].x-s.edges[k-1].x)
 	}
-	if min(n[0], n[1]) < least {
+	if min(len(runs[0]), len(runs[1])) < least {
 		return false
 	}
+	usual := [2]float64{medianOf(runs[0]), medianOf(runs[1])}
 	within := func(level int, part float64) bool {
-		return part <= first[level]+max(1.5, off*first[level])
+		return part <= usual[level]+max(1.5, off*usual[level])
+	}
+	for level, of := range runs {
+		for _, run := range of {
+			if !within(level, run) || run < usual[level]-max(1.5, off*usual[level]) {
+				return false
+			}
+		}
 	}
 	head, tail := s.edges[0], s.edges[len(s.edges)-1]
 	before, after := 1, 0
@@ -302,14 +308,23 @@ func alternatingBytes(c *clockInfo, d *sliced) bool {
 
 // swdByChance reports an SWD reading that leaves cycles unexplained and holds no
 // line reset, of a clock that runs in bursts of whole bytes or with one transfer
-// read over and over: an SPI bus's
-// message whose bits hold a request, an OK and a word whose parity checks. A
-// message sent again and again shows that one transfer again and again, so their
-// number proves nothing (one 8-byte message in twelve read so); a probe that
-// clocks SWD out in bytes sends nothing beside its transfers but idle and resets.
+// read over and over: an SPI bus's message whose bits hold a request, an OK and a
+// word whose parity checks. A message sent again and again shows that one transfer
+// again and again, so their number proves nothing (one 8-byte message in twelve
+// read so); a probe that clocks SWD out in bytes sends nothing beside its transfers
+// but idle and resets. Two transfers or more, all different, are SWD's, and so is
+// a transfer read twice beside a line reset, its fifty ones, on a clock that runs on.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func swdByChance(r Result, clk *sliced) bool {
-	return r.Cover < 0.98 && !swdResetRead(r) && (byteBursts(clk) != nil || swdWholeReads(r) >= 2 && swdDistinctReads(r) < 2)
+	if r.Cover >= 0.98 || swdResetRead(r) {
+		return false
+	}
+	whole, distinct := swdWholeReads(r), swdDistinctReads(r)
+	if byteBursts(clk) != nil {
+		return distinct < 2 || whole > distinct
+	}
+	reset := slices.ContainsFunc(r.Spans, func(s Span) bool { return s.Text == "LINERESET" })
+	return !reset && whole >= 2 && distinct < 2
 }
 
 // plain reports a line that is a square wave, or shows too few edges to be told
