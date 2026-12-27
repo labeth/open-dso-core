@@ -11,11 +11,24 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+// serveTCP opens the agent's control port and serves it, as Run does.
+// TRLC-LINKS: REQ-DSO-107
+func (a *Agent) serveTCP() error {
+	ln, err := a.listen()
+	if ln != nil {
+		a.serve(ln)
+	}
+	return err
+}
 
 // startTCPAgent brings up serveTCP on an ephemeral localhost port and returns
 // the agent plus the bound address.
@@ -252,5 +265,56 @@ func TestADeafAgentEnds(t *testing.T) {
 	case <-a.stopped: // the watchdog is disarmed, the app left for adoption
 	default:
 		t.Error("ended without its clean stop")
+	}
+}
+
+// A second agent, whose port the first one has, ends with an error of its own
+// and leaves what is the first one's: its unfinished uploads and its pid file.
+// One that has its port clears up what a former agent left.
+// TRLC-LINKS: REQ-DSO-106, REQ-DSO-107, REQ-DSO-119
+func TestASecondAgentTouchesNothing(t *testing.T) {
+	ln, addr := heldPort(t)
+	quickListen(t, addr)
+	a := testAgent(t)
+	a.cfg.TCPListen = addr
+	part := filepath.Join(a.store.StagingDir(), ".up-1"+partSuffix)
+	if err := os.MkdirAll(filepath.Dir(part), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{part, a.pidPath(agentPidFile)} {
+		if err := os.WriteFile(f, []byte("first"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.Run(); !errors.Is(err, ErrPortTaken) {
+		t.Errorf("a taken port: %v", err)
+	}
+	for _, f := range []string{part, a.pidPath(agentPidFile)} {
+		if b, _ := os.ReadFile(f); string(b) != "first" {
+			t.Errorf("%s holds %q", f, b)
+		}
+	}
+	// no address of this machine: that is a fault of the agent or its settings
+	b := testAgent(t)
+	b.cfg.TCPListen, fallbackListen = "192.0.2.1:5900", "192.0.2.1:5900"
+	if err := b.Run(); err == nil || errors.Is(err, ErrPortTaken) {
+		t.Errorf("an address that is not there: %v", err)
+	}
+	_ = ln.Close()
+	c := New(a.cfg, a.board, "test")
+	done := make(chan error, 1)
+	go func() { done <- c.Run() }()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(part); err != nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Error("the leftover stays once the port is open")
+			break
+		}
+	}
+	stopTCPAgent(c, addr)
+	if err := <-done; err != nil {
+		t.Error(err)
 	}
 }
