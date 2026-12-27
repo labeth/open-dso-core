@@ -81,7 +81,7 @@ func freshPage(back render.Canvas, f *sample.Frame, hud render.HUD, with *render
 		return nil
 	}
 	c := render.NewImage565(back.Metrics())
-	with.Again(func() { render.Render(c, f, hud) })
+	with.Again(c, f, hud)
 	return c
 }
 
