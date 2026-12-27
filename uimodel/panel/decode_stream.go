@@ -139,6 +139,9 @@ func (c *Controller) runStream(again bool) {
 			stopWait(s)
 		}
 		front := streamFront(c.snap())
+		if !c.streaming() || !current() {
+			return // it would wait for memory, and the scope capture, with Stream off or stopped
+		}
 		if err := streamRoom(s); err != nil {
 			c.awaitStream(s, err.Error(), false)
 			return
@@ -206,7 +209,9 @@ func (c *Controller) runStream(again bool) {
 		c.logf("panel: stream: started in %v", time.Since(t1).Round(time.Millisecond))
 		switch {
 		case hal.Passes(err): // short of memory since it was looked at
-			c.awaitStream(s, err.Error(), false)
+			if c.streaming() && current() {
+				c.awaitStream(s, err.Error(), false)
+			}
 		case err != nil:
 			c.logf("panel: stream: %v", err)
 		}
@@ -468,6 +473,10 @@ func (c *Controller) checkStream() {
 		return
 	}
 	c.mu.Lock()
+	if c.streamStarts > 0 { // one is starting: what the stream shows is of the one before
+		c.mu.Unlock()
+		return
+	}
 	s, q, chs := c.stream, c.streamQuiet, [2]int{c.decChA, c.decChB}
 	two, onError := framecalc.TwoLine(c.decProto), decTrigKinds[mod3(c.decTrig)] == engine.StreamOnError
 	c.mu.Unlock()

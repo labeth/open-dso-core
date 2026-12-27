@@ -481,7 +481,10 @@ func (c *Controller) setRun(v int) error {
 	c.endWebCapture()
 	if v != 2 && c.streaming() { // the scope's own stream is what runs and stops
 		c.mu.Lock()
-		s := c.stream
+		s, starting := c.stream, v != 0 && c.streamStarts > 0
+		if starting {
+			c.streamGen++ // a stop: the start under way gives way
+		}
 		c.mu.Unlock()
 		switch on := s.Active(); {
 		case v == 0 && !on:
@@ -491,6 +494,8 @@ func (c *Controller) setRun(v int) error {
 		case v != 0:
 			if s.Snapshot().Waits {
 				c.endWait(s)
+				c.eng.SetRunning(false)
+			} else if starting {
 				c.eng.SetRunning(false)
 			}
 		}
