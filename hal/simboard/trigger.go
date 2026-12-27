@@ -31,15 +31,19 @@ type view struct {
 	ground bool
 }
 
-// viewOf is channel ch's signal under setting c.
+// viewOf is channel ch's signal under setting c: replayed record rep's, where
+// it holds the channel, else the generator's.
 // TRLC-LINKS: REQ-DSO-1001
-func (b *Board) viewOf(ch int, c hal.Channel) view {
-	v := view{sig: b.sig.Signal(ch), ch: c, scale: 1, ground: c.Coupling == hal.GND, n: ch}
+func (b *Board) viewOf(rep *replay, ch int, c hal.Channel) view {
+	v := view{rep: rep, sig: b.sig.Signal(ch), ch: c, scale: 1, ground: c.Coupling == hal.GND, n: ch}
 	if c.Invert {
 		v.scale = -v.scale
 	}
 	if c.Coupling == hal.AC {
-		v.dc = meanOf(v.sig)
+		var ok bool
+		if v.dc, _, ok = rep.figures(ch); !ok {
+			v.dc = meanOf(v.sig)
+		}
 	}
 	return v
 }
@@ -51,7 +55,7 @@ func (v view) volts(t float64) float64 {
 		return 0
 	}
 	if x, ok := v.rep.volts(v.n, t); ok {
-		return x - v.dc // captured at the tip: the probe is already in it
+		return (x - v.dc) * v.scale // captured at the tip: the probe is already in it
 	}
 	return (v.sig.V(t) - v.dc) * v.scale
 }
@@ -120,8 +124,7 @@ func (b *Board) scan(q *acquisition, now float64) {
 		return
 	}
 	ch := st.Source.Index
-	v := b.viewOf(ch, q.set.channels[ch])
-	v.rep = q.replay
+	v := b.viewOf(q.replay, ch, q.set.channels[ch])
 	if q.set.trigger.Coupling == hal.TrigAC && !v.ground {
 		v.dc = meanOf(v.sig)
 	}

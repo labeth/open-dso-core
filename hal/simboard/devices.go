@@ -247,15 +247,23 @@ func (b *Board) Lamps() []string {
 // SetSound implements hal.Input.
 // TRLC-LINKS: REQ-DSO-1001
 func (in input) SetSound(on bool) error {
+	if !in.b.profile.Inputs.Beeper {
+		return hal.Refuse("sound", "this scope has no beeper")
+	}
 	in.b.mu.Lock()
 	defer in.b.mu.Unlock()
 	in.b.sound = on
 	return nil
 }
 
-// Beep implements hal.Input: the bench page has no beeper.
+// Beep implements hal.Input: silent, the bench page has no beeper.
 // TRLC-LINKS: REQ-DSO-1001
-func (in input) Beep(time.Duration) error { return nil }
+func (in input) Beep(time.Duration) error {
+	if !in.b.profile.Inputs.Beeper {
+		return hal.Refuse("beep", "this scope has no beeper")
+	}
+	return nil
+}
 
 // SetTouch implements hal.Input.
 // TRLC-LINKS: REQ-DSO-1001
@@ -388,17 +396,25 @@ func (c counter) Source() hal.Source {
 	return st[0].Source
 }
 
-// Read is the trigger source's mean same-polarity edge rate.
+// Read is the trigger source's mean same-polarity edge rate: none of a
+// grounded input, a replayed record's where it plays one.
 // TRLC-LINKS: REQ-DSO-1001
 func (c counter) Read() (hal.Counters, error) {
 	b := c.b
 	b.mu.Lock()
-	st := b.applied.trigger.Stages
+	st, chans, rep := b.applied.trigger.Stages, b.applied.channels, b.rep
 	b.mu.Unlock()
 	if len(st) == 0 || st[0].Source.Kind != hal.Analog {
 		return hal.Counters{}, nil
 	}
-	s := b.sig.Signal(st[0].Source.Index)
+	ch := st[0].Source.Index
+	if ch < len(chans) && chans[ch].Coupling == hal.GND {
+		return hal.Counters{}, nil
+	}
+	if _, hz, ok := rep.figures(ch); ok {
+		return hal.Counters{FreqHz: hz, Valid: hz > 0}, nil
+	}
+	s := b.sig.Signal(ch)
 	if s.Freq <= 0 || s.Kind == "dc" || s.Kind == "noise" {
 		return hal.Counters{}, nil
 	}

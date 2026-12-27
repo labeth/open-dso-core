@@ -675,9 +675,6 @@ func (s *suite) freeRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FreeRun gave no record: %v", err)
 	}
-	if s.o.NoHoldOff != "" {
-		return
-	}
 	if st.Triggered {
 		t.Errorf("FreeRun record reports triggered: %+v", st)
 	}
@@ -752,11 +749,7 @@ func (s *suite) checkFrame(t *testing.T, f *sample.Frame, plan hal.Plan) {
 		if tr.Format.Storage == sample.U16 {
 			words = len(tr.Codes16)
 		}
-		want := n
-		if f.Content == sample.PeakPairs {
-			want = 2 * n
-		}
-		if words < n || (f.Content == sample.PeakPairs && words < want) {
+		if words < n { // of peak pairs too: each extreme is a sample
 			t.Errorf("C%d: %d words in its %s storage for %d samples", tr.Ch+1, words, storageName(tr.Format.Storage), n)
 			continue
 		}

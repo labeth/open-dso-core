@@ -105,10 +105,9 @@ func (b *Board) scanBus(q *acquisition, bus *prototrig.Bus, now float64) {
 	if chB < 0 || chB >= b.profile.Channels {
 		chB = chA
 	}
-	va, vb := b.viewOf(chA, q.set.channels[chA]), b.viewOf(chB, q.set.channels[chB])
-	va.rep, vb.rep = q.replay, q.replay
-	back := busBack(va, vb)
+	va, vb := b.viewOf(q.replay, chA, q.set.channels[chA]), b.viewOf(q.replay, chB, q.set.channels[chB])
 	step := busStep(va, vb, p, q.set.plan.SampleS)
+	back := min(busBack(va, vb), busEvals/2*step) // the other half is for what is new
 	from := q.scanFrom
 	if now-from < 2*step {
 		return

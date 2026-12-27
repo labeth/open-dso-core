@@ -2,6 +2,7 @@ package simboard
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -78,5 +79,86 @@ func TestReplayRefusesOtherConverters(t *testing.T) {
 	var r *hal.Refusal
 	if err := b.Replay(rec); !errors.As(err, &r) {
 		t.Fatalf("a 12-bit record on an 8-bit scope: %v", err)
+	}
+}
+
+// squareRecord is a record of n samples on C1 at the profile's codes, period
+// samples a cycle, from 0 V to 2 V at 0.04 V a code.
+func squareRecord(n, period int) *sample.Frame {
+	c := make([]uint8, n)
+	for i := range c {
+		c[i] = 128
+		if i%period < period/4 { // a quarter high: 0.5 V in the mean
+			c[i] = 178
+		}
+	}
+	return &sample.Frame{
+		Content: sample.RawFullRate, SampleS: 1e-6, CaptureS: 1e-6, AcqDecim: 1, Depth: n, WinPoints: n,
+		Traces: []sample.Trace{{Ch: 0, Format: format8, Codes8: c, Valid: n, Scale: sample.Scale{Zero: 128, PerCode: 0.04}, CodesPerDiv: 25}},
+	}
+}
+
+// A replay file whose traces hold less than they say is refused, and captures
+// go on.
+// TRLC-LINKS: REQ-DSO-1001
+func TestReplayRefusesFilesThatHoldLess(t *testing.T) {
+	b := newBoard(t, 2, format8, 25)
+	for name, spoil := range map[string]func(f *sample.Frame){
+		"codes in the other storage": func(f *sample.Frame) { f.Traces[0].Codes16, f.Traces[0].Codes8 = make([]uint16, 1000), nil },
+		"a second trace of none":     func(f *sample.Frame) { tr := f.Traces[0]; tr.Ch, tr.Codes8 = 1, nil; f.Traces = append(f.Traces, tr) },
+		"no finite interval":         func(f *sample.Frame) { f.SampleS = math.Inf(1) },
+		"no trigger place":           func(f *sample.Frame) { f.TriggerAt = math.NaN() },
+	} {
+		f := squareRecord(1000, 100)
+		spoil(f)
+		var ref *hal.Refusal
+		if err := b.Replay(f); !errors.As(err, &ref) {
+			t.Errorf("%s: %v, want a refusal", name, err)
+		}
+	}
+	if _, _, err := acquire(t, b, hal.Channel{On: true, VoltsDiv: 1, Probe: 1}, hal.Request{TimePerDivS: 1e-6}, edge(0, 0, hal.Auto), 2*time.Second); err != nil {
+		t.Errorf("a capture after them: %v", err)
+	}
+}
+
+// A replayed trace goes through the front end as the generator's signal does:
+// AC takes off its own mean, Invert turns it over, and the counter reads its
+// rate, and none of a grounded input.
+// TRLC-LINKS: REQ-DSO-1001
+func TestReplayThroughTheFrontEnd(t *testing.T) {
+	b := newBoard(t, 2, format8, 25)
+	if err := b.Signals().Set(0, "square,5e3,8,3"); err != nil { // behind the record: another mean, another rate
+		t.Fatal(err)
+	}
+	if err := b.Replay(squareRecord(10000, 100)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		c      hal.Channel
+		lo, hi float64
+		hz     float64
+	}{
+		{hal.Channel{Coupling: hal.DC}, 0, 2, 1e4},
+		{hal.Channel{Coupling: hal.AC}, -0.5, 1.5, 1e4},
+		{hal.Channel{Coupling: hal.DC, Invert: true}, -2, 0, 1e4},
+		{hal.Channel{Coupling: hal.GND}, 0, 0, 0},
+	} {
+		tc.c.On, tc.c.VoltsDiv, tc.c.Probe = true, 1, 1
+		f, _, err := acquire(t, b, tc.c, hal.Request{TimePerDivS: 50e-6}, edge(0, 0, hal.Auto), 2*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lo, hi := math.Inf(1), math.Inf(-1)
+		for i := range f.Traces[0].Valid {
+			v := f.Traces[0].Scale.Volts(float64(f.Traces[0].Word(i)))
+			lo, hi = min(lo, v), max(hi, v)
+		}
+		if math.Abs(lo-tc.lo) > 0.05 || math.Abs(hi-tc.hi) > 0.05 {
+			t.Errorf("%+v: %.2f … %.2f V, want %g … %g", tc.c, lo, hi, tc.lo, tc.hi)
+		}
+		cnt, _ := b.Counter()
+		if got, err := cnt.Read(); err != nil || got.Valid != (tc.hz > 0) || math.Abs(got.FreqHz-tc.hz) > tc.hz/50 {
+			t.Errorf("%+v: the counter reads %+v, %v, want %g Hz", tc.c, got, err, tc.hz)
+		}
 	}
 }

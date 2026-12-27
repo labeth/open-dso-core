@@ -34,8 +34,11 @@ type replay struct {
 // profile's is refused: its words would not be this scope's.
 // TRLC-LINKS: REQ-DSO-1001
 func (b *Board) Replay(f *sample.Frame) error {
-	if f == nil || len(f.Traces) == 0 || !(f.SampleS > 0) {
+	if f == nil || len(f.Traces) == 0 || !(f.SampleS > 0) || math.IsInf(f.SampleS, 0) {
 		return hal.Refuse("replay", "a record with traces and a sample interval")
+	}
+	if math.IsNaN(f.TriggerAt) || math.Abs(f.TriggerAt) > replayMaxBytes {
+		return hal.Refuse("replay", "the record's trigger lies nowhere near it")
 	}
 	r := &replay{f: f, traces: map[int]*sample.Trace{}, trig: int(math.Round(f.TriggerAt))}
 	n := 0
@@ -55,6 +58,13 @@ func (b *Board) Replay(f *sample.Frame) error {
 		}
 		if t.Valid <= 0 || !(t.Scale.PerCode != 0) {
 			return hal.Refuse("replay", fmt.Sprintf("the record's C%d has no samples or no scale", t.Ch+1))
+		}
+		held := len(t.Codes8)
+		if t.Format.Storage == sample.U16 {
+			held = len(t.Codes16)
+		}
+		if held < t.Valid {
+			return hal.Refuse("replay", fmt.Sprintf("the record's C%d holds %d codes of its format for %d samples", t.Ch+1, held, t.Valid))
 		}
 		r.traces[t.Ch] = t
 		n = max(n, t.Valid)
@@ -148,6 +158,37 @@ func (r *replay) volts(ch int, t float64) (float64, bool) {
 		return tr.Scale.Volts(math.Ldexp(float64(tr.Precision[i]), -int(tr.PrecisionFrac))), true
 	}
 	return tr.Scale.Volts(float64(tr.Word(i))), true
+}
+
+// figures are channel ch's mean over the record, in tip volts, and the rate of
+// its rising edges through its middle; ok false for a channel the record does
+// not hold.
+// TRLC-LINKS: REQ-DSO-1001
+func (r *replay) figures(ch int) (mean, hz float64, ok bool) {
+	if r == nil || r.traces[ch] == nil {
+		return 0, 0, false
+	}
+	n := r.traces[ch].Valid
+	lo, hi, sum := math.Inf(1), math.Inf(-1), 0.0
+	at := func(i int) float64 {
+		v, _ := r.volts(ch, (float64(i)+0.5)*r.f.SampleS)
+		return v
+	}
+	for i := range n {
+		v := at(i)
+		lo, hi, sum = min(lo, v), max(hi, v), sum+v
+	}
+	rises, up := 0, true
+	for i := range n {
+		switch v := at(i); {
+		case v < lo+(hi-lo)/4:
+			up = false
+		case v > hi-(hi-lo)/4 && !up:
+			up = true
+			rises++
+		}
+	}
+	return sum / float64(n), float64(rises) / r.periodS, true
 }
 
 // fillReplay fills f with window w of the replayed record r, for the
