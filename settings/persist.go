@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -176,13 +177,19 @@ var _ hal.KV = FileKV{}
 // TRLC-LINKS: REQ-DSO-089
 func (kv FileKV) Name(key string) string { return filepath.Join(kv.Dir, key) }
 
-// Read is the key's file, with why it could not be read.
+// Read is the key's file, no more of it than shows it to be too large, with why
+// it could not be read.
 // TRLC-LINKS: REQ-DSO-089
 func (kv FileKV) Read(key string) ([]byte, error) {
 	if key != filepath.Base(key) {
 		return nil, fs.ErrNotExist
 	}
-	return os.ReadFile(kv.Name(key))
+	f, err := os.Open(kv.Name(key))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()                    // only read
+	return io.ReadAll(io.LimitReader(f, MaxFileSize+1)) // one too large, or whose size is damaged, shows as such
 }
 
 // Get is the key's file.
