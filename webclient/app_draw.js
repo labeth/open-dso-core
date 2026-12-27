@@ -475,7 +475,8 @@ function saveRef(slot) { return refAct(slot, refs[slot] ? "replace" : "store"); 
 async function refAct(slot, op) {
   let j = null;
   try {
-    j = await (await fetch("/api/refs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slot, op }) })).json();
+    // showing and hiding undo each other: the newest counts. A store does not undo them.
+    j = await askLatest("ref " + slot + (op === "show" || op === "hide" ? " shown" : ""), async () => (await askPost("/api/refs", { slot, op })).json());
   } catch (e) { j = null; }
   if (!j) { toast("REF " + slot + ": no answer from the scope", "warn"); return false; }
   if (j.refs) { refsTaken++; takeScopeRefs(j.refs); } // newer than any read still on its way

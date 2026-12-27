@@ -818,7 +818,7 @@ async function pollFrameBin() {
       // give the lease back at once: its decimated frames are filtered, and
       // MEASURE's statistics would take them for 3 s (the scope's SPECTRUM does too)
       fftLeased = false;
-      fetch("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
+      ask("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
     }
     // Ask again at once: the request parks at the scope until the next frame,
     // which is the pacing, and a frame published while none is parked waits
@@ -857,7 +857,7 @@ async function fetchFftRaw() {
 // The page's waits for a status and a frame (within): a scope whose power or
 // network went answers nothing at all, and a request without an end would hold
 // the polls, and the page's claim that the scope runs, for good.
-const STATUS_WAIT_MS = 8000;
+const STATUS_WAIT_MS = ASK_READ_MS;
 const FRAME_WAIT_MS = 12000;
 
 // readStatus reads the scope's status; an error reply is no status, whatever
@@ -956,7 +956,7 @@ let pageStreamPing = 0;
 setInterval(() => {
   if (!pageStreamHeld || !document.hidden || Date.now() - pageStreamPing < 20000) return;
   pageStreamPing = Date.now();
-  fetch("/api/stream/lines?from=0&max=1").catch(() => {});
+  ask("/api/stream/lines?from=0&max=1").catch(() => {});
 }, 5000);
 
 // pageStreamRelease gives back a stream this page holds while it shows
@@ -967,7 +967,7 @@ async function pageStreamRelease() {
   if (!pageStreamHeld) return false;
   pageStreamHeld = false;
   try {
-    await fetch("/api/stream/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: false, leave: true }) });
+    await askPost("/api/stream/page", { on: false, leave: true });
   } catch (e) { /* the scope's own abandon check ends it */ }
   kickStatus();
   return true;
@@ -1104,7 +1104,7 @@ function within(ms) {
   setTimeout(() => c.abort(), ms);
   return { signal: c.signal };
 }
-const WRITE_WAIT_MS = 20000;
+const WRITE_WAIT_MS = ASK_WRITE_MS;
 // TRLC-LINKS: REQ-DSO-023, REQ-DSO-302
 function postNow(url, key, body) {
   const w = { now: null, next: null, body: null, bodyT: 0, sent: body, was: stServed, prev: setSent.get(key) };

@@ -2614,7 +2614,7 @@ requirements:
 - id: REQ-DSO-207
   title: Browser decoder selection and capture review
   text: The instrument shall dispatch configured browser decoding and maintain bounded transcript history and watch-capture
-    review state.
+    review state, the captures bounded by the memory of their records with the dropped ones counted in the list.
   status: implemented
   realizes:
   - CAP-DSO-PROTOCOL-DECODE
@@ -4908,8 +4908,9 @@ requirements:
     130 ms of bus reads, so between checks the full-rate records' own samples are looked at once a second.
 - id: REQ-DSO-089
   title: Settings snapshot persistence
-  text: The instrument shall persist versioned setup snapshots and fall back to defaults when a snapshot cannot
-    be loaded.
+  text: The instrument shall persist versioned setup snapshots, take one saved by release 1.5.1 with the meaning
+    it had there, refuse one of a newer version in words and leave it unchanged, and fall back to defaults when
+    a snapshot cannot be loaded.
   status: implemented
   realizes:
   - CAP-DSO-SETTINGS
@@ -4918,8 +4919,9 @@ requirements:
   - FU-DSO-SETTINGS
   verificationMethods:
   - test
-  verificationCriteria: Run the linked settings tests with a temporary file or simulated clock; this does not qualify
-    power-loss behavior on FAT storage.
+  verificationCriteria: Run the linked settings tests with a temporary file or simulated clock; every field of files
+    in release 1.5.1's format loads the same, converted, or is in the test's table of those dropped, with the reason;
+    this does not qualify power-loss behavior on FAT storage.
 - id: REQ-DSO-095
   title: Calibrated offset conversion
   text: The instrument shall convert requested offset volts to a calibrated DAC code with the implemented per-tier
@@ -5084,7 +5086,9 @@ requirements:
 - id: REQ-DSO-293
   title: Debounced settings saving
   text: The instrument shall save a changed setup once it has held for the settling interval, never rewrite an
-    unchanged one, and save a pending change when the application stops.
+    unchanged one, save a pending change when the application stops, save none of the settings that an AUTO, a
+    search for a bus or a setup being put in has on the scope for itself, and at a stop end that activity and
+    save the user's settings from before it.
   status: implemented
   realizes:
   - CAP-DSO-SETTINGS
@@ -5095,8 +5099,9 @@ requirements:
   verificationMethods:
   - test
   verificationCriteria: With a simulated clock one change saves once after the settle window, a burst saves once,
-    an unchanged setup is never rewritten and Flush saves a pending change; a HAL scope's application stopped
-    after a change starts again with it.
+    an unchanged setup is never rewritten and Flush saves a pending change; settings lent to an activity are not
+    saved however long they stand; a HAL scope's application stopped after a change starts again with it, and
+    stopped during AUTO with the settings from before AUTO.
 - id: REQ-DSO-294
   title: Capture health
   text: The instrument shall write the supervisor's health token only while its owner loop advances, attesting
@@ -5243,6 +5248,8 @@ requirements:
   text: The instrument shall, when its web page loses the scope, keep the last picture marked stale with its frame
     identity and suspend every write, and on reconnecting check the page's client epoch (REQ-DSO-161), reload the
     capabilities and status before accepting fresh frames, and discard replies to the earlier session's requests.
+    Every request of the web page and the phone remote ends after a stated time when it is not answered, and a
+    control has one request on its way at a time and then sends its newest value.
   status: approved
   realizes:
   - CAP-DSO-WEB-UI
@@ -5254,7 +5261,8 @@ requirements:
   - test
   verificationCriteria: A browser test interrupts the connection during live capture and sees the last frame
     labelled stale, controls refusing writes and no live label; on reconnection it sees capabilities and status
-    read before the first fresh frame and a delayed reply from the earlier session ignored.
+    read before the first fresh frame and a delayed reply from the earlier session ignored; a test with a scope
+    that never answers sees each request end and one open at a time.
   notes: From the CML+ and DL+ GUI design (ADR-GUI-CML-DL-DESIGN).
 - id: REQ-DSO-304
   title: Acquisition state apart from the action

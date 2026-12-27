@@ -6,7 +6,7 @@
 // frames to /api/stream/frames.bin; the scope's transcript, LCD and views
 // show them. The page starts it with {cmd: "start"} and stops it with
 // {cmd: "stop"}; it reports {type: "status", ...} about twice a second.
-importScripts("decode.js", "decode_sent.js", "decode_canfd.js", "decode_arinc429.js", "decode_manchester.js", "decode_mil1553.js",
+importScripts("ask.js", "decode.js", "decode_sent.js", "decode_canfd.js", "decode_arinc429.js", "decode_manchester.js", "decode_mil1553.js",
   "decode_usbls.js", "decode_flexray.js", "decode_uartproto.js", "decode_pulsewire.js", "decode_ir.js", "decode_biphase.js",
   "decode_clocked.js", "decode_motion.js", "decode_rfcodes.js", "decode_rfid.js", "decode_wire1.js", "decode_wire2.js", "decode_irmp.js",
   "webdec.js");
@@ -52,7 +52,7 @@ async function wdPost(force) {
   const body = webdecFramesBody(sess.info.session, sess.position(), frames, losses);
   wd.stat.busyMs += performance.now() - t0;
   try {
-    const r = await fetch(wd.base + "/api/stream/frames.bin", { method: "POST", body, headers: { "Content-Type": "application/octet-stream" } });
+    const r = await ask(wd.base + "/api/stream/frames.bin", { method: "POST", body, headers: { "Content-Type": "application/octet-stream" } });
     if (r.status === 409) return false; // the scope took the decode back, or the stream ended
   } catch (e) {
     wd.stat.err = "post: " + (e && e.message);
@@ -65,7 +65,7 @@ async function wdPost(force) {
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
 async function wdFetchWords() {
   try {
-    const r = await fetch(wd.base + "/api/stream/words.bin?from=" + wd.seq + "&max=" + (2 << 20) + "&wait=1000", { cache: "no-store" });
+    const r = await ask(wd.base + "/api/stream/words.bin?from=" + wd.seq + "&max=" + (2 << 20) + "&wait=1000", { cache: "no-store" }, ASK_LONG_MS);
     if (!r.ok) return { why: "the scope has no client decode (" + r.status + ")", sleep: 2000 };
     return { buf: await r.arrayBuffer() };
   } catch (e) {

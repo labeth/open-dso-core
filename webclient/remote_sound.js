@@ -88,7 +88,7 @@
     S.setSeq++;
     takeSettings({ ch: v });
     try {
-      const j = await (await fetch("/api/sound?who=phone", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings: { ch: v } }) })).json();
+      const j = await askLatest("sound ch", async () => (await askPost("/api/sound?who=phone", { settings: { ch: v } })).json());
       if (!j.ok) throw new Error(j.err || "the scope did not take it");
     } catch (e) { takeSettings({ ch: was }); toast("SOUND: " + e.message, "err"); }
     S.setSeq++;
@@ -110,7 +110,8 @@
   // ctl sends RUN/STOP or SINGLE to the scope.
   // TRLC-LINKS: REQ-DSO-275
   async function ctl(control, value) {
-    try { await fetch("/api/set", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ control, value }) }); } catch (e) { toast("SOUND: " + e.message, "err"); }
+    // a press while the one before is unanswered is that press: RUN/STOP twice is none
+    try { await askOnce("sound " + control, () => askPost("/api/set", { control, value })); } catch (e) { toast("SOUND: " + e.message, "err"); }
     S.pollAt = 0;
   }
 
@@ -119,7 +120,7 @@
   async function poll() {
     const seq = S.setSeq; // a poll asked before a setting made here has the old value
     try {
-      const [snd, stj] = await Promise.all([fetch("/api/sound?who=phone", { cache: "no-store" }).then((r) => r.json()), fetch("/api/status", { cache: "no-store" }).then((r) => r.json())]);
+      const [snd, stj] = await askOnce("sound poll", () => Promise.all(["/api/sound?who=phone", "/api/status"].map((u) => ask(u, { cache: "no-store" }).then((r) => r.json()))));
       if (stj.run_id && S.run && stj.run_id !== S.run) sndClientReset(c); // the scope restarted: its takes are numbered from the start
       S.run = stj.run_id;
       if (snd.report) { sndClientSync(c, snd.report.info); c.paused = !!snd.report.paused; if (seq === S.setSeq) takeSettings(snd.report.settings); }
@@ -210,7 +211,7 @@
     clearInterval(S.timer);
     S.timer = setInterval(tick, 120);
     try {
-      const j = await (await fetch("/api/sound?who=phone", { cache: "no-store" })).json();
+      const j = await (await ask("/api/sound?who=phone", { cache: "no-store" })).json();
       if (j.report) takeSettings(j.report.settings);
     } catch (e) { /* the status line says why the stream is not there */ }
   }

@@ -163,8 +163,8 @@ function dsPacketConfig(p, cfg) {
   return cfg;
 }
 // TRLC-LINKS: REQ-DSO-206
-async function dsRequest(url, options) {
-  const response = await fetch(url, options);
+async function dsRequest(url, options, ms) {
+  const response = await ask(url, options, ms);
   if (!response.ok) throw Error(await response.text());
   return response;
 }
@@ -172,7 +172,7 @@ const DS_EVENT_NAMES = ["", "START", "DATA", "END", "ERROR", "LOSS", "TRIGGER", 
 // TRLC-LINKS: REQ-DSO-206
 async function dsRead(id, controller) {
   try {
-    const response = await dsRequest(`/api/decoded/events.bin?${dsQuery(id)}`, { signal: controller.signal });
+    const response = await dsRequest(`/api/decoded/events.bin?${dsQuery(id)}`, { signal: controller.signal }, 0); // no end: the session's own
     const reader = response.body.getReader(); let pending = new Uint8Array(0), sequence = 0;
     while (ds.id === id) {
       const { value, done } = await reader.read();
@@ -203,7 +203,7 @@ async function dsStart() {
   $("dsStart").disabled = true;
   try {
     const cfg = dsConfig();
-    const response = await dsRequest("/api/decoded/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: cfg.json || JSON.stringify(cfg) });
+    const response = await dsRequest("/api/decoded/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: cfg.json || JSON.stringify(cfg) }, 2 * ASK_WRITE_MS); // the image, then the arm
     const id = await response.json(); ds.id = id; ds.abort = new AbortController(); ds.events = 0; ds.lost = 0; ds.lines = []; ds.words = 0; ds.reading = true;
     $("dsEnd").disabled = false; $("dsRaw").disabled = true; $("dsEvents").textContent = "";
     dsMessage("Streaming decoded events. Waiting for the trigger."); void dsRead(id, ds.abort);
@@ -223,7 +223,7 @@ async function dsDownload() {
   const id = ds.id; if (!id) return;
   $("dsRaw").disabled = true;
   try {
-    const response = await dsRequest(`/api/decoded/record.bin?${dsQuery(id)}&offset=0&words=${ds.words}`);
+    const response = await dsRequest(`/api/decoded/record.bin?${dsQuery(id)}&offset=0&words=${ds.words}`, {}, ASK_FILE_MS);
     const blob = await response.blob(), url = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = url; a.download = `scope-epoch-${id.epoch}-record-${id.record}.bin`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) { dsMessage(error.message); }

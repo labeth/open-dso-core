@@ -21,3 +21,36 @@ func TestUnwrapWord(t *testing.T) {
 		}
 	}
 }
+
+// A stream that runs past its word counter's wrap twice, marked once: the mark is
+// found by the look after it and by none later, whatever its word looks near to.
+// TRLC-LINKS: REQ-DSO-272
+func TestWordMarkAcrossTheWrap(t *testing.T) {
+	const step = 1 << 28 // words between two looks
+	for _, start := range []uint64{0, 1<<31 - 5, 1<<32 - 5, 3<<32 + 7} {
+		var m WordMark
+		if at, n := m.Look(1, uint32(start), start); n != 1 || at != start {
+			t.Fatalf("the mark at %#x: %d at %#x", start, n, at)
+		}
+		for end := start; end < start+1<<33+2*step; end += step {
+			if at, n := m.Look(1, uint32(start), end); n != 0 {
+				t.Fatalf("the mark at %#x is found again at %#x with the stream at %#x", start, at, end)
+			}
+		}
+		end := start + 1<<33
+		if at, n := m.Look(3, uint32(end-2), end); n != 2 || at != end-2 {
+			t.Errorf("two new marks at %#x: %d at %#x", end-2, n, at)
+		}
+		m.Unwatched()
+		if _, n := m.Look(9, uint32(end), end+1<<32); n != 0 {
+			t.Error("a mark made while nobody looked was taken for a new one")
+		}
+		if at, n := m.Look(10, uint32(end+9), end+1<<32); n != 1 || at != end+1<<32+9 {
+			t.Errorf("the mark after it: %d at %#x", n, at)
+		}
+	}
+	m := WordMark{seen: 65535}
+	if _, n := m.Look(1, 7, 7); n != 2 {
+		t.Errorf("%d marks across the count's wrap, want 2", n)
+	}
+}

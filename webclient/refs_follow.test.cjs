@@ -62,7 +62,7 @@ const c = {
 // TRLC-LINKS: REQ-DSO-303
 c.within = () => ({}); c.STATUS_WAIT_MS = 1;
 vm.createContext(c);
-vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
+vm.runInContext(fs.readFileSync('ask.js', 'utf8'), c);vm.runInContext(fs.readFileSync('caps.js', 'utf8'), c);
 vm.runInContext(compare + '\n' + refAct, c);
 // TRLC-LINKS: REQ-DSO-227
 const settle = () => new Promise((r) => setTimeout(r, 5));

@@ -260,18 +260,14 @@ $("lvl").onchange = () => { lvlDragging = false; sendTrigLevel(+$("lvl").value);
 
 // TRLC-LINKS: REQ-DSO-204
 $("ttype").onchange = () => { send("trigtype", +$("ttype").value); if (st) { st.trig_type = +$("ttype").value; st.serial_mode = 0; } updateQualRow(); };
-let qualifierQueue = Promise.resolve(), qualifierPending = 0;
+let qualifierPending = 0;
 // TRLC-LINKS: REQ-DSO-023
 function sendParams(control, extra) {
-  const body = JSON.stringify({ control, value: 0, ...extra });
   qualifierPending++;
-  // Each edit contains the entire qualifier group. Preserve edit order so an
-  // earlier request cannot overwrite the last condition/limit the user chose.
-  const request = qualifierQueue.then(() => fetch("/api/set", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body, ...within(WRITE_WAIT_MS),
-  })).then((r) => r.json()).catch(() => ({ ok: false })).finally(() => { qualifierPending--; });
-  qualifierQueue = request;
-  return request;
+  // Each edit contains the entire qualifier group: of those made while one is on
+  // its way the last is sent, and no earlier one can overwrite it.
+  return askLatest("set " + control, () => askPost("/api/set", { control, value: 0, ...extra }).then((r) => r.json()))
+    .catch(() => ({ ok: false })).finally(() => { qualifierPending--; });
 }
 for (const id of ["p-lvl", "p-min", "p-max", "p-cond"]) $(id).onchange = sendPulse;
 for (const id of ["s-lo", "s-hi", "s-min", "s-max", "s-cond"]) $(id).onchange = sendSlope;

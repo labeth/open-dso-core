@@ -15,7 +15,8 @@ import "github.com/labeth/open-dso-core/instrument"
 const MaxChannels = 4
 
 // Version is the schema version written to the file and required from it: a
-// file of another is no settings, and the scope starts with its defaults.
+// file of another is no settings, and the scope starts with its defaults. What
+// the fields mean has a number of its own (Format).
 const Version = 1
 
 // Channel is one vertical channel's persisted setup.
