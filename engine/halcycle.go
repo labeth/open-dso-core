@@ -559,7 +559,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 		_, v.MaskStop = c.cfg.Mask.Test(f, c.posFrac(), c.cur.Mode == hal.Average, c.maskBasis())
 	}
 	if b := c.cfg.Bode; b != nil && b.Armed() {
-		b.Frame(sample.View8Frame(f), c.voltsDiv)
+		b.Frame(sample.View8Frame(f), c.voltsDiv, c.cur.Mode == hal.PeakDetect)
 	}
 	c.times.proc = time.Now()
 	c.turnTaken(f, c.times.proc.Sub(reading), unread)
