@@ -3,6 +3,7 @@
 package panel
 
 import (
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -55,6 +56,44 @@ func TestAFaultInAutoPutsTheSettingsBack(t *testing.T) {
 					t.Fatal("no fault: it proves nothing")
 				}
 				if b.c.AutosetBusy() || b.c.searching() {
+					t.Error("it is still under way")
+				}
+				if d := settingsDiffer(before, allSettings(b.c)); len(d) > 0 {
+					t.Errorf("not as before: %v", d)
+				}
+				<-b.c.End()
+			})
+		})
+	}
+}
+
+// A fault in Auto-detect puts the settings back wherever in the search it strikes: at
+// each of the first reads of a capture in turn, the look at whether the scope waits for
+// its trigger before the search proper among them.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-214, REQ-DSO-293
+func TestAFaultAnywhereInAutoDetectPutsTheSettingsBack(t *testing.T) {
+	for at := range int64(12) {
+		t.Run(fmt.Sprintf("read %d", at), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b, _, before := searchBench(t, wsview.Bus, tone)
+				var reads atomic.Int64
+				source := b.c.frameFn
+				b.c.frameFn = func(fn func(*sample.Frame)) {
+					if reads.Add(1) == at+1 {
+						panic("a fault in the frames")
+					}
+					source(fn)
+				}
+				b.c.autoDecodeBus()
+				for end := time.Now().Add(5 * time.Minute); !b.c.SettingsOwn(); time.Sleep(time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatal("it never ended")
+					}
+				}
+				if reads.Load() <= at {
+					t.Fatal("no fault: it proves nothing")
+				}
+				if b.c.searching() {
 					t.Error("it is still under way")
 				}
 				if d := settingsDiffer(before, allSettings(b.c)); len(d) > 0 {

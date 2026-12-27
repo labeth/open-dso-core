@@ -2873,6 +2873,18 @@ func (c *Controller) runDetect() {
 	c.mu.Lock()
 	prev := c.decProto
 	c.mu.Unlock()
+	entry := c.snap().st.TdivSet()
+	// A fault anywhere in the search puts the timebase back, before a setting
+	// that waits for the search's end is made. AUTO puts its own back.
+	defer c.failed(func() {
+		if entry > 0 && c.snap().st.TdivSet() != entry {
+			c.setTdivNearest(entry)
+		}
+		_ = c.takeBusFrame()
+		c.mu.Lock()
+		c.ui.busDetecting = false
+		c.mu.Unlock()
+	})
 	c.detect(prev)
 }
 
