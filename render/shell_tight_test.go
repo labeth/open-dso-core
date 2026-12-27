@@ -89,23 +89,32 @@ func TestBadgesTakeTheirChannelsSide(t *testing.T) {
 	}
 }
 
-// A growing frame count moves nothing beside it in the head, and the focus
-// view gives the plot every pixel.
-// TRLC-LINKS: REQ-DSO-321
+// A loading's progress moves nothing beside it in the head, and the focus view
+// gives the plot every pixel.
+// TRLC-LINKS: REQ-DSO-321, REQ-DSO-168
 func TestHeadKeepsItsColumnsAndFocusFillsTheScreen(t *testing.T) {
 	Night()
 	h := tightHUD()
 	a, b := NewImage565(m800), NewImage565(m800)
-	renderShell(a, &sample.Frame{Seq: 102}, h, nil)
-	renderShell(b, &sample.Frame{Seq: 654321}, h, nil)
-	edge := m800.W - 9 - UIWidth("#000000", fMonoB) - 9
+	renderShell(a, &sample.Frame{}, h, nil)
+	h.Busy, h.BusyPct = "reading", 42
+	renderShell(b, &sample.Frame{}, h, nil)
+	l, r, inside := int(shellSlotB.Load()), int(shellSlotR.Load()), 0
 	for y := range shHeadH {
-		for x := range edge {
-			if a.At(x, y) != b.At(x, y) {
-				t.Fatalf("the head moved at (%d,%d) with the frame count", x, y)
+		for x := range m800.W {
+			if a.At(x, y) == b.At(x, y) {
+				continue
 			}
+			if x < l || x > r {
+				t.Fatalf("the head moved at (%d,%d) with the loading, which has %d to %d", x, y, l, r)
+			}
+			inside++
 		}
 	}
+	if inside == 0 {
+		t.Error("the loading is not shown")
+	}
+	h.Busy = ""
 	h.UI.Layout.Focus = true
 	sf := NewImage565(m800)
 	renderShell(sf, &sample.Frame{}, h, nil)

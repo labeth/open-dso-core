@@ -684,6 +684,9 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 		drawSlope(sf, h.trigL+30, cy-4, hud.TrigRising, cTrig)
 		UIText(sf, h.trigL+trigValueX, y, bstr(appendQ(buf[:0], hud.TrigLvlV, "V", 3, false)), cTrig, fSansB)
 	}
+	if slotR == 0 { // the address's place is the frequency's; what is left of it shows the loading
+		slotR = h.freqL - 8
+	}
 	if freq && (hud.AcqName == "" || h.freqL > stateR+8) {
 		drawHeadFreq(sf, f, hud, h.freqL, y)
 		slotR = min(slotR, h.freqL-8)
@@ -694,7 +697,8 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	shellSlotL.Store(int32(slotL))
 	shellSlotR.Store(int32(slotR))
-	drawShellSlot(sf, hud, slotL, slotR)
+	shellSlotB.Store(int32(stateR + 10))
+	drawShellSlot(sf, hud, stateR+10, slotL, slotR)
 }
 
 // headFreq: the head tells the signal's frequency, which SCOPE's readings and
@@ -1467,6 +1471,10 @@ var shellSlotR atomic.Int32
 // acquisition mode's name takes room at the right, and gets it back there.
 var shellSlotL atomic.Int32
 
+// shellSlotB is the left end of the loading's room in the last head drawn, right
+// of the state's words.
+var shellSlotB atomic.Int32
+
 // shellFocusShown records that it was the focus view's, which has no head.
 var shellFocusShown atomic.Bool
 
@@ -1478,9 +1486,10 @@ const shSlotMid = 280
 // while a frame is read a progress bar under it with the percentage beside
 // it (a bar that travels when the progress is not known). The address stands
 // whole, without its scheme where that is too long, or not at all: a part of
-// it opens no page.
+// it opens no page. The address has the room from l to r, the loading from b: the
+// percentage goes before the bar, and only it where both do not fit.
 // TRLC-LINKS: REQ-DSO-168
-func drawShellSlot(sf Canvas, hud HUD, l, r int) {
+func drawShellSlot(sf Canvas, hud HUD, b, l, r int) {
 	u := hud.URL
 	if hud.Busy != "" {
 		l = shSlotMid // the percentage stands left of it
@@ -1494,8 +1503,15 @@ func drawShellSlot(sf Canvas, hud HUD, l, r int) {
 	if hud.Busy == "" {
 		return
 	}
-	const y, h = shHeadH - 4, 2
-	x0, w := shSlotMid+2, max(r-shSlotMid-2, 0)
+	const y, h, least = shHeadH - 4, 2, 24
+	mid, pct := shSlotMid, UIWidth("100%", fSansB)
+	if b+pct+6 > mid || r-mid < least {
+		mid = b + pct + 6
+	}
+	if mid-6 > r {
+		return
+	}
+	x0, w := mid+2, max(r-mid-2, 0)
 	fillRect(sf, x0, y, w, h, cDivider)
 	if hud.BusyPct < 0 {
 		seg := w / 4
@@ -1504,7 +1520,7 @@ func drawShellSlot(sf Canvas, hud HUD, l, r int) {
 	}
 	fillRect(sf, x0, y, int(math.Round(min(hud.BusyPct, 100)/100*float64(w))), h, cFg)
 	var buf [8]byte
-	UITextRight(sf, shSlotMid-6, textY(fSansB, 0, shHeadH-1), bstr(appendPct(buf[:0], hud.BusyPct)), cFg, fSansB)
+	UITextRight(sf, mid-6, textY(fSansB, 0, shHeadH-1), bstr(appendPct(buf[:0], hud.BusyPct)), cFg, fSansB)
 }
 
 // appendPct appends a loading percentage, 100 at most: "42%".
@@ -1521,7 +1537,8 @@ func redrawShellSlot(sf Canvas, hud HUD) {
 		return
 	}
 	l, r := int(shellSlotL.Load()), int(shellSlotR.Load())
-	x0 := min(l, shSlotL)
-	fillRect(sf, x0, 0, max(r, shSlotMid)-x0+1, shHeadH-1, cHead)
-	drawShellSlot(sf, hud, l, r)
+	b := int(shellSlotB.Load())
+	x0 := min(l, b)
+	fillRect(sf, x0, 0, r-x0+1, shHeadH-1, cHead)
+	drawShellSlot(sf, hud, b, l, r)
 }
