@@ -166,7 +166,8 @@ function decodeLIN(codes, colTimeS, cfg) {
     if (kind === "data") {
       const id = p.val & 0x3f;
       const enh = id !== 0x3c && id !== 0x3d && linChecksum(p.val, data, true) === ck.val;
-      if (!enh && linChecksum(p.val, data, false) !== ck.val) kind = "frame-error";
+      // a byte alone is no response: FF is the checksum of nothing
+      if (!data.length || !enh && linChecksum(p.val, data, false) !== ck.val) kind = "frame-error";
     }
     unit(ck, ck.val, "CK" + hex2(ck.val), kind);
     good = good || (pidKind === "data" && kind === "data");

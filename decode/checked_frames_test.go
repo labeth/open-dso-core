@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/labeth/open-dso-core/decode/synth"
 )
 
 // A FlexRay frame of another length than its header says is no good one.
@@ -99,6 +101,28 @@ func TestSENTLongPauseFirst(t *testing.T) {
 
 // A LIN response cut after one byte is flagged also where that byte is what the
 // checksum of nothing would be.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-073, REQ-DSO-231
+func TestLINResponseOfOneByte(t *testing.T) {
+	const baud, sr = 19200, 1e6
+	var js jsVecs
+	pid := synth.LINPID(0x12)
+	for _, only := range []int{0xFF, 0xFF &^ pid} {
+		w := newTimeline(sr)
+		w.Idle(1e-3)
+		w.Add(0, 13./baud)
+		w.Add(1, 1./baud)
+		for _, v := range []int{0x55, pid, only} {
+			tlUART(w, v, baud, "none", 1)
+		}
+		w.Idle(1e-3)
+		c := w.Codes()
+		if r := js.add(c, nil, 1/sr, map[string]any{"baud": baud}, LIN(c, 1/sr, LINCfg{Baud: baud})); r.OK || !strings.Contains(r.Text, "!CK") {
+			t.Errorf("a response of %02X alone: ok %v %q", only, r.OK, r.Text)
+		}
+	}
+	js.check(t)
+}
+
 // An encoder's lines that jump together count nothing and are flagged; a turning
 // encoder is read as ever.
 // A PJON packet without data is whole; one whose end does not check is not good.
