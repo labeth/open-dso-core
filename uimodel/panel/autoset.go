@@ -996,6 +996,9 @@ func (c *Controller) autoSweepLook(stop chan struct{}, pass int, td float64) (m 
 	}
 	// whole records, not the roll view's chunks with their gaps
 	e, leased := c.eng.(searchViewLeaser)
+	if leased {
+		defer e.LeaseSearchView(0) // cancelled too: the live view is back at once
+	}
 	for k := 0; k < sparseLooks && missing(); k++ {
 		if leased {
 			e.LeaseSearchView(searchLease)
@@ -1004,9 +1007,6 @@ func (c *Controller) autoSweepLook(stop chan struct{}, pass int, td float64) (m 
 			return m, false, false
 		}
 		m, _ = c.measureChans()
-	}
-	if leased {
-		e.LeaseSearchView(0)
 	}
 	return m, false, true
 }
