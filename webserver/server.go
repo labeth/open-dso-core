@@ -40,6 +40,7 @@ type Server struct {
 	// long is held by the one reply that sends a long record (serveLong);
 	// longServed and longRefused count them.
 	long                    chan struct{}
+	lines                   chan struct{} // held by the one /api/stream/lines.bin reply under way
 	longServed, longRefused atomic.Uint64
 
 	// panics counts the requests that ended in a panic, lastPanic says what
@@ -70,7 +71,7 @@ func WithPprof() Option { return func(s *Server) { s.pprof = true } }
 // New is the web server over sc.
 // TRLC-LINKS: REQ-DSO-161, REQ-DSO-162, REQ-DSO-163, REQ-DSO-164
 func New(sc Scope, opts ...Option) *Server {
-	s := &Server{sc: sc, claims: NewEpoch(), clock: threadTime, long: make(chan struct{}, 1)}
+	s := &Server{sc: sc, claims: NewEpoch(), clock: threadTime, long: make(chan struct{}, 1), lines: make(chan struct{}, 1)}
 	for _, o := range opts {
 		o(s)
 	}
