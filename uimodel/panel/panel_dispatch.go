@@ -36,10 +36,8 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 		c.input, c.ledSet = in, false
 	}
 	c.mu.Unlock()
-	c.looping.Store(true) // the remote's changes now run on this goroutine
-	c.job(func() {
-		c.keeper().Again("the sound analysis", stop, func() { c.snd.run(stop) }) // SOUND reads the audio stream while something needs it
-	})
+	c.looping.Store(true)               // the remote's changes now run on this goroutine
+	c.job(func() { c.soundKept(stop) }) // SOUND reads the audio stream while something needs it
 	defer c.looping.Store(false)
 
 	var events <-chan hal.InputEvent
@@ -82,6 +80,12 @@ func (c *Controller) Run(stop <-chan struct{}, in Input) {
 			}
 		}
 	})
+}
+
+// soundKept is SOUND's service until stop closes, begun again after a fault.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-1101
+func (c *Controller) soundKept(stop <-chan struct{}) {
+	c.keeper().Again("the sound analysis", stop, func() { c.snd.run(stop) })
 }
 
 // InputsDone counts the inputs Run has carried out: when it moved, the next

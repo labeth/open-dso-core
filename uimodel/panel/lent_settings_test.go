@@ -71,7 +71,7 @@ var jobsOfTheUsersSettings = []string{
 	"decode_auto.go autoDecode",         // which is work itself
 	"jobs.go func() {",                  // work's own
 	"mask.go func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) }",
-	"panel_dispatch.go func() { c.snd.run(stop) }",
+	"panel_dispatch.go func() { c.soundKept(stop) }",
 	"save_recall.go func() {", // the screenshot
 	"save_recall.go run",      // writes the setup taken before it began
 	"serial_trigger.go c.syncSerialBus",
