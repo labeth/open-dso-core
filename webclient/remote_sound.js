@@ -13,7 +13,7 @@
 (function () {
   const { h, button, toast } = window.RU;
   const c = sndClient(() => false, "phone");
-  const S = { el: null, tuner: sndTuner(false), hz: 0, timer: 0, settings: { a4: 440, ch: 0, ref: "dbu" }, built: false, pollAt: 0, running: true, single: false, setSeq: 0, run: 0,
+  const S = { el: null, tuner: sndTuner(false), hz: 0, timer: 0, settings: { a4: 440, ch: 0, ref: "dbu" }, built: false, pollAt: 0, running: true, single: false, setSeq: 0, run: 0, shown: 0, none: null,
     held: { pitchKey: "", pitch: null, meterKey: ["", ""], meter: [null, null] } };
   const E = {};
 
@@ -73,12 +73,13 @@
   }
 
   // takeSettings takes SOUND's settings as the scope has them, whoever set
-  // them; another tuned channel starts the tuner over.
+  // them; another tuned channel, range or smoothing starts the tuner over.
   // TRLC-LINKS: REQ-DSO-274
   function takeSettings(s) {
     if (!s) return;
-    if (s.ch !== undefined && s.ch !== S.settings.ch) S.tuner = sndTuner(false);
+    const over = ["ch", "range", "slow"].some((k) => s[k] !== undefined && s[k] !== S.settings[k]);
     Object.assign(S.settings, s);
+    if (over) S.tuner = sndTuner(S.settings.slow);
     paintSeg();
   }
 
@@ -164,11 +165,11 @@
     E.take.textContent = c.mode === "live" ? "live" : c.mode === "stopped" ? (t && c.takeOn ? `stopped · take ${(t.n / t.rate).toFixed(1)} s · Listen loops it` : "stopped") :
       c.mode === "armed" ? "armed: waiting for the FPGA's edge" : c.mode === "triggered" ? "triggered" + (t && c.takeOn ? ` · take ${(t.n / t.rate).toFixed(1)} s` : "") : c.mode;
     if (c.next > 0 || c.takeOn) {
-      const n = sndTunerWindow(S.hz, fs), pk = heldKey(n, set.ch);
+      const n = sndTunerWindow(S.hz, fs), pk = heldKey(n, set.ch) + ":" + (set.range || "");
       let p = S.held.pitch;
       if (S.held.pitchKey !== pk) {
         const x = sndClientLatest(c, set.ch, n);
-        p = x.length >= n / 2 ? sndPitch(x, fs) : { ok: false, hz: 0 };
+        p = x.length >= n / 2 ? sndPitch(x, fs, sndPitchRange(set.range)) : { ok: false, hz: 0 };
         S.held.pitchKey = pk; S.held.pitch = p;
       }
       S.hz = sndTunerAdd(S.tuner, p);
@@ -186,8 +187,8 @@
       }
       const ref = sndPreset(set.ref), unit = ref.id === "dbu" ? "dBu" : ref.id === "dbv" ? "dBV" : "dB";
       for (let ch = 0; ch < 2; ch++) {
-        const mn = Math.round(c.takeOn ? Math.min(c.tview.span, 4 * fs) : 0.2 * fs), mk = heldKey(mn, ch), mt = E.meters[ch];
-        if (S.held.meterKey[ch] !== mk) { S.held.meterKey[ch] = mk; S.held.meter[ch] = sndMeasure(sndClientLatest(c, ch, mn)); }
+        const mk = heldKey(0, ch), mt = E.meters[ch];
+        if (S.held.meterKey[ch] !== mk) { S.held.meterKey[ch] = mk; S.held.meter[ch] = sndMeasure(sndLevelSamples(c, ch)); }
         const m = S.held.meter[ch];
         const db = sndDB(m.rms, ref.vrms), pk = sndDB(m.peak / Math.SQRT2, ref.vrms);
         // TRLC-LINKS: REQ-DSO-266
@@ -199,9 +200,9 @@
       }
     }
     const hd = c.hdr, a = c.audio;
-    let st = c.err ? "stream: " + c.err : c.paused ? "paused: the scope is in use" : !hd ? "starting the audio stream…" : !hd.active ? "stream: " + hd.state : `gap-free ${(hd.rate / 1000).toFixed(1)} kSa/s`;
+    let st = c.err ? "stream: " + c.err : c.takeErr ? c.takeErr : c.paused ? "paused: the scope is in use" : !hd ? "starting the audio stream…" : !hd.active ? "stream: " + hd.state : sndStreamText(hd);
     E.takeScope.hidden = !c.paused;
-    if (a.on && !c.paused) st += ` · buffer ${(a.stat.fillMs || 0).toFixed(0)} ms · ${a.stat.under || 0} underruns · ` + sndLatencyText(c);
+    if (a.on && !c.paused) st += ` · buffer ${(a.stat.fillMs || 0).toFixed(0)} ms · ${a.stat.under || 0} underruns · ${a.stat.over || 0} overruns · ` + sndLatencyText(c);
     E.status.textContent = st;
   }
 
@@ -211,6 +212,16 @@
   async function show(root) {
     S.el = root;
     if (!S.built) build(root);
+    const shown = ++S.shown;
+    // a scope with no audio stream says why (its caps), and nothing is asked
+    if (S.none === null) {
+      try {
+        const f = ((await (await ask("/api/caps", { cache: "no-store" })).json()).features || {}).sound;
+        S.none = f && !f.ok ? f.why || "this scope has no audio stream" : "";
+      } catch (e) { /* the stream's status line says why */ }
+      if (shown !== S.shown) return;
+    }
+    if (S.none) { E.status.textContent = "No audio stream: " + S.none; E.listen.disabled = true; return; }
     sndTakeScope(c).catch(() => {});
     sndClientStart(c);
     clearInterval(S.timer);
@@ -224,6 +235,7 @@
   // hide stops the stream and Listen.
   // TRLC-LINKS: REQ-DSO-274
   function hide() {
+    S.shown++;
     clearInterval(S.timer);
     const was = c.audio.on;
     sndClientStop(c);

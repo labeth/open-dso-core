@@ -389,7 +389,7 @@ function zones(st) {
     // TRLC-LINKS: REQ-DSO-274
     sndClientStop() { stops++; } });
   const so = read('app_sound.js');
-  vm.runInContext(so.slice(so.indexOf('// TRLC-LINKS: REQ-DSO-274\nfunction sndSetView'), so.indexOf('// sndPref reads')), p.c);
+  vm.runInContext(so.split('\n').find((l) => l.startsWith('function sndCyclesNew')) + '\n' + so.slice(so.indexOf('// TRLC-LINKS: REQ-DSO-274\nfunction sndSetView'), so.indexOf('// sndPref reads')), p.c);
   p.c.WS_HOOKS[0].enter("sound");
   for (const f of p.c.CAPS_HOOKS) f();
   eq([starts, stops], [1, 0], "a scope with an audio stream: started once");
