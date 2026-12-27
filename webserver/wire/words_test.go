@@ -22,6 +22,7 @@ func TestWordsHeaderFlattensInfo(t *testing.T) {
 		Dropped  uint64 `json:"dropped"`
 		Chunks   int    `json:"chunks"`
 		Lag      uint64 `json:"lag"`
+		Decoded  uint64 `json:"decoded"`
 		ServerMS int64  `json:"serverMS"`
 	}
 	in := info{Session: 3, Proto: "lin<>&"}
@@ -30,7 +31,7 @@ func TestWordsHeaderFlattensInfo(t *testing.T) {
 	if err != nil || string(got) != string(want) {
 		t.Fatalf("got %s (%v)\nwant %s", got, err, want)
 	}
-	if b, _ := json.Marshal(WordsHeader{Next: 1}); string(b) != `{"next":1,"dropped":0,"chunks":0,"lag":0,"serverMS":0}` {
+	if b, _ := json.Marshal(WordsHeader{Next: 1}); string(b) != `{"next":1,"dropped":0,"chunks":0,"lag":0,"decoded":0,"serverMS":0}` {
 		t.Fatalf("no description: %s", b)
 	}
 	if _, err := json.Marshal(WordsHeader{Info: 7}); err == nil {
