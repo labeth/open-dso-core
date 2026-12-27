@@ -238,9 +238,53 @@ type needKey struct {
 	measTab, eye   bool
 	refs           [2]RefTag         // a reference stored, shown or cleared while stopped is compared at once
 	peaks          int               // SPECTRUM's peak count: a stopped spectrum lists the new count at once
-	fftSrc, fftWin int               // the touch layout's: a stopped spectrum is of the new channel and window at once
+	fftSrc, fftWin int               // a stopped spectrum is of the new channel and window at once
 	probe          [maxChans]float64 // a stopped record reads behind the new probe factor at once
+	read           readNeed          // MEASURE's and COMPARE's: a stopped record is read anew as it is shown now
+	cur            curNeed           // MEASURE's time cursors: the trace's volts where they are now
 	bus            busNeed           // BUS's decoder settings: a stopped record is decoded anew at once
+}
+
+// readNeed is how the channels are shown and which of them are read.
+type readNeed struct {
+	cpl  [maxChans]int
+	inv  [maxChans]bool
+	vdiv [maxChans]float64
+	on   [maxChans]bool
+	all  bool // MEASURE's All values
+	meas [maxMeasItems]measItem
+	n    int // of meas
+
+	src  int     // COMPARE's channel: the trigger source
+	tdiv float64 // and the timebase its references are compared at
+}
+
+// curNeed is where on the record MEASURE's time cursors stand.
+type curNeed struct {
+	on             bool
+	at             [2]float64
+	tdiv, pos, pan float64
+	zoom           int
+}
+
+// readNeed reads readNeed and curNeed for workspace ws (c.mu).
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-218
+func (c *Controller) readNeed(ws wsview.WS, st *instrument.Stats) (r readNeed, cur curNeed) {
+	for ch := range c.nch {
+		r.inv[ch], r.on[ch] = c.upsideDown(ch), c.chDisp[ch]
+		if c.fe != nil {
+			r.cpl[ch], r.vdiv[ch] = c.fe.Coupling(ch), c.fe.VdivV(ch)
+		}
+	}
+	if ws == wsview.Compare {
+		r.src, r.tdiv = st.TrigSource, st.TdivS
+		return r, cur
+	}
+	r.all, r.n = c.ui.measAll, copy(r.meas[:], c.meas)
+	if c.curOn && c.curType == 0 {
+		cur = curNeed{on: true, at: c.curT, tdiv: st.TdivSet(), pos: st.TrigPosFrac, pan: c.zoomOff, zoom: c.zoom}
+	}
+	return r, cur
 }
 
 // busNeed are the settings BUS's packets are decoded with.
@@ -255,10 +299,21 @@ type busNeed struct {
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-215, REQ-DSO-216, REQ-DSO-217, REQ-DSO-218
 func (c *Controller) need() needKey {
 	c.mu.Lock()
+	ws := c.ui.ws
+	c.mu.Unlock()
+	reads := ws == wsview.Measure || ws == wsview.Compare
+	var st instrument.Stats
+	if reads {
+		st = c.eng.Snapshot()
+	}
+	c.mu.Lock()
 	defer c.mu.Unlock()
 	k := needKey{ws: c.ui.ws, measTab: c.ui.open && sheetTabs[c.ui.tab].id == tabIDMeas, eye: c.ui.busEye, peaks: c.peakN}
-	if c.ui.touch {
+	if c.ui.touch || k.ws == wsview.Spectrum {
 		k.fftSrc, k.fftWin = c.fftSrc, int(c.fftWin)
+	}
+	if reads || k.measTab {
+		k.read, k.cur = c.readNeed(k.ws, &st)
 	}
 	if k.ws == wsview.Bus {
 		k.bus = busNeed{
@@ -309,6 +364,17 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 		c.amu.Unlock() // another render path (a screenshot) analysed it meanwhile
 		c.trigFreqOwed(f)
 		return
+	}
+	if was := a.need; k != (frameKey{}) && k == a.key && need.ws == wsview.Measure {
+		if was.cur = need.cur; was == need { // the cursors alone moved: the record is measured already
+			a.need = need
+			if s.curOn && s.curType == 0 && !f.Flags.Has(sample.Envelope) {
+				a.curV, a.curOK = cursorTraceVolts(f, s)
+			}
+			c.amu.Unlock()
+			c.trigFreqOwed(f)
+			return
+		}
 	}
 	a.key, a.need, a.at = k, need, s.now
 	a.g = geom{
