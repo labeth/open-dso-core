@@ -231,19 +231,22 @@ func (s *SharedSetups) store() SetupMemory {
 	return s.c.setups
 }
 
-// SaveSetup saves slot n and updates its FILE row and the lamp.
+// SaveSetup saves slot n and updates its FILE row and the lamp. The settings are
+// the user's: an Auto or a search under way ends first and puts them back. The stick
+// is not written on the panel goroutine.
 // TRLC-LINKS: REQ-DSO-136
 func (s *SharedSetups) SaveSetup(n int) error {
 	m := s.store()
 	if m == nil {
 		return errors.New("setup memory unavailable")
 	}
-	if err := m.SaveSetup(n); err != nil {
+	var write func() error
+	err := s.c.fromOutside(func() (err error) { write, err = s.c.setupFor(m, n); return err })
+	if err != nil {
 		return err
 	}
-	s.c.refreshSlot(n)
-	s.c.noteSetup(n)
-	return nil
+	defer s.c.setupWritten()
+	return write()
 }
 
 // RecallSetup recalls slot n for a page or SCPI, as the scope's own Recall does:
@@ -271,14 +274,23 @@ func (c *Controller) fromOutside(do func() error) error {
 	return err
 }
 
-// SaveSetupFile saves a named setup (SCPI STPN) when the store keeps them.
+// SaveSetupFile saves a named setup (SCPI STPN) when the store keeps them, as
+// SaveSetup saves a slot.
 // TRLC-LINKS: REQ-DSO-136
 func (s *SharedSetups) SaveSetupFile(name string) error {
 	f, ok := s.store().(interface{ SaveSetupFile(string) error })
 	if !ok {
 		return errors.New("named setups unavailable")
 	}
-	return f.SaveSetupFile(name)
+	w, ok := f.(interface{ SetupFileWriter(string) func() error })
+	if !ok {
+		return s.c.fromOutside(func() error { return f.SaveSetupFile(name) })
+	}
+	var write func() error
+	if err := s.c.fromOutside(func() error { write = w.SetupFileWriter(name); return nil }); err != nil {
+		return err
+	}
+	return write()
 }
 
 // RecallSetupFile recalls a named setup (SCPI RCPN) when the store keeps them.
@@ -364,7 +376,6 @@ func (c *Controller) saveSlotThen(n int, done func(error)) error {
 			c.logf("panel: setup slot %d: %v", n, err)
 		}
 		c.setupWritten()
-		done(errPanelBusy) // the scope is going off
 		done(err)
 	}
 	if !c.looping.Load() {
@@ -374,22 +385,11 @@ func (c *Controller) saveSlotThen(n int, done func(error)) error {
 	c.toast(fmt.Sprintf("Setup %02d: saving...", n), 10*time.Second)
 	if !c.job(run) {
 		c.setupWritten()
+		done(errPanelBusy) // the scope is going off
 	}
 	return nil
 }
 
-// recallSlot restores slot n: its settings and the workspace it was saved in.
-// TRLC-LINKS: REQ-DSO-136
-func (c *Controller) recallSlot(n int) error {
-	c.mu.Lock()
-	m, saving := c.setups, c.setupSaving == n
-	c.mu.Unlock()
-	if m == nil {
-		return errors.New("setup memory unavailable")
-	}
-	if saving {
-		return errSetupSaving
-	}
 // setupFor takes every setting and the workspace as they are now for slot n of m,
 // and is what writes them there, updates the slot's row and the lamp. One setup is
 // written at a time: setupWritten ends it.
@@ -432,6 +432,18 @@ func (c *Controller) setupWritten() {
 	c.mu.Unlock()
 }
 
+// recallSlot restores slot n: its settings and the workspace it was saved in.
+// TRLC-LINKS: REQ-DSO-136
+func (c *Controller) recallSlot(n int) error {
+	c.mu.Lock()
+	m, saving := c.setups, c.setupSaving == n
+	c.mu.Unlock()
+	if m == nil {
+		return errors.New("setup memory unavailable")
+	}
+	if saving {
+		return errSetupSaving
+	}
 	into := ""
 	if w := c.slotWorkspace(n); w >= 0 {
 		into = " into " + wsview.Names[w]
