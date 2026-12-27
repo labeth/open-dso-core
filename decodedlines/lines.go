@@ -123,7 +123,8 @@ type Transcript struct {
 	// Cut counts errors within the record's history at the stream's start,
 	// before the FPGA's trigger is live (Add).
 	Cut       uint64
-	lineUnits int // units pushed into lines, from first on
+	lineUnits int    // units pushed into lines, from rateFrom on
+	rateFrom  uint64 // where Rate counts from: first, or the line after missed ones
 }
 
 // New makes a transcript for a serial-registry protocol holding capacity
@@ -249,8 +250,14 @@ func (t *Transcript) TakeTriggerHint() bool {
 func (t *Transcript) Add(events []Event) {
 	for _, e := range events {
 		t.Events++
-		if e.Kind != EventLoss && !t.haveFirst {
-			t.first, t.haveFirst = e.Sample, true
+		if e.Kind == EventLoss && e.Sample == 0 && t.haveFirst { // its place is not known: after what is here
+			e.Sample = t.first
+			if n := len(t.lines); n > 0 {
+				e.Sample = max(e.Sample, t.At(n-1).Sample)
+			}
+		}
+		if e.Kind != EventLoss || e.Sample != 0 {
+			t.begin(e.Sample)
 		}
 		switch e.Kind {
 		case EventStart:
@@ -328,6 +335,21 @@ func (t *Transcript) Add(events []Event) {
 	}
 }
 
+// begin takes sample as the first one of the stream, once: the times count from
+// it. A loss already listed whose place was not known stands there.
+// TRLC-LINKS: REQ-DSO-018
+func (t *Transcript) begin(sample uint64) {
+	if t.haveFirst {
+		return
+	}
+	t.first, t.rateFrom, t.haveFirst = sample, sample, true
+	for i := range t.lines {
+		if t.lines[i].Sample == 0 {
+			t.lines[i].Sample = sample
+		}
+	}
+}
+
 // TRLC-LINKS: REQ-DSO-018
 func (t *Transcript) slot(sample uint64, v uint32, isErr bool) {
 	if t.cur.N == 0 && t.cur.Note == "" {
@@ -370,23 +392,28 @@ func (t *Transcript) push(l Line) {
 }
 
 // Append adds a finished line built elsewhere (the worker) with its absolute
-// index; a jump past Next drops the gap as missed lines (the caller counts
-// them) and keeps indices aligned with the builder.
+// index; a jump past Next drops the gap as missed lines, whose number it
+// returns, and keeps indices aligned with the builder.
 // TRLC-LINKS: REQ-DSO-018
-func (t *Transcript) Append(index int, l Line) {
+func (t *Transcript) Append(index int, l Line) (missed int) {
 	if index < t.Next() {
-		return // already held
+		return 0 // already held
 	}
+	missed = index - t.Next()
 	if len(t.lines) == 0 || index-t.Next() >= t.capacity { // start (again) at index
 		t.lines, t.head, t.dropped = t.lines[:0], 0, index
 	}
 	for t.Next() < index { // keep absolute indices: mark the missed lines
 		t.push(Line{Sample: l.Sample, Note: "GAP"})
 	}
-	if !t.haveFirst {
-		t.first, t.haveFirst = l.Sample, true
+	if l.N > 0 || l.Sample != 0 { // not a loss whose place is not known
+		t.begin(l.Sample)
+	}
+	if missed > 0 { // the units of those missed are not known
+		t.lineUnits, t.rateFrom = 0, l.Sample
 	}
 	t.push(l)
+	return missed
 }
 
 // SetCounters replaces the totals with a builder's.
@@ -418,8 +445,8 @@ func (t *Transcript) TriggerLine() int {
 	return lo
 }
 
-// Rate is the units a second of signal time, from the first unit to the
-// newest line's first unit: wall-clock time since the start misses the
+// Rate is the units a second of signal time, from the first unit (after lines
+// missed: from the next) to the newest line's first unit: wall-clock time since the start misses the
 // capture that ran while the stream was being set up, and reads 11.6 k/s on
 // a 8.8 k/s UART.
 // TRLC-LINKS: REQ-DSO-018
@@ -431,10 +458,10 @@ func (t *Transcript) Rate() (float64, bool) {
 	// The lines' own units, less the newest line's: a builder's counters
 	// (SetCounters) also count units decoded ahead of the first line.
 	units := t.lineUnits - (int(l.N) - bits.OnesCount16(l.Errs))
-	if l.Sample <= t.first || units <= 0 {
+	if l.Sample <= t.rateFrom || units <= 0 {
 		return 0, false
 	}
-	return float64(units) / (float64(l.Sample-t.first) * 2e-9), true
+	return float64(units) / (float64(l.Sample-t.rateFrom) * 2e-9), true
 }
 
 // Header names the columns, matching Format's layout.
@@ -454,7 +481,7 @@ func (t *Transcript) Header() string {
 func (t *Transcript) Format(i int) string {
 	l := t.At(i)
 	g1, g2 := byte(' '), byte(' ')
-	ms := float64(l.Sample-t.first) * 2e-6
+	ms := (float64(l.Sample) - float64(t.first)) * 2e-6
 	if t.marked {
 		if i == t.TriggerLine() {
 			g1 = '>'

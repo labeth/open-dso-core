@@ -59,6 +59,7 @@ type Controller struct {
 	mu      sync.Mutex
 	view    View
 	t       *decodedlines.Transcript
+	missed  uint64 // the worker's lines that were gone before they were read, of stream t
 	start   time.Time
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -111,7 +112,7 @@ func (c *Controller) StartNoted(p engine.SerialParams, trig engine.StreamTrigger
 		return errors.New("a stream is already starting")
 	}
 	c.view = View{Label: label, TriggerLine: -1, State: Starting, Note: note}
-	c.t = decodedlines.New(p.Proto, historyLines)
+	c.t, c.missed = decodedlines.New(p.Proto, historyLines), 0
 	c.stopReq, c.discard = false, false
 	c.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -251,12 +252,14 @@ func (c *Controller) run(ctx context.Context, id ID, done chan struct{}) {
 	}
 }
 
-// appendLocked adds a worker line batch, its totals and any missed lines.
+// appendLocked adds a worker line batch, its totals and the lines missed, which
+// count as lost.
 // TRLC-LINKS: REQ-DSO-018
 func (c *Controller) appendLocked(b decodedlines.Batch) {
 	for i, l := range b.Lines {
-		c.t.Append(b.Indices[i], l)
+		c.missed += uint64(c.t.Append(b.Indices[i], l)) //nolint:gosec // G115: a count
 	}
+	b.Counters.Lost += c.missed
 	c.t.SetCounters(b.Counters)
 }
 
@@ -448,7 +451,7 @@ func (c *Controller) refuse(reason string, waits bool) {
 		return
 	}
 	c.view = View{State: Failed, Err: reason, Waits: waits, TriggerLine: -1}
-	c.t = decodedlines.New(0, historyLines)
+	c.t, c.missed = decodedlines.New(0, historyLines), 0
 }
 
 // LineData is streamwire.LineData.
