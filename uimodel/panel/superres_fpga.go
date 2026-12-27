@@ -95,7 +95,7 @@ func (c *Controller) srFPGARun() error {
 	var fine []float64
 	var sampleS, edgeX float64
 	var taken [2]sample.Trace
-	stale, st := false, c.eng.Snapshot()
+	stale, pairs, st := false, false, c.eng.Snapshot()
 	c.frameFn(func(f *sample.Frame) {
 		if stale = f != nil && st.Running && otherCapture(&st, f); stale {
 			return
@@ -104,7 +104,14 @@ func (c *Controller) srFPGARun() error {
 			return
 		}
 		src, q := f.Codes8(ch), f.Precision(ch)
-		if level, hysteresis, swing = fpgaLevel(src[:f.Len()]); !swing || !match {
+		if level, hysteresis, swing = fpgaLevel(src[:f.Len()]); !swing {
+			return
+		}
+		taken = srTaken(f, [2]int{ch, superres.Other(ch)}) // the review's volts are the record's, whatever is set after
+		if !match {
+			return
+		}
+		if pairs = f.Content == sample.PeakPairs; pairs {
 			return
 		}
 		a, b, at := superres.TemplateStretch(f.Len(), f.TriggerAt)
@@ -117,13 +124,15 @@ func (c *Controller) srFPGARun() error {
 			}
 		}
 		sampleS, edgeX = f.SampleS, at
-		taken = srTaken(f, [2]int{ch, superres.Other(ch)})
 	})
 	if stale { // the crossing level would be read at the scale before
 		return c.srRefuse("FPGA: still acquiring at these settings - run it again")
 	}
 	if !swing {
 		return c.srRefuse("FPGA: no signal swing on the channel")
+	}
+	if pairs {
+		return c.srRefuse("FPGA match: sampled frame required, not min/max pairs")
 	}
 	req := superres.StackRequest{Records: records, RecordWords: fpgaRecordWords, Stack: superres.StackConfig{
 		Channel: uint8(ch), Level: level, Hysteresis: hysteresis, //nolint:gosec // G115: ch is 0 or 1
@@ -146,6 +155,8 @@ func (c *Controller) srFPGARun() error {
 		close(c.srStop)
 		c.srStop = nil
 	}
+	c.srSeedGen++ // a software seed in flight is discarded
+	c.srSeeding = false
 	ctx, cancel := context.WithCancel(context.Background())
 	c.srFPGACancel = cancel
 	c.srFPGAGen++
@@ -170,11 +181,10 @@ func (c *Controller) srFPGARun() error {
 		res, err := fs.FPGAStack(ctx, req)
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.srFPGABusy = false
-		c.srFPGACancel = nil
-		if generation != c.srFPGAGen {
+		if generation != c.srFPGAGen { // cancelled, another may run since
 			return
 		}
+		c.srFPGABusy, c.srFPGACancel = false, nil
 		if err != nil {
 			c.srActive, c.srStatus = false, "FPGA: "+err.Error() // nothing is stacked, nothing to review
 			return

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/labeth/open-dso-core/faults"
 )
 
 const (
@@ -45,7 +47,7 @@ func NewLog(out *os.File, most int64) *Log {
 	if most > 0 {
 		l.path = appended(out)
 	}
-	go l.run()
+	faults.Keeper{}.Go("the log", func() { faults.Keeper{}.Again("the log", nil, l.run) }) // its own faults go to the standard error
 	return l
 }
 

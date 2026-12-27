@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -46,6 +47,8 @@ type halSound struct {
 	running bool
 	gap     bool          // the next block follows a gap
 	next    uint64        // the stream's sample the next block should open with, 0 before the first
+	jumps   uint64        // the jumps in the stream's blocks since its start
+	told    uint64        // the losses told since then: the jumps', or the board's own count where that is higher
 	plan    hal.Plan      // the stream's plan
 	chans   []int         // the scope channels the lanes carry
 	scale   SoundScale    // the lanes' scale: the committed state's, else a block's own (blockScale)
@@ -93,7 +96,7 @@ func (c *HALCycle) soundWanted() bool { return time.Now().UnixNano() < c.snd.lea
 func (c *HALCycle) SoundInfo() SoundInfo {
 	s := &c.snd
 	s.mu.Lock()
-	in := s.info
+	in, r := s.info, s.ring
 	if !in.Active {
 		in.MarkCfg = s.tk.markCfg // while streaming, the marks in force
 	}
@@ -109,7 +112,7 @@ func (c *HALCycle) SoundInfo() SoundInfo {
 	if t := s.tk.take.Load(); t != nil {
 		in.Take = t.ID
 	}
-	if r := s.ring; r != nil {
+	if r != nil {
 		r.Mu.Lock()
 		in.Next, in.Oldest, in.LastData = r.Next, r.OldestLocked(), r.Last
 		r.Mu.Unlock()
@@ -216,6 +219,10 @@ func (c *HALCycle) soundStep(ctx context.Context) bool {
 		s.set(func(in *SoundInfo) { in.Mode = "live" })
 	}
 	if !s.running {
+		if c.sessionStarting() { // the board is another stream's in a moment
+			c.idle(ctx)
+			return true
+		}
 		if err := c.soundStart(); err != nil {
 			c.cfg.Logf("sound: %v", err)
 			s.set(func(in *SoundInfo) { in.State, in.Active, in.Err = "error", false, err.Error() })
@@ -263,7 +270,7 @@ func (c *HALCycle) soundStart() error {
 	if err := s.st.Start(hal.StreamSpec{Payload: hal.PayloadCodes, Channels: s.chans, SampleS: plan.SampleS}); err != nil {
 		return err
 	}
-	s.running, s.gap, s.next = true, true, 0
+	s.running, s.gap, s.next, s.jumps, s.told = true, true, 0, 0, 0
 	ring := c.soundRing()
 	ring.Mu.Lock()
 	s.tk.base, s.tk.cfgFrom = ring.Next, ring.Next
@@ -392,14 +399,14 @@ func (c *HALCycle) streamPlanOf(r hal.Request) (hal.Request, hal.Plan, error) {
 func (c *HALCycle) soundDrain(ctx context.Context) {
 	s := &c.snd
 	ring := c.soundRing()
+	defer s.lost(0)
 	end := time.Now().Add(soundBlockWait)
 	for time.Now().Before(end) {
 		lctx, cancel := context.WithDeadline(ctx, end)
 		b, err := s.st.Lease(lctx)
-		ended := lctx.Err() // before cancel: the lease's own deadline, or the loop's end
 		cancel()
 		if err != nil {
-			if ctx.Err() == nil && ended == nil {
+			if streamFailed(ctx, err) {
 				c.soundStop() // the stream ended under us: started again, after a gap
 				s.set(func(in *SoundInfo) { in.Losses++; in.Err = err.Error() })
 			}
@@ -409,18 +416,36 @@ func (c *HALCycle) soundDrain(ctx context.Context) {
 			s.rate = 1 / b.SampleS // the rate the board delivers at
 			s.set(func(in *SoundInfo) { in.RateHz = s.rate })
 		}
-		if s.next != 0 && b.First != s.next { // a block went missing, though the board may not count it
+		if s.next != 0 && b.First != s.next {
 			s.gap = true
-			s.set(func(in *SoundInfo) { in.Losses++ })
+			s.lost(1) // told before its gap and the marks after it can be read
 		}
 		c.soundMarksTake(ring, b)
 		s.push(ring, b, c.blockScale(b))
 		s.next = b.First + uint64(len(s.q[0]))
 		s.st.Release(b)
 	}
-	if f := s.st.Faults(); f.LostBlocks+f.SeqJumps > 0 {
-		s.set(func(in *SoundInfo) { in.Losses = int(f.LostBlocks + f.SeqJumps) }) //nolint:gosec // G115: counted losses
+}
+
+// lost notes that many more jumps in the stream's blocks, and tells the losses
+// not told yet: the board counts them too, or not, and sooner or later.
+// TRLC-LINKS: REQ-DSO-265
+func (s *halSound) lost(jumps uint64) {
+	s.jumps += jumps
+	f := s.st.Faults()
+	if n := max(s.jumps, f.LostBlocks+f.SeqJumps); n > s.told {
+		more := int(n - s.told) //nolint:gosec // G115: counted losses
+		s.told = n
+		s.set(func(in *SoundInfo) { in.Losses += more })
 	}
+}
+
+// streamFailed reports a lease's err as the stream's own: not the wait's end
+// (the lease's deadline), nor the loop's (ctx). The clock does not tell: a
+// stream that fails after the wait's end has failed.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-265
+func streamFailed(ctx context.Context, err error) bool {
+	return ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded)
 }
 
 // push puts block b's lanes into the ring as Q8.8 words at scale sc.

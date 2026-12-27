@@ -15,13 +15,13 @@ func TestBodeFollowsInvert(t *testing.T) {
 	b := NewBode()
 	b.SetBodeMode(true, 2, 3)
 	b.Inverted = func(ch int) bool { return inv[ch] }
-	b.Frame(sineFrame(4000, 200, 80, 80, 0), nil) // another frequency, before
+	b.Frame(sineFrame(4000, 200, 80, 80, 0), nil, false) // another frequency, before
 	for _, x := range []struct {
 		ref, dut bool
 		want     float64
 	}{{false, false, 0}, {false, true, 180}, {true, true, 0}, {true, false, 180}} {
 		inv[2], inv[3] = x.ref, x.dut
-		b.Frame(sineFrame(4000, 100, 80, 80, 0), nil)
+		b.Frame(sineFrame(4000, 100, 80, 80, 0), nil, false)
 		pts := b.BodePoints()
 		if len(pts) != 2 {
 			t.Fatalf("%d points", len(pts))
@@ -44,7 +44,7 @@ func TestBodeOfWholeCycles(t *testing.T) {
 			period := n / cycles
 			b := NewBode()
 			b.SetBodeMode(true, 2, 3)
-			b.Frame(sineFrame(n, period, 100, 100, late/360*period), nil)
+			b.Frame(sineFrame(n, period, 100, 100, late/360*period), nil, false)
 			pts := b.BodePoints()
 			if len(pts) != 1 {
 				t.Fatalf("%g cycles: no point", cycles)

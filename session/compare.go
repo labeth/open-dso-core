@@ -36,7 +36,7 @@ func ParseTolerance(t string) (Tolerance, error) {
 		return Tolerance{Kind: k}, nil
 	case "abs", "rel", "ratio":
 		x, err := strconv.ParseFloat(arg, 64)
-		if err != nil || x < 0 || (k == "ratio" && x < 1) {
+		if err != nil || !(x >= 0) || math.IsInf(x, 0) || (k == "ratio" && x < 1) {
 			return Tolerance{}, fmt.Errorf("%q: want a number", t)
 		}
 		return Tolerance{Kind: k, X: x}, nil
@@ -336,14 +336,19 @@ func tolName(c *Checkpoint, f string) string {
 func (r *Run) WithTolerances(defs []*Session) *Run {
 	by := map[string]*Session{}
 	for _, s := range defs {
-		by[s.Name] = s
+		if s != nil {
+			by[s.Name] = s
+		}
 	}
 	out := *r
 	out.Sessions = make([]*Played, len(r.Sessions))
 	for i, p := range r.Sessions {
 		out.Sessions[i] = p
+		if p == nil || p.Session == nil {
+			continue
+		}
 		cur := by[p.Session.Name]
-		if cur == nil || p.Session == nil {
+		if cur == nil {
 			continue
 		}
 		ps := *p

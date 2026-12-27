@@ -552,14 +552,13 @@ const sweepLook = 20 * time.Millisecond
 // scope afterwards is not in it.
 // TRLC-LINKS: REQ-DSO-407, REQ-DSO-418
 func (p *TouchPage) waitSweep(w *pageSweep) {
-	for {
+	done := func() bool {
 		p.mu.Lock()
+		defer p.mu.Unlock()
 		p.settle()
-		done := p.steps.sweep != w
-		p.mu.Unlock()
-		if done {
-			return
-		}
+		return p.steps.sweep != w
+	}
+	for !done() {
 		time.Sleep(sweepLook)
 	}
 }

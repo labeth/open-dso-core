@@ -13,17 +13,24 @@ import (
 type fakeSession struct {
 	host          hal.SessionHost
 	active        bool
+	starting      bool // it holds its image, not the acquisition yet
 	record        bool
 	serves, steps int
 	closed        bool
+	start         func() // a request Serve takes; nil: none
 }
 
-func (s *fakeSession) Attach(h hal.SessionHost)  { s.host = h }
-func (s *fakeSession) Serve()                    { s.serves++ }
+func (s *fakeSession) Attach(h hal.SessionHost) { s.host = h }
+func (s *fakeSession) Serve() {
+	s.serves++
+	if s.start != nil {
+		s.start()
+	}
+}
 func (s *fakeSession) Step(context.Context) bool { s.steps++; return s.active }
 func (s *fakeSession) Active() bool              { return s.active }
 func (s *fakeSession) Close()                    { s.closed = true }
-func (s *fakeSession) HoldsImage() bool          { return false }
+func (s *fakeSession) HoldsImage() bool          { return s.starting }
 func (s *fakeSession) TakeRecord() bool {
 	taken := s.record
 	s.record = false
@@ -133,3 +140,59 @@ func TestPostedWorkLeavesTheSessionItsPass(t *testing.T) {
 		t.Fatalf("the setting after it waits (tdiv %g)", c.cur.TimeDivS)
 	}
 }
+
+// A session that starts while the view rolls has the stream path to itself: the
+// roll ended before the session started its capture, and no stop came after,
+// which would have halted it.
+// TRLC-LINKS: REQ-DSO-010, REQ-DSO-013, REQ-DSO-018
+func TestASessionStartedFromTheRollIsNotHalted(t *testing.T) {
+	st, fs := &fakeStream{}, &fakeSession{}
+	s := loopState(hal.Auto)
+	s.TimeDivS = 200e-3
+	b := rollSessionBoard{rollBoard{streamBoard{halfake.New(halfake.Config{}), st}}, fs}
+	_, c := NewHALLoop(HALConfig{Board: b, Instrument: instrument.New(s, nil)})
+	c.Open()
+	ctx := context.Background()
+	for range 5 {
+		c.Serve()
+		if !c.Claim(ctx) {
+			c.Plan(ctx)
+		}
+	}
+	if !c.roll.running {
+		t.Fatal("the view does not roll")
+	}
+	fs.start = func() {
+		fs.start = nil
+		fs.host.YieldStreams()
+		if c.roll.running || st.stops.Load() != 1 {
+			t.Errorf("the roll goes on under the session's start (%d stops)", st.stops.Load())
+		}
+		fs.starting = true // its image is loaded; the capture starts at a later request
+	}
+	for range 5 {
+		c.Serve()
+		if !c.Claim(ctx) {
+			c.Plan(ctx)
+		}
+	}
+	if n := st.starts.Load(); n != 1 {
+		t.Errorf("the roll started again on the starting session's image (%d starts)", n)
+	}
+	fs.starting, fs.active = false, true
+	c.Serve()
+	if !c.Claim(ctx) || fs.steps != 1 {
+		t.Fatal("the session did not take the pass")
+	}
+	if n := st.stops.Load(); n != 1 {
+		t.Errorf("%d stops: the session's capture was halted", n)
+	}
+}
+
+// rollSessionBoard rolls, and has a session of its own.
+type rollSessionBoard struct {
+	rollBoard
+	s *fakeSession
+}
+
+func (b rollSessionBoard) Session() (hal.Session, bool) { return b.s, true }

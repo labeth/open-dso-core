@@ -16,9 +16,10 @@ import (
 // record (hal.ScreenReader with ScreenRequest.Record), a stop shows that
 // record read whole, as the SDS1000CML+ does (ADR-RUN-CONTROL-CML-RULES):
 // a finished SINGLE shows its live frame and then its full record, a STOP
-// lets the capture it lands in finish (forced once stopWait has passed
-// without a trigger) and shows that record whole, and an average stays
-// shown. While stopped, a committed setting shows the held record again
+// lets a capture it lands in that is about to finish do so (forced once
+// stopWait has passed without a trigger) and shows that record whole, gives a
+// slow one up and leaves the last picture shown (Loop, stopMost), and an
+// average stays shown. While stopped, a committed setting shows the held record again
 // at it, without reading the board. A board that cannot place its record
 // keeps the last live frame shown.
 //
@@ -78,11 +79,13 @@ func (c *HALCycle) settings(rec hal.RecordID) recordAt {
 }
 
 // atRecord runs fn with the cycle's settings those of the stopped record's
-// capture and its reads bound to that record. A board that keeps no
-// envelope reads at the committed settings.
+// capture and its reads bound to that record: read again after a setting, it
+// has the channels, the trigger and the scales it was captured with. A record
+// a session ended on, whose settings the cycle does not know, is read at the
+// committed ones.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-1003
 func (c *HALCycle) atRecord(fn func()) {
-	if !c.reduces() || c.stopped.at.cur.Channels == nil {
+	if c.stopped.at.cur.Channels == nil {
 		fn()
 		return
 	}
@@ -142,7 +145,7 @@ func (c *HALCycle) movedUnder(whole bool) bool {
 	} else if !whole {
 		return gen != c.gen
 	}
-	return !c.reduces() // read after a commit: only such a board's record is read at its own settings (atRecord)
+	return c.stopped.at.cur.Channels == nil // else read at its own settings (atRecord)
 }
 
 // stoppedPlan is Plan's capture while stopped: the stored record read
@@ -196,8 +199,21 @@ func (c *HALCycle) livePlan() {
 	c.roll.shown = false
 }
 
-// watchStop lets the waiting capture a STOP lands in finish when the
-// board keeps records; true: the wait goes on.
+// recordTimes is how long the committed plan's record takes before its trigger
+// and after it.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (c *HALCycle) recordTimes() (pre, fill time.Duration) {
+	p := &c.plan
+	whole := float64(p.Depth) * p.SampleS
+	if !(whole > 0) {
+		return 0, 0
+	}
+	before := min(whole, max(0, p.Request.PretrigFrac*whole+float64(p.Request.PretrigRoom)*p.SampleS))
+	return time.Duration(before * float64(time.Second)), time.Duration((whole - before) * float64(time.Second))
+}
+
+// watchStop reports a STOP that landed in the waiting capture of a board that
+// keeps records: the capture may finish, if it does soon (Finish).
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (c *HALCycle) watchStop() bool {
 	if !c.keepsRecords() && c.settle.tries == 0 || c.inst.HasWork() || c.recordNeed() != c.need || c.replace {
@@ -235,6 +251,7 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 	if r.replay {
 		if r.short {
 			release := c.quietRead()
+			defer c.quiet.end() // also on a fault in the read
 			if !c.needsSamples() || r.lost || !c.heldSamples(ctx) {
 				c.heldDetails(ctx)
 			}
@@ -246,6 +263,7 @@ func (c *HALCycle) stoppedFrame(ctx context.Context) (*sample.Frame, Verdict, bo
 	r.due = false
 	c.awaitSlot(ctx)
 	release := c.quietRead()
+	defer c.quiet.end()
 	f, ok := c.readWhole(ctx)
 	release()
 	if !ok {
@@ -335,9 +353,10 @@ func (c *HALCycle) readWhole(ctx context.Context) (f *sample.Frame, ok bool) {
 			return f, true
 		}
 	}
+	pos := c.posFrac() // the screen's of now, for a picture that is the screen alone
 	c.atRecord(func() {
 		if f, err = c.read(ctx, w); errors.Is(err, errNoSlot) {
-			f, err = c.starvedFrame(ctx)
+			f, err = c.starvedFrame(ctx, pos)
 			r.short = false
 		}
 		if err != nil {

@@ -441,7 +441,7 @@ type zoomedStep struct{}
 
 // TRLC-LINKS: REQ-DSO-014
 func (zoomedStep) Ladder(int) []hal.Step {
-	return []hal.Step{{VoltsDiv: .002, Zoom: 5}, {VoltsDiv: .01, Zoom: 1}}
+	return []hal.Step{{VoltsDiv: .02, Zoom: 5}, {VoltsDiv: .1, Zoom: 1}}
 }
 
 // TRLC-LINKS: REQ-DSO-014

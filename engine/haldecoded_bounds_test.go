@@ -391,6 +391,20 @@ func BenchmarkHALDecodedPiece(b *testing.B) {
 	}
 }
 
+// A stop value whose frame the full event queue cut off is no hit: the
+// transcript ends in the overflow, and says so.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-240
+func TestAValuePastTheOverflowIsNoHit(t *testing.T) {
+	for _, room := range []int{0, 1, 10} {
+		s := &halDecoded{epoch: 1, trig: StreamOnValue, value: 0x55, mask: 0xff, sampleS: 1e-6}
+		s.events = make([]decodedlines.Event, halDecodedEventsMax-room)
+		hit := s.emit([]decode.StreamFrame{{I0: 0, I1: 10, Spans: []decode.StreamSpan{{Kind: SpanData, I0: 0, I1: 10, Val: 0x55}}}})
+		if want := room == 10; hit != want || s.hit != want || (s.err == nil) != want {
+			t.Errorf("room for %d events: hit %v %v, %v", room, hit, s.hit, s.err)
+		}
+	}
+}
+
 // A stop nobody waits for any more ends the stream it was asked of, not the one
 // started after it.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-240

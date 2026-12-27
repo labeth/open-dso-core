@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/instrument"
 )
 
@@ -18,6 +19,7 @@ import (
 const (
 	noticeFailing = "No new captures: the capture hardware does not answer"
 	noticeStands  = "No new captures: the scope is held up"
+	noticeWedged  = "A fault in the scope's program stopped its captures: it starts again"
 	noticeRestart = "The scope restarted: its captures had stopped"
 	noticeGaveUp  = "Stopped: captures failed again after a restart. Change the setting, then Run"
 	noticeTrigOff = "Bus trigger switched off: captures stopped twice with it on"
@@ -165,7 +167,7 @@ func (w *tokenWriter) trigOffAfterFaults(env *Env) bool {
 // TRLC-LINKS: REQ-DSO-294, REQ-DSO-295
 func untilFailed(ctx context.Context, board, other <-chan error) (context.Context, func()) {
 	run, cancel := context.WithCancelCause(ctx)
-	go func() {
+	faults.Keeper{}.Go("the wait for the board", func() {
 		var err error
 		select {
 		case err = <-board:
@@ -174,7 +176,7 @@ func untilFailed(ctx context.Context, board, other <-chan error) (context.Contex
 			return
 		}
 		cancel(fmt.Errorf("%w: %w", errCapturesStopped, err))
-	}()
+	})
 	return run, func() { cancel(nil) }
 }
 
@@ -192,15 +194,15 @@ func (w *tokenWriter) ended(ctx context.Context) error {
 		return nil
 	}
 	st := w.h.snap()
+	w.mu.Lock()
+	faults, hangs := w.faults, w.withheld // stopped too, as a decoded stream leaves the scope
+	w.mu.Unlock()
 	if !failed {
-		if !st.CaptureFault && (w.h.wedged == nil || !w.h.wedged()) {
+		if !st.CaptureFault && !hangs && (w.h.wedged == nil || !w.h.wedged()) {
 			return nil
 		}
 		err = errCapturesStopped
 	}
-	w.mu.Lock()
-	faults := w.faults
-	w.mu.Unlock()
 	if e := leaveNote(w.path, st, faults, err); e != nil {
 		w.logf("health: the restart's note: %v", e)
 	}

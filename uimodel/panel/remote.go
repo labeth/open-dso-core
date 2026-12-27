@@ -940,8 +940,8 @@ func (c *Controller) RemoteKey(name string, nomenu bool) SetResult {
 		return SetResult{Row: name, Error: fmt.Sprintf("this scope has %d channels", c.nch)}
 	}
 	return c.remoteCall(name, func() SetResult {
-		if code != KeyAuto {
-			c.leave(code) // as on the panel
+		if code != KeyAuto && c.leave(code) && !c.AutosetBusy() { // as on the panel
+			return SetResult{Row: name, Error: errStillBusy.Error()}
 		}
 		if why := c.remoteWaits(code != KeyAuto, nomenu || code == KeyAdjustPush || code == KeyHorizPosPush); why != "" {
 			return SetResult{Row: name, Error: why}

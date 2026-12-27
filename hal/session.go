@@ -44,7 +44,7 @@ type SessionHost interface {
 	// SetRunning starts or stops the run (a session is not RUN; a session
 	// a reader left starts it again). OWNER.
 	SetRunning(on bool)
-	// YieldStreams ends the owner's own streams (the audio stream) before
+	// YieldStreams ends the owner's own streams (audio, the roll view) before
 	// a session takes the board's stream path. OWNER.
 	YieldStreams()
 }

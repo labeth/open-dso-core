@@ -69,7 +69,9 @@ func (c *Controller) DefaultSetup() {
 	c.eng.SetTrigPosFrac(0.5)
 	for i, t := range c.tdivs {
 		if t == 500e-6 {
+			c.mu.Lock()
 			c.tdivIdx = i
+			c.mu.Unlock()
 			c.eng.SetTdiv(t)
 		}
 	}

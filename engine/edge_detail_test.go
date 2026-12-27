@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -99,5 +100,40 @@ func TestNearestEdgeOfALongAliasedEnvelope(t *testing.T) {
 	pairs[2*n-2], pairs[2*n-1] = 220, 220
 	if i, rising := NearestEdgeBucket(pairs, n/2); i != n/2 || !rising {
 		t.Fatalf("the edge at %d, rising %v; want %d, rising", i, rising, n/2)
+	}
+}
+
+// An edge that takes several buckets, a sine's or a slow ramp's, is an edge at
+// the bucket that passes its middle; a dip that comes back is none.
+// TRLC-LINKS: REQ-DSO-021
+func TestNearestEdgeOfASlowSlope(t *testing.T) {
+	env := func(n int, v func(x float64) float64) (pairs []uint8) {
+		for i := range n {
+			a, b := v(float64(i)), v(float64(i+1))
+			pairs = append(pairs, uint8(math.Round(a)), uint8(math.Round(b)))
+		}
+		return pairs
+	}
+	sine := env(400, func(x float64) float64 { return 128 + 80*math.Sin(2*math.Pi*x/200) }) // rises at 0, 200; falls at 100, 300
+	for _, tc := range []struct {
+		trig, want int
+		rising     bool
+	}{{120, 100, false}, {80, 100, false}, {170, 200, true}, {260, 300, false}} {
+		if b, rising := NearestEdgeBucket(sine, tc.trig); b < tc.want-1 || b > tc.want+1 || rising != tc.rising {
+			t.Errorf("a sine from %d: edge %d rising %v, want %d %v", tc.trig, b, rising, tc.want, tc.rising)
+		}
+	}
+	ramp := env(100, func(x float64) float64 { return 50 + 150*min(max((x-40)/2.5, 0), 1) }) // over three buckets
+	if b, rising := NearestEdgeBucket(ramp, 50); b < 40 || b > 42 || !rising {
+		t.Errorf("a ramp: edge %d rising %v, want 41 rising", b, rising)
+	}
+	dip := env(100, func(x float64) float64 {
+		if x < 5 {
+			return 50
+		}
+		return 200 - 80*max(0, 1-math.Abs(x-50)/10)
+	})
+	if b, _ := NearestEdgeBucket(dip, 50); b > 5 {
+		t.Errorf("a dip to the middle and back has an edge at %d", b)
 	}
 }

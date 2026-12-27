@@ -187,3 +187,25 @@ func TestAStandOfTheLoopSaysWhatItWaitedFor(t *testing.T) {
 		t.Errorf("logged %q", said)
 	}
 }
+
+// A capture loop that panicked is told, on a stopped scope too: it takes no
+// setting any more until the supervisor starts the scope again.
+// TRLC-LINKS: REQ-DSO-294, REQ-DSO-304
+func TestAPanickedLoopIsTold(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		said, fault := "", false
+		w := &tokenWriter{
+			path: filepath.Join(t.TempDir(), "app.health"), logf: t.Logf, mark: func(string) {},
+			h: health{
+				snap:   func() instrument.Stats { return instrument.Stats{Running: running} },
+				beats:  func() uint64 { return 5 },
+				wedged: func() bool { return true },
+				notice: func(text string, f bool) { said, fault = text, f },
+			},
+		}
+		w.write(time.Now())
+		if said != noticeWedged || !fault {
+			t.Errorf("running %v: the scope says %q (fault %v)", running, said, fault)
+		}
+	}
+}

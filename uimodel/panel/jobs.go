@@ -2,7 +2,12 @@
 
 package panel
 
-import "sync"
+import (
+	"sync"
+	"time"
+
+	faultkeeper "github.com/labeth/open-dso-core/faults" // so named beside a test helper
+)
 
 // jobs are the controller's searches, sweeps, builds and starts under way off
 // the panel goroutine. They read frames and drive the engine, so the scope
@@ -49,8 +54,60 @@ func (c *Controller) job(fn func()) bool {
 	if c.jobs.ended {
 		return false
 	}
-	c.jobs.run.Go(fn)
+	c.keeper().GoIn(&c.jobs.run, "the panel's work", fn)
 	return true
+}
+
+// faultLock is how long a goroutine that failed waits for the panel's lock.
+const faultLock = 5 * time.Second
+
+// keeper starts what runs beside the panel: a fault in it is said on the
+// screen, and the scope goes on.
+// TRLC-LINKS: REQ-DSO-1101
+func (c *Controller) keeper() faultkeeper.Keeper {
+	return faultkeeper.Keeper{Logf: c.logf, Shown: c.Fault}
+}
+
+// Fault says on the screen that something of the program failed. One that
+// failed with a lock of the panel's held leaves the panel standing still:
+// Stuck then has the scope started again.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (c *Controller) Fault() {
+	locks := []*sync.Mutex{&c.amu, &c.mu}
+	if c.snd != nil {
+		locks = append(locks, &c.snd.mu)
+	}
+	for _, l := range locks {
+		for end := time.Now().Add(faultLock); !l.TryLock(); time.Sleep(leaveLook) {
+			if time.Now().After(end) {
+				c.stuck.Store(true)
+				c.logf("panel: a fault left it locked: the scope starts again")
+				return
+			}
+		}
+		if l == &c.mu {
+			c.toastLocked("A fault in the scope's program ended this", 5*time.Second)
+		}
+		l.Unlock()
+	}
+}
+
+// Stuck reports a panel that a fault left locked for good.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-294
+func (c *Controller) Stuck() bool { return c.stuck.Load() }
+
+// failed, deferred, keeps a fault as keeper does, and then puts right what waits
+// for the goroutine.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (c *Controller) failed(then func()) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	c.keeper().Note("the panel", r)
+	if !c.Stuck() {
+		then()
+	}
 }
 
 // work is job for an AUTO or a search for a bus, noted as running before: one
@@ -59,16 +116,19 @@ func (c *Controller) job(fn func()) bool {
 // TRLC-LINKS: REQ-DSO-135, REQ-DSO-212, REQ-DSO-293
 func (c *Controller) work(fn func()) {
 	over := c.lend()
-	if c.job(func() {
+	none := func() {
+		c.mu.Lock()
+		c.autosetBusy, c.autosetStop, c.ui.busDetecting = false, nil, false
+		c.mu.Unlock()
+	}
+	if !c.job(func() {
 		defer over()
+		defer c.failed(none)
 		fn()
 	}) {
-		return
+		over()
+		none()
 	}
-	over()
-	c.mu.Lock()
-	c.autosetBusy, c.autosetStop, c.ui.busDetecting = false, nil, false
-	c.mu.Unlock()
 }
 
 // ending reports that the scope stops: a job's waits give up.
@@ -104,11 +164,11 @@ func (c *Controller) End() <-chan struct{} {
 	}
 	c.mu.Unlock()
 	done := make(chan struct{})
-	go func() {
+	c.keeper().Go("the wait for the panel's work", func() {
 		defer close(done)
 		c.jobs.run.Wait()
 		c.ledMu.Lock()
 		defer c.ledMu.Unlock()
-	}()
+	})
 	return done
 }

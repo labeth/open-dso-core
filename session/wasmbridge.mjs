@@ -28,27 +28,28 @@ await page.waitForFunction(() => window.demoStats && window.demoStats.firstFrame
 
 // relay runs one request in the page and returns its status, type and body.
 // TRLC-LINKS: REQ-DSO-295
-async function relay(method, url, body) {
-  return page.evaluate(async ({ method, url, body }) => {
+async function relay(method, url, type, body) {
+  return page.evaluate(async ({ method, url, type, body }) => {
     const init = { method, cache: "no-store" };
-    if (body !== null) { init.body = body; init.headers = { "Content-Type": "application/json" }; }
+    if (body !== null) { init.body = Uint8Array.from(atob(body), (c) => c.charCodeAt(0)); init.headers = { "Content-Type": type }; }
     const r = await fetch(url, init);
     const buf = new Uint8Array(await r.arrayBuffer());
     let s = "";
     for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
     return { status: r.status, type: r.headers.get("Content-Type") || "", body: btoa(s) };
-  }, { method, url, body });
+  }, { method, url, type, body });
 }
 
 const server = http.createServer(async (req, res) => {
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  const body = chunks.length ? Buffer.concat(chunks).toString("utf8") : null;
   try {
-    const r = await relay(req.method, req.url, req.method === "GET" || req.method === "HEAD" ? null : body);
+    const chunks = [];
+    for await (const c of req) chunks.push(c); // throws when the client goes away
+    const body = chunks.length && req.method !== "GET" && req.method !== "HEAD" ? Buffer.concat(chunks).toString("base64") : null;
+    const r = await relay(req.method, req.url, req.headers["content-type"] || "application/json", body);
     res.writeHead(r.status, { "Content-Type": r.type, "Cache-Control": "no-store" });
     res.end(Buffer.from(r.body, "base64"));
   } catch (e) {
+    if (res.headersSent || res.destroyed) return;
     res.writeHead(502, { "Content-Type": "text/plain" });
     res.end("bridge: " + (e.message || e));
   }
