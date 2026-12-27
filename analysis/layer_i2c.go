@@ -166,6 +166,9 @@ func eepromDetect(ps []Packet) string {
 // eepromMatch: the device and its word address.
 // TRLC-LINKS: REQ-DSO-248
 func eepromMatch(p Packet) ([]string, int) {
+	if !p.HasAddr { // a start and a stop and nothing between
+		return nil, -1
+	}
 	if p.Read || len(p.Bytes) == 0 {
 		return nil, p.Addr
 	}
