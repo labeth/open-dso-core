@@ -388,7 +388,8 @@ func (m *Model) PulseAtLevel() (at bool) {
 func (m *Model) SetSlopeParams(loFrac, hiFrac, tMinNs, tMaxNs float64, cond int) {
 	m.set(func(s *State) {
 		q := &s.Qual
-		loFrac, hiFrac = OrderPair(ClampFrac(loFrac), ClampFrac(hiFrac))
+		loFrac, hiFrac = ClampFrac(loFrac), ClampFrac(hiFrac)
+		loFrac, hiFrac = min(loFrac, hiFrac), max(loFrac, hiFrac) // 0 is a level, and no "unset"
 		tMinNs, tMaxNs = OrderPair(tMinNs, tMaxNs)
 		q.SlopeLo, q.SlopeHi, q.SlopeMinNs, q.SlopeMaxNs, q.SlopeCond = loFrac, hiFrac, tMinNs, tMaxNs, ClampCond(cond)
 		s.Trigger.Configs[TrigSlope].Placed = true
