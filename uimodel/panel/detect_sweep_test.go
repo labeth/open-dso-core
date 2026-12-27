@@ -173,10 +173,11 @@ const sweepRate = 0.1
 // readsAs reports whether res, read from samples sampleS apart, has the bit
 // time (within sweepRate) and an SPI bus's clock edge of bus as its own clean
 // record decodes (cleanLook). A bus with no one rate there (a stepper's ramp)
-// is held to its name alone.
+// is held to its name alone, and a clock edge that the scope itself calls a guess
+// (one byte whose data changes once) to its bit time.
 // TRLC-LINKS: REQ-DSO-214
 func readsAs(clean look, res decode.Result, sampleS float64) bool {
-	if res.Proto == clean.res.Proto && spiMode(res.Src) != spiMode(clean.res.Src) {
+	if res.Proto == clean.res.Proto && !res.Roles.ModeGuess && spiMode(res.Src) != spiMode(clean.res.Src) {
 		return false
 	}
 	own := clean.res.SPB * clean.sampleS
