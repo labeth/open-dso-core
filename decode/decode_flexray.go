@@ -245,8 +245,8 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 		// MSB-first. Emit a note span (kind "addr") right after the TSS.
 		crcOK := false
 		fcrcOK := false
-		channel := ""             // the channel the frame CRC checks for
-		if len(frameBytes) >= 5 { //nolint:nestif // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
+		channel := "" // the channel the frame CRC checks for
+		if len(frameBytes) >= 5 {
 			var hdr uint64
 			for hb := range 5 {
 				hdr = (hdr << 8) | uint64(frameBytes[hb]&0xff)

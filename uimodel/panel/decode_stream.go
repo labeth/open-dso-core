@@ -196,13 +196,7 @@ func (c *Controller) runStream(again bool) {
 		if p.Proto == engine.SerPWM {
 			rate = p.Baud // the measured frequency decides the stream's image
 		}
-		if sn, ok := s.(interface {
-			StartNoted(engine.SerialParams, engine.StreamTrigger, int, string, string) error
-		}); ok {
-			err = sn.StartNoted(p, decTrigKinds[trig%3], value, name, streamImageNote(c.hw, sv.decProto, rate, c.eng.Snapshot().Image))
-		} else {
-			err = s.Start(p, decTrigKinds[trig%3], value, name)
-		}
+		err = startNoted(s, p, decTrigKinds[trig%3], value, name, streamImageNote(c.hw, sv.decProto, rate, c.eng.Snapshot().Image))
 		// ARINC 429's slicer levels are learned from a sampled record a moment
 		// after the settings name it: a stream started right after BUS entry
 		// waits for them
@@ -221,6 +215,18 @@ func (c *Controller) runStream(again bool) {
 			c.logf("panel: stream: %v", err)
 		}
 	})
+}
+
+// startNoted starts stream s, with a note of the image it takes where the stream
+// has a place for one.
+// TRLC-LINKS: REQ-DSO-018
+func startNoted(s Stream, p engine.SerialParams, trig engine.StreamTrigger, value int, name, note string) error {
+	if sn, ok := s.(interface {
+		StartNoted(engine.SerialParams, engine.StreamTrigger, int, string, string) error
+	}); ok {
+		return sn.StartNoted(p, trig, value, name, note)
+	}
+	return s.Start(p, trig, value, name)
 }
 
 // streamBegun ends start gen of the stream, begun or not.
