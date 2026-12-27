@@ -62,13 +62,18 @@ func (d Diff) WriteMarkdown(w io.Writer) error {
 		}
 		b.WriteString("\n")
 	}
-	if len(d.Missing) > 0 {
-		b.WriteString("Not compared:\n\n")
-		for _, m := range d.Missing {
+	list := func(title string, lines []string) {
+		if len(lines) == 0 {
+			return
+		}
+		b.WriteString(title + ":\n\n")
+		for _, m := range lines {
 			b.WriteString("- " + m + "\n")
 		}
 		b.WriteString("\n")
 	}
+	list("Not compared", d.Missing)
+	list("Failed", d.Failed)
 	_, err := io.WriteString(w, b.String())
 	return err
 }

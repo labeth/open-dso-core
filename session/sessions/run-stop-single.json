@@ -3,7 +3,7 @@
   "about": "RUN/STOP stops and runs again, SINGLE takes one record and stops; the run lamps follow",
   "relays": false,
   "signals": {"C1": {"kind": "square", "hz": 10e6, "vpp": 3.3, "offset": 1.65}},
-  "start": {"rows": {"time.tdiv": "100ns", "trig.level": "1.65V"}},
+  "start": {"rows": {"time.tdiv": "1us", "trig.level": "1.65V"}},
   "steps": [
     {"check": {"name": "running", "fields": ["run.running", "run.single", "lamps", "row.acq.run"], "expect": {"run.running": {"eq": true}}}},
     {"key": "run"},

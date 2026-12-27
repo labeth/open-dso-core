@@ -80,6 +80,9 @@ type CheckRun struct {
 	Tainted  string   `json:"tainted,omitempty"`
 }
 
+// restoredAll is a restore after which every row reads as recorded.
+const restoredAll = "every row as recorded"
+
 // dry reports whether the run only prints what it would do.
 // TRLC-LINKS: REQ-DSO-295
 func (t *Target) dry() bool { return t.Client.Plan != nil }
@@ -560,7 +563,11 @@ func (t *Target) restore(ctx context.Context, sr *Played, before *savedState) {
 				left = append(left, fmt.Sprintf("%s %q (relay, not restored)", id, want))
 				continue
 			}
-			if err := t.setRow(ctx, id, want, nil); err != nil {
+			text := want
+			if strings.HasPrefix(id, "curs.") {
+				text, _, _ = strings.Cut(want, " (") // "-300us (3.5div)": its place on the screen is no part of it
+			}
+			if err := t.setRow(ctx, id, text, nil); err != nil {
 				left = append(left, fmt.Sprintf("%s %q: %v", id, want, err))
 			}
 			t.rowSettle(ctx)
@@ -590,7 +597,7 @@ func (t *Target) restore(ctx context.Context, sr *Played, before *savedState) {
 	slices.Sort(diff)
 	switch {
 	case len(diff) == 0:
-		sr.Restored = "every row as recorded"
+		sr.Restored = restoredAll
 	default:
 		sr.Restored = "differs: " + strings.Join(diff, "; ")
 	}

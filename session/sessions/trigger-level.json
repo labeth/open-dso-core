@@ -3,7 +3,7 @@
   "about": "The trigger level knob steps the level, Set To 50% centres it on the signal, the edge row changes source and slope",
   "relays": false,
   "signals": {"C1": {"kind": "square", "hz": 10e6, "vpp": 3.3, "offset": 1.65}},
-  "start": {"rows": {"time.tdiv": "100ns", "trig.level": "1V"}},
+  "start": {"rows": {"time.tdiv": "1us", "trig.level": "1V"}},
   "steps": [
     {"check": {"name": "start", "fields": ["row.trig.level", "row.trig.edge"]}},
     {"knob": "triglevel", "steps": 5},

@@ -4,7 +4,7 @@
   "relays": false,
   "needs": ["menus"],
   "signals": {"C1": {"kind": "square", "hz": 10e6, "vpp": 3.3, "offset": 1.65}},
-  "start": {"rows": {"time.tdiv": "100ns", "trig.level": "1.65V"}},
+  "start": {"rows": {"time.tdiv": "1us", "trig.level": "1.65V"}},
   "steps": [
     {"workspace": "spectrum"},
     {"check": {"name": "spectrum", "fields": ["workspace", "view", "fkeys", "again"]}},

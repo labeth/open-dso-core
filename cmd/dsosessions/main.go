@@ -234,7 +234,8 @@ func runTarget(ctx context.Context, f runFlags, sessions []*session.Session, bas
 	if f.dryRun {
 		t.Client.Plan, t.Log = os.Stdout, os.Stdout
 	}
-	return t.RunAll(ctx, sessions, base), nil
+	r := t.RunAll(ctx, sessions, base)
+	return r, ctx.Err() // interrupted, it is no run
 }
 
 // printBench prints what a bench run needs before it starts: the wiring,
@@ -420,7 +421,7 @@ func cmdPair(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("pair", flag.ExitOnError)
 	var f runFlags
 	f.register(fs)
-	failOnDiff := fs.Bool("fail-on-diff", false, "exit 1 when a field differs")
+	failOnDiff := fs.Bool("fail-on-diff", false, "exit 1 when a field differs or is on one side only, a session was skipped, or a step or expectation failed")
 	_ = fs.Parse(args) // ExitOnError
 	if f.out == "" {
 		return errors.New("-out DIR is required")
@@ -450,8 +451,8 @@ func cmdPair(ctx context.Context, args []string) error {
 	if err := writeDiff(d, f.out); err != nil {
 		return err
 	}
-	if *failOnDiff && d.Count().Diff > 0 {
-		return fmt.Errorf("%d fields differ between the native and the WebAssembly demo", d.Count().Diff)
+	if *failOnDiff {
+		return d.Same()
 	}
 	return nil
 }

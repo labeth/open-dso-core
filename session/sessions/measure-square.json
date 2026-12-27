@@ -3,7 +3,7 @@
   "about": "Frequency, peak-to-peak and duty of a 10 MHz 3.3 V square on C1, from the MEAS rows and the frame; the levels are a bench source's (its own high and low, within 15 % or 0.2 V of the nominal) and the edges a front end's (rise, fall and ringing within their tolerances)",
   "relays": false,
   "signals": {"C1": {"kind": "square", "hz": 10e6, "vpp": 3.3, "offset": 1.65}},
-  "start": {"rows": {"time.tdiv": "100ns", "trig.level": "1.65V", "meas.freq": "C1", "meas.pkpk": "C1", "meas.duty": "C1"}},
+  "start": {"rows": {"time.tdiv": "1us", "trig.level": "1.65V", "meas.freq": "C1", "meas.pkpk": "C1", "meas.duty": "C1"}},
   "steps": [
     {"workspace": "measure"},
     {"check": {"name": "readings",

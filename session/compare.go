@@ -228,6 +228,9 @@ type Diff struct {
 	// Missing are sessions or checkpoints one run has and the other lacks,
 	// or skipped, with the reason.
 	Missing []string `json:"missing,omitempty"`
+	// Failed are the steps, restores and expectations that failed on one of
+	// the targets, and the checkpoints a step before them spoiled.
+	Failed []string `json:"failed,omitempty"`
 }
 
 // shown is a value for a table: its text, or n/a with the reason.
@@ -250,6 +253,7 @@ func Compare(a, b *Run) Diff {
 	for _, s := range b.Sessions {
 		bs[s.Session.Name] = s
 	}
+	d.Failed = append(a.failed(), b.failed()...)
 	for _, sa := range a.Sessions {
 		sb := bs[sa.Session.Name]
 		delete(bs, sa.Session.Name)
@@ -267,6 +271,7 @@ func Compare(a, b *Run) Diff {
 		}
 		for _, ca := range sa.Checks {
 			cpb := cb[ca.Name]
+			delete(cb, ca.Name)
 			if cpb == nil {
 				d.Missing = append(d.Missing, fmt.Sprintf("%s/%s: no checkpoint on %s", sa.Session.Name, ca.Name, b.Target))
 				continue
@@ -299,12 +304,69 @@ func Compare(a, b *Run) Diff {
 				d.Fields = append(d.Fields, fd)
 			}
 		}
+		for name := range cb {
+			d.Missing = append(d.Missing, fmt.Sprintf("%s/%s: no checkpoint on %s", sa.Session.Name, name, a.Target))
+		}
 	}
 	for name := range bs {
 		d.Missing = append(d.Missing, fmt.Sprintf("%s: not run on %s", name, a.Target))
 	}
 	slices.Sort(d.Missing)
 	return d
+}
+
+// failed lists what did not pass in the run.
+// TRLC-LINKS: REQ-DSO-295
+func (r *Run) failed() []string {
+	var out []string
+	add := func(s *Played, format string, a ...any) {
+		out = append(out, fmt.Sprintf("%s on %s: ", s.Session.Name, r.Target)+fmt.Sprintf(format, a...))
+	}
+	for _, s := range r.Sessions {
+		for _, st := range s.Steps {
+			if !st.OK {
+				add(s, "%s: %s", st.Step, st.NA+st.Err)
+			}
+		}
+		for _, c := range s.Checks {
+			if c.Tainted != "" {
+				add(s, "%s not compared: %s", c.Name, c.Tainted)
+			}
+		}
+		for _, o := range s.Outcomes {
+			if !o.OK {
+				add(s, "%s %s %s, got %s", o.Checkpoint, o.Field, o.Expect, o.Got)
+			}
+		}
+		if s.Restored != "" && s.Restored != restoredAll {
+			add(s, "restore: %s", s.Restored)
+		}
+	}
+	return out
+}
+
+// Same is nil when both runs played every session, every step and expectation
+// passed, and every field compared alike; else it counts what did not. A field
+// neither run has, for the same reason, is alike.
+// TRLC-LINKS: REQ-DSO-295
+func (d Diff) Same() error {
+	diff, one := 0, 0
+	for _, f := range d.Fields {
+		switch {
+		case f.Verdict == VerdictDiff:
+			diff++
+		case f.Verdict == VerdictNA && f.A != f.B:
+			one++
+		}
+	}
+	switch {
+	case diff+one+len(d.Missing)+len(d.Failed) > 0:
+		return fmt.Errorf("%s and %s: %d fields differ, %d are on one side only, %d sessions or checkpoints were not compared, %d steps or expectations failed",
+			d.Labels[0], d.Labels[1], diff, one, len(d.Missing), len(d.Failed))
+	case len(d.Fields) == 0:
+		return fmt.Errorf("%s and %s: nothing was compared", d.Labels[0], d.Labels[1])
+	}
+	return nil
 }
 
 // orNone is s, or "ran" when empty.

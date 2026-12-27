@@ -3,7 +3,7 @@
   "about": "Every workspace in turn through the web's workspace switch: its view, its F-keys and the time/div it shows",
   "relays": false,
   "signals": {"C1": {"kind": "square", "hz": 10e6, "vpp": 3.3, "offset": 1.65}},
-  "start": {"rows": {"time.tdiv": "100ns", "trig.level": "1.65V"}},
+  "start": {"rows": {"time.tdiv": "1us", "trig.level": "1.65V"}},
   "steps": [
     {"check": {"name": "scope", "fields": ["workspace", "view", "fkeys", "row.time.tdiv", "lamps"]}},
     {"workspace": "bus"},
