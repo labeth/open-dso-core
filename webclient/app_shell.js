@@ -169,6 +169,8 @@ const _fetch = window.fetch;
 // TRLC-LINKS: REQ-DSO-303
 window.fetch = function (u, o) {
   const api = typeof u === "string" && u.startsWith("/api/");
+  // a page taken over asks nothing more: the scope would refuse it, and be as busy
+  if (api && superseded) return Promise.resolve(new Response('{"ok":false,"error":"another browser has the scope"}', { status: 409, headers: { "Content-Type": "application/json" } }));
   // every request says which page sends it: the scope refuses a page taken over
   // TRLC-LINKS: REQ-DSO-161
   if (api && myEpoch) o = { ...o, headers: { ...(o && o.headers), "X-Dso-Epoch": String(myEpoch) } };

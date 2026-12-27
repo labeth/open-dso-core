@@ -743,6 +743,10 @@ function showSuperseded() {
   o.querySelector("button").focus();
   pageStreamHeld = false;
   if (webdec.worker) { webdec.worker.terminate(); webdec.worker = null; }
+  // and what it plays: SOUND's Listen, a bus's notes and its audio
+  sndClientStop(snd);
+  if (vis.sy) synthStop(vis.sy);
+  visAudioPlay(false);
 }
 
 let pollIdleT = 0; // the frame poll's idle tick (frozen, or a hidden tab)
