@@ -744,10 +744,10 @@ const CUT_RULES = {
   usbls: { head: 1 }, lin: { tail: 1 }, dmx512: { tail: 0.15 },
 };
 
-// cutEdges: what a record's edges make uncertain (n its samples) becomes a
+// cutEdges: what a record's edges make uncertain (samples start up to n) becomes a
 // "gap", so a cut frame claims no bytes (decode/cut.go CutEdges).
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-function cutEdges(r, n) {
+function cutEdges(r, n, start = 0) {
   const c = r && CUT_RULES[r.proto];
   if (!c || !r.ok || !r.spans.length) return r;
   let unit = r.meta && r.meta.spb || 0;
@@ -756,7 +756,7 @@ function cutEdges(r, n) {
     unit = w.length ? w[w.length >> 1] : 0;
   }
   if (!(unit > 0)) return r;
-  let sure = false, end = 0, last = 0;
+  let sure = false, end = start, last = 0;
   const drop = r.spans.map((s, i) => {
     if (i === 0 || s.kind === "sof" || s.kind === "start" || (s.kind === "rw" && r.proto === "swim")) {
       last = i;
