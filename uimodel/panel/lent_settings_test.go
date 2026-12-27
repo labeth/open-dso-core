@@ -67,11 +67,13 @@ func TestTheEndPutsTheSettingsBack(t *testing.T) {
 // the user has them. One that steps a setting to put it back is no job but work,
 // or takes lend: SettingsOwn then answers for it.
 var jobsOfTheUsersSettings = []string{
-	"decode_auto.go autoDecode", // which is work itself
-	"jobs.go func() {",          // work's own
+	"boot.go func() { c.writeBoot(t) }", // writes the next boot's file
+	"decode_auto.go autoDecode",         // which is work itself
+	"jobs.go func() {",                  // work's own
 	"mask.go func() { c.maskBuildRun(gen, n, tol[0], tol[1], ch, st.TrigPosFrac) }",
 	"panel_dispatch.go func() { c.snd.run(stop) }",
 	"save_recall.go func() {", // the screenshot
+	"save_recall.go run",      // writes the setup taken before it began
 	"serial_trigger.go c.syncSerialBus",
 	"spi_timing.go c.syncSerialBus",
 	"superres.go c.srSeeder",
