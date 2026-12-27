@@ -26,8 +26,8 @@ func TestWordsHeaderFlattensInfo(t *testing.T) {
 		ServerMS int64  `json:"serverMS"`
 	}
 	in := info{Session: 3, Proto: "lin<>&"}
-	want, _ := json.Marshal(embedded{info: in, Next: 9, Dropped: 1, Chunks: 2, Lag: 4096, ServerMS: 1700000000000})
-	got, err := json.Marshal(WordsHeader{Info: in, Next: 9, Dropped: 1, Chunks: 2, Lag: 4096, ServerMS: 1700000000000})
+	want, _ := json.Marshal(embedded{info: in, Next: 9, Dropped: 1, Chunks: 2, Lag: 4096, Decoded: 2048, ServerMS: 1700000000000})
+	got, err := json.Marshal(WordsHeader{Info: in, Next: 9, Dropped: 1, Chunks: 2, Lag: 4096, Decoded: 2048, ServerMS: 1700000000000})
 	if err != nil || string(got) != string(want) {
 		t.Fatalf("got %s (%v)\nwant %s", got, err, want)
 	}
