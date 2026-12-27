@@ -69,7 +69,7 @@ func (c *Controller) setDecLayer(id string) error {
 		return fmt.Errorf("%s is a layer of %s: set Protocol first", l.Name, strings.ToUpper(l.Bus))
 	}
 	c.decLayer = id
-	framing := id == "sbus"
+	framing := id == layerSBUS
 	if framing {
 		c.decBaud, c.decParity, c.decInv = 100000, parityEven, true
 	}
@@ -266,6 +266,9 @@ func (c *Controller) detectLayer(res decode.Result, valid int) string {
 	return l.Name + " (" + why + ")"
 }
 
+// layerSBUS is the S.BUS layer's ID.
+const layerSBUS = "sbus"
+
 // sbusHeader is an S.BUS frame's first byte, its frame start for the
 // hardware matcher: the UART matcher on S.BUS's framing fires on it.
 const sbusHeader = 0x0f
@@ -281,8 +284,8 @@ func sbusStart(p engine.SerialParams) bool {
 // its name, the UART framing it runs on after it.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-244
 func (c *Controller) busNameLocked() string {
-	if c.decProto == framecalc.ProtoUART && c.decLayer == "sbus" {
-		return fmt.Sprintf("S.BUS on C%d (UART %d 8E2, idle low)", c.decChA+1, c.decBaud)
+	if c.decProto == framecalc.ProtoUART && c.decLayer == layerSBUS {
+		return fmt.Sprintf("S.BUS on C%d (UART %d %s, idle low)", c.decChA+1, c.decBaud, uartFraming(c.decParity, c.decLayer))
 	}
-	return busName(c.decProto, c.decBaud, c.decChA, c.decChB, c.decCPOL, c.decCPHA)
+	return busName(c.decProto, c.decBaud, c.decChA, c.decChB, c.decCPOL, c.decCPHA, uartFraming(c.decParity, c.decLayer))
 }

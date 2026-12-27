@@ -99,7 +99,10 @@ function bodeStatus(m) { if (m !== undefined) $("bodeStats").textContent = m; }
 function spgStatus(m) { if (m !== undefined) $("spgStats").textContent = m; }
 
 // TRLC-LINKS: REQ-DSO-068
-function spgEnsure() { if (!spg.sg) spg.sg = sgNew(400, 200); return spg.sg; }
+function spgEnsure() {
+  if (!spg.sg) { spg.sg = sgNew(400, 200); spg.sg.floorDb = +$("spgFloor").value || -60; } // chosen before it was first shown
+  return spg.sg;
+}
 
 // SPECTRUM draws its spectrogram and Bode views on the scope canvas itself, so
 // they get the large pane (and maximize) like the FFT. The plot routines take

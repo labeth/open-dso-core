@@ -286,6 +286,7 @@ func (s *sv) release() {
 // TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
 func (c *Controller) snapInto(s *sv) {
 	s.ctl, s.now, s.st, s.hw, s.tdivs, s.nch = c, c.now(), c.eng.Snapshot(), c.hw, c.tdivs, c.nch
+	s.eitherEdge = c.eitherEdge
 	for ch := range s.nch {
 		s.cpd[ch] = math.Float64frombits(c.cpd[ch].Load())
 	}

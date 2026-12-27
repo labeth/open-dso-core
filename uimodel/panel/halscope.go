@@ -714,6 +714,12 @@ func (h halHardware) RollMinTdivS() float64 {
 	return math.Inf(1)
 }
 
+// EitherEdge reports whether the trigger takes both edges of a signal.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-212
+func (h halHardware) EitherEdge() bool {
+	return slices.Contains(hal.ReachableTrigCaps(h.s.b).Nodes[hal.NodeEdge].Slopes, hal.Either)
+}
+
 // SearchSamples is the screen's points a bus search reads.
 // TRLC-LINKS: REQ-DSO-214
 func (halHardware) SearchSamples() int { return 32768 }

@@ -144,6 +144,8 @@ if(typeof document!=="undefined") {
     const out=document.getElementById("precisionFitResult");
     try {
       if(!frame)throw new Error("No capture yet.");
+      const n=+document.getElementById("precisionChannel").value+1;
+      if(!chanShown(n))throw new Error("CH"+n+" is off: switch it on, or fit another channel.");
       let src=frame;
       if(frame.peak_detect||frame.is_env){
         // the display holds min/max pairs: fit a capture of samples instead
@@ -154,6 +156,7 @@ if(typeof document!=="undefined") {
       }
       const ch=+document.getElementById("precisionChannel").value, model=document.getElementById("precisionModel").value;
       const sig=src["c"+(ch+1)], m=frame["m"+(ch+1)];
+      if(!sig||!sig.length)throw new Error("This capture has no samples of CH"+n+".");
       const w=precisionWindow(sig,view.win.a,view.win.b,src.sample_s||src.col_span_s/src.cols,4096), y=w.y, dt=w.dt;
       const fit=model==="periodic"?precisionPeriodicFit(y,dt,m&&m.freq):precisionFitSignal(y,dt,m&&m.freq,model);
       const vpc=frame["vpc"+(ch+1)];

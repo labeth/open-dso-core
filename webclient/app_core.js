@@ -49,7 +49,7 @@ function redraw() {
   if (view.mode === "SPG") { drawSpgMain(); glEndFrame(); return; }   // SPECTRUM's waterfall (app_views.js)
   if (view.mode === "BODE") { drawBodeMain(); glEndFrame(); return; } // SPECTRUM's Bode plot (app_views.js)
   if (view.mode === "XY") { drawXY(); drawCursors(); drawBoxZoom(ctx); glEndFrame(); return; }
-  if (view.mode === "FFT") { drawFFT(); drawCursors(); drawBoxZoom(ctx); glEndFrame(); drawNav(); return; }
+  if (view.mode === "FFT") { drawFFT(); drawBoxZoom(ctx); glEndFrame(); drawNav(); return; }
   if (view.persist && GLR && frame && !frame.is_env) {
     // Afterglow: grid + refs paint on the screen; the live traces accumulate
     // (with per-frame fade) in a GL framebuffer that is then composited over the
@@ -481,10 +481,10 @@ function applyStatus() {
   for (const ch of chans) for (const k of ["bwl", "inv"]) if (st[k + ch] !== undefined) setFromStatus($(k + ch), +st[k + ch]);
   // The strip's trigger caption names the type (and the bytes of an armed serial trigger).
   {
-    const types = ["Edge", "Pulse", "Slope", "Video"];
+    const type = (st.trig && st.trig.type) || ["edge", "pulse", "slope", "video"][st.trig_type || 0] || "edge";
     const serial = !!st.serial_mode && typeof stArmed === "function";
     const pat = serial ? ($("stBytes").value.trim() || "any") : "";
-    const cap = (serial ? "Serial " + pat : types[st.trig_type || 0] || "Edge");
+    const cap = (serial ? "Serial " + pat : trigTypeLabel(type));
     if ($("trigCap").textContent !== cap) $("trigCap").textContent = cap;
   }
   // Sliders read/emit tip-referred volts. Their span and step follow each
@@ -700,6 +700,11 @@ function showSuperseded() {
     document.body.appendChild(o);
   }
   o.style.display = "flex";
+  // nothing behind it takes a key or a pointer, and what the page still asked for ends
+  for (const c of document.body.children) if (c !== o) c.inert = true;
+  o.querySelector("button").focus();
+  pageStreamHeld = false;
+  if (webdec.worker) { webdec.worker.terminate(); webdec.worker = null; }
 }
 
 let pollIdleT = 0; // the frame poll's idle tick (frozen, or a hidden tab)
@@ -983,7 +988,7 @@ function pageStreamLeave() {
   const body = JSON.stringify({ on: false, leave: true });
   try {
     // a beacon outlives the page; a keep-alive fetch where there is none
-    if (!(navigator.sendBeacon && navigator.sendBeacon("/api/stream/page", new Blob([body], { type: "application/json" }))))
+    if (!(navigator.sendBeacon && navigator.sendBeacon("/api/stream/page?epoch=" + myEpoch, new Blob([body], { type: "application/json" }))))
       fetch("/api/stream/page", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body });
   } catch (e) { /* the page is going */ }
 }
@@ -995,6 +1000,7 @@ addEventListener("beforeunload", pageStreamLeave);
 // SCPI): when the scope's sheet changes (its SheetsSeq) the rows are fetched
 // once, so Stack master never writes a stale N over the depth set on the scope.
 let sheetsSeqSeen = -1, sheetsBusy = false;
+let sheetsRows = null; // the rows as last read, by id
 const SHEET_FOLLOW = [["masterN", "cmp.master_depth"], ["streamStops", "bus.stream_trigger"]];
 // TRLC-LINKS: REQ-DSO-211
 async function sheetsFollow() {
@@ -1005,21 +1011,26 @@ async function sheetsFollow() {
     const m = await (await fetch("/api/sheets", within(STATUS_WAIT_MS))).json();
     const rows = {};
     for (const t of m.Tabs || []) for (const r of t.Rows || []) rows[r.ID] = r;
-    for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
-    for (const [id, row] of SKINROWS) skinRow($(id), rows[row]);
-    const fftSrc = rows["view.fft_source"];
-    if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
-    const peaks = rows["view.peaks"];
-    if (peaks && peaks.Value !== undefined && typeof pkCountFollow === "function") pkCountFollow(+peaks.Value); // SPECTRUM's peak count
-    const win = rows["view.fft_window"];
-    if (win && win.Value !== undefined && typeof fftWinFollow === "function") fftWinFollow(+win.Value); // the spectra's window
-    const clock = rows["bus.spi_clock"];
-    if (clock && typeof stShowClock === "function") stShowClock(+clock.Value || 0, clock.Text); // MHz in the field, Auto's rate as its placeholder
+    sheetsShow(sheetsRows = rows);
     // a control the user has hold of kept its own value: asked for again, or a
     // change made on the scope just after one made here never showed
     const ids = SHEET_FOLLOW.concat(SKINROWS).map(([id]) => id).concat("pkCh", "fftN", "fftWin");
     if (!ids.some((id) => $(id) && held($(id)))) sheetsSeqSeen = seq;
   } catch (e) { /* the next status poll tries again */ } finally { sheetsBusy = false; }
+}
+// sheetsShow shows the sheet rows, by id, on their controls.
+// TRLC-LINKS: REQ-DSO-211
+function sheetsShow(rows) {
+  for (const [id, row] of SHEET_FOLLOW) if (rows[row] && rows[row].Value !== undefined) setFromStatus($(id), rows[row].Value);
+  for (const [id, row] of SKINROWS) skinRow($(id), rows[row]);
+  const fftSrc = rows["view.fft_source"];
+  if (fftSrc && fftSrc.Value !== undefined && typeof pkFollow === "function") pkFollow(+fftSrc.Value + 1); // SPECTRUM's channel
+  const peaks = rows["view.peaks"];
+  if (peaks && peaks.Value !== undefined && typeof pkCountFollow === "function") pkCountFollow(+peaks.Value); // SPECTRUM's peak count
+  const win = rows["view.fft_window"];
+  if (win && win.Value !== undefined && typeof fftWinFollow === "function") fftWinFollow(+win.Value); // the spectra's window
+  const clock = rows["bus.spi_clock"];
+  if (clock && typeof stShowClock === "function") stShowClock(+clock.Value || 0, clock.Text); // MHz in the field, Auto's rate as its placeholder
 }
 
 // kickStatus re-polls soon after a control change, so the loading indicator

@@ -167,6 +167,13 @@ function sndSet(part) {
   sndPostSettings(part);
 }
 
+// sndNum sets the setting key from its number field, when it holds a number.
+// TRLC-LINKS: REQ-DSO-274, REQ-DSO-301
+function sndNum(id, name, key) {
+  const v = numTyped(id, name, snd.settings[key]);
+  if (v !== null) sndSet({ [key]: v });
+}
+
 // ---- Listen -----------------------------------------------------------------------
 // sndListen starts or stops playing the stream (a user's click starts audio).
 // TRLC-LINKS: REQ-DSO-265
@@ -452,11 +459,11 @@ function sndRenderTuner() {
     const n = sndNote(snd.hz, set.a4), c = Math.abs(n.cents);
     el.textContent = n.text;
     el.className = c < 2 ? "in" : c < 10 ? "near" : "off";
-    $("sndCents").textContent = (n.cents >= 0 ? "+" : "") + n.cents.toFixed(1) + " c";
+    $("sndCents").textContent = (n.cents >= 0 ? "+" : "") + n.cents.toFixed(1) + " cents";
     $("sndHz").textContent = snd.hz.toFixed(snd.hz >= 1000 ? 1 : 2) + " Hz";
   } else {
     el.textContent = "--"; el.className = "";
-    $("sndCents").textContent = "— c"; $("sndHz").textContent = "no pitch";
+    $("sndCents").textContent = "— cents"; $("sndHz").textContent = "no pitch";
   }
   $("sndTunerSub").textContent = `A4 = ${set.a4} Hz · ${chanName(set.ch + 1)}` + (snd.hz > 0 ? ` · clarity ${snd.clarity.toFixed(2)}` : "");
   const cv = $("sndTunerCv");
@@ -488,7 +495,7 @@ function sndRenderTuner() {
   // the ten-second strip
   const py = sy + sh + 6 * d, ph = H - py - 2 * d;
   g.strokeStyle = ink("card-grid"); g.beginPath(); g.moveTo(0, py + ph / 2); g.lineTo(W, py + ph / 2); g.stroke();
-  g.fillStyle = DIMCOL; g.font = (10 * d) + "px monospace"; g.fillText("pitch, 10 s ±50 c", 4 * d, py + 10 * d);
+  g.fillStyle = DIMCOL; g.font = (10 * d) + "px monospace"; g.fillText("pitch, 10 s ±50 cents", 4 * d, py + 10 * d);
   const t1 = snd.lastT;
   g.strokeStyle = col; g.lineWidth = 1.5 * d; g.beginPath();
   let pen = false;
@@ -602,7 +609,7 @@ function sndRenderView() {
       let span = 5;
       for (const c of cs) if (Number.isFinite(c)) span = Math.max(span, Math.abs(c));
       line(cs, 0, W, (c) => H * 0.75 - (Number.isFinite(c) ? c : 0) / (span * 1.1) * (H / 4 - 4 * d), ink("sr"));
-      g.fillStyle = DIMCOL; g.fillText("±" + span.toFixed(0) + " c", 4 * d, H / 2 + 14 * d);
+      g.fillStyle = DIMCOL; g.fillText("±" + span.toFixed(0) + " cents", 4 * d, H / 2 + 14 * d);
       break;
     }
     case "spec": {
@@ -818,11 +825,11 @@ function sndRenderReadouts() {
     const f = rep.voct_fit || {}, rows = f.Rows || [];
     $("sndVoctBody").innerHTML = rows.map((r) => `<tr><td>${r.V.toFixed(3)} V</td><td>${r.Hz.toFixed(2)}</td><td>${escHTML(r.Note)}</td><td>${(r.ErrCents >= 0 ? "+" : "") + r.ErrCents.toFixed(1)} c</td><td>${(r.ResidCents >= 0 ? "+" : "") + r.ResidCents.toFixed(1)} c</td></tr>`).join("");
     $("sndVoctFit").textContent = f.OK ? `scale ${f.ScaleCents >= 0 ? "+" : ""}${f.ScaleCents.toFixed(1)} c/V · trim the scale by ${f.TrimPct >= 0 ? "+" : ""}${f.TrimPct.toFixed(2)} % · ${f.SpanOctaves.toFixed(2)} octaves` +
-      (rows.length >= 4 ? ` · top against the lower half's fit ${f.HFDevCents >= 0 ? "+" : ""}${f.HFDevCents.toFixed(1)} c` : "") :
+      (rows.length >= 4 ? ` · top against the lower half's fit ${f.HFDevCents >= 0 ? "+" : ""}${f.HFDevCents.toFixed(1)} cents` : "") :
       `CV on ${sndLaneName(1 - sndLaneOf(snd.settings.ch))}, VCO on ${chanName(snd.settings.ch + 1)}: take points at several CVs`;
   } else {
     const pts = rep.drift || [];
-    $("sndDriftSub").textContent = pts.length ? `${Math.round(pts[pts.length - 1].t + 1)} s · now ${pts[pts.length - 1].cents.toFixed(2)} c from the first second (${pts[pts.length - 1].hz.toFixed(3)} Hz)` : "the pitch of the tuned channel, once a second";
+    $("sndDriftSub").textContent = pts.length ? `${Math.round(pts[pts.length - 1].t + 1)} s · now ${pts[pts.length - 1].cents.toFixed(2)} cents from the first second (${pts[pts.length - 1].hz.toFixed(3)} Hz)` : "the pitch of the tuned channel, once a second";
     const cv = $("sndDriftCv");
     if (!fitCanvas(cv)) return;
     const g = glCardCtx(cv, ink("card"));
@@ -836,7 +843,7 @@ function sndRenderReadouts() {
     const tSpan = pts.length ? Math.max(1, pts[pts.length - 1].t - t0) : 1;
     pts.forEach((p, i) => { const x = W * (p.t - t0) / tSpan, y = H / 2 - (p.cents || 0) / (span * 1.1) * (H / 2); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
     g.stroke();
-    g.fillStyle = DIMCOL; g.font = (10 * (window.devicePixelRatio || 1)) + "px monospace"; g.fillText("±" + span.toFixed(1) + " c", 4, 12);
+    g.fillStyle = DIMCOL; g.font = (10 * (window.devicePixelRatio || 1)) + "px monospace"; g.fillText("±" + span.toFixed(1) + " cents", 4, 12);
     glCardEnd(cv);
   }
 }
@@ -967,7 +974,7 @@ function sndWire() {
   // TRLC-LINKS: REQ-DSO-274
   $("sndSlow").onchange = () => sndSet({ slow: $("sndSlow").value === "1" });
   // TRLC-LINKS: REQ-DSO-274
-  $("sndA4").onchange = () => { const v = +$("sndA4").value; if (v >= 400 && v <= 480) sndSet({ a4: v }); else toast("A4 between 400 and 480 Hz", "warn"); };
+  $("sndA4").onchange = () => sndNum("sndA4", "A4", "a4");
   // TRLC-LINKS: REQ-DSO-274
   $("sndRange").onchange = () => sndSet({ range: $("sndRange").value });
   // TRLC-LINKS: REQ-DSO-274
@@ -979,7 +986,7 @@ function sndWire() {
   // TRLC-LINKS: REQ-DSO-274
   $("sndGate").onchange = () => sndSet({ gate: +$("sndGate").value });
   // TRLC-LINKS: REQ-DSO-274
-  $("sndGateV").onchange = () => sndSet({ gate_v: +$("sndGateV").value });
+  $("sndGateV").onchange = () => sndNum("sndGateV", "Trigger level", "gate_v");
   // TRLC-LINKS: REQ-DSO-274
   $("sndEnvCV").onchange = () => sndSet({ env_cv: $("sndEnvCV").value === "1" });
   // TRLC-LINKS: REQ-DSO-274

@@ -353,6 +353,9 @@ function refStore(slot, ev) {
 // question follows what it holds.
 // TRLC-LINKS: REQ-DSO-306, REQ-DSO-203
 function refReview(slot, act, rest, ev) {
+  // from All settings too: the review shows in COMPARE's panel
+  revealControl($("refSave" + slot));
+  if (ws.maxed[ws.cur]) toggleMax(null);
   refPending = slot;
   refAsk = act;
   const r = refs[slot];

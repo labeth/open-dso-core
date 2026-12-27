@@ -21,12 +21,12 @@
   function build(root) {
     root.textContent = "";
     E.note = h("div", { class: "snd-note", text: "--" });
-    E.cents = h("div", { class: "snd-cents", text: "— c" });
+    E.cents = h("div", { class: "snd-cents", text: "— cents" });
     E.hz = h("div", { class: "snd-hz", text: "no pitch" });
     E.needle = h("i", { class: "snd-needle" });
     const scale = h("div", { class: "snd-scale", "aria-hidden": "true" }, E.needle, h("b", { class: "snd-zero" }));
     E.chSeg = h("div", { class: "snd-seg", role: "radiogroup", "aria-label": "Tuned channel" });
-    for (const [v, t] of [[0, "C1"], [1, "C2"]]) {
+    for (const [v, t] of [[0, "CH1"], [1, "CH2"]]) {
       // TRLC-LINKS: REQ-DSO-274
       const b = button({ label: t, cls: "seg-b c" + (v + 1), onTap: () => setCh(v) });
       b.dataset.v = String(v);
@@ -35,14 +35,14 @@
     const tuner = h("section", { class: "snd-card snd-tuner", "aria-label": "Tuner" }, h("div", { class: "snd-row" }, E.note, h("div", {}, E.cents, E.hz)), scale, E.chSeg);
     E.meters = [0, 1].map((ch) => {
       const bar = h("i"), pk = h("b"), val = h("div", { class: "snd-mv" }), clip = h("span", { class: "snd-clip", text: "CLIP", hidden: true });
-      const el = h("div", { class: "snd-meter c" + (ch + 1) }, h("div", { class: "snd-mh" }, h("b", { text: "C" + (ch + 1) }), clip), h("div", { class: "snd-bar" }, bar, pk), val);
+      const el = h("div", { class: "snd-meter c" + (ch + 1) }, h("div", { class: "snd-mh" }, h("b", { text: "CH" + (ch + 1) }), clip), h("div", { class: "snd-bar" }, bar, pk), val);
       return { el, bar, pk, val, clip };
     });
     const meters = h("section", { class: "snd-card", "aria-label": "Meters" }, ...E.meters.map((m) => m.el));
     // TRLC-LINKS: REQ-DSO-265
     E.listen = button({ label: "Listen", sub: "tap to play", cls: "primary snd-listen", aria: "Listen", onTap: () => listen(!c.audio.on) });
     E.src = h("div", { class: "snd-seg", role: "radiogroup", "aria-label": "Listen source" });
-    for (const [v, t] of [["c1", "C1"], ["c2", "C2"], ["st", "Stereo"]]) {
+    for (const [v, t] of [["c1", "CH1"], ["c2", "CH2"], ["st", "Stereo"]]) {
       // TRLC-LINKS: REQ-DSO-265
       const b = button({ label: t, cls: "seg-b", onTap: () => { c.audio.src = v; c.audio.filt = null; paintSeg(); } });
       b.dataset.v = v;
@@ -107,11 +107,16 @@
     try { await sndTakeScope(c); } catch (e) { toast("SOUND: " + e.message, "err"); }
   }
 
-  // ctl sends RUN/STOP or SINGLE to the scope.
+  // ctl sends RUN/STOP or SINGLE to the scope; a refusal is told.
   // TRLC-LINKS: REQ-DSO-275
   async function ctl(control, value) {
-    // a press while the one before is unanswered is that press: RUN/STOP twice is none
-    try { await askOnce("sound " + control, () => askPost("/api/set", { control, value })); } catch (e) { toast("SOUND: " + e.message, "err"); }
+    try {
+      // a press while the one before is unanswered is that press: RUN/STOP twice is none
+      await askOnce("sound " + control, async () => {
+        const r = await askPost("/api/set", { control, value }), j = await r.json().catch(() => ({}));
+        if (!r.ok || j.ok === false) throw new Error(j.err || j.error || "the scope did not take it");
+      });
+    } catch (e) { toast("SOUND: " + e.message, "err"); }
     S.pollAt = 0;
   }
 
@@ -172,12 +177,12 @@
         const nt = sndNote(S.hz, set.a4), a = Math.abs(nt.cents);
         E.note.textContent = nt.text;
         E.note.className = "snd-note " + (a < 2 ? "in" : a < 10 ? "near" : "off");
-        E.cents.textContent = (nt.cents >= 0 ? "+" : "") + nt.cents.toFixed(1) + " c";
+        E.cents.textContent = (nt.cents >= 0 ? "+" : "") + nt.cents.toFixed(1) + " cents";
         E.hz.textContent = S.hz.toFixed(S.hz >= 1000 ? 1 : 2) + " Hz";
         E.needle.style.left = (50 + Math.max(-50, Math.min(50, nt.cents))).toFixed(1) + "%";
         E.needle.hidden = false;
       } else {
-        E.note.textContent = "--"; E.note.className = "snd-note"; E.cents.textContent = "— c"; E.hz.textContent = "no pitch"; E.needle.hidden = true;
+        E.note.textContent = "--"; E.note.className = "snd-note"; E.cents.textContent = "— cents"; E.hz.textContent = "no pitch"; E.needle.hidden = true;
       }
       const ref = sndPreset(set.ref), unit = ref.id === "dbu" ? "dBu" : ref.id === "dbv" ? "dBV" : "dB";
       for (let ch = 0; ch < 2; ch++) {

@@ -99,6 +99,49 @@ func chanOpts(s *sv) []opt { return allChans[:min(max(s.nch, 1), len(allChans))]
 // rising and falling edge.
 var edgeOpts = []opt{{0, "C1 Rise"}, {1, "C1 Fall"}, {2, "C2 Rise"}, {3, "C2 Fall"}, {4, "C3 Rise"}, {5, "C3 Fall"}, {6, "C4 Rise"}, {7, "C4 Fall"}}
 
+// edgeEither is the source and slope choice of channel 1's both edges; the
+// other channels' follow. Only a scope whose trigger takes them has them.
+const edgeEither = 2 * maxChans
+
+// eitherOpts are edgeOpts with the both edges of the channels, by the number
+// of channels.
+var eitherOpts = func() (o [maxChans + 1][]opt) {
+	for n := range o {
+		o[n] = append(o[n], edgeOpts[:2*n]...)
+		for ch := range n {
+			o[n] = append(o[n], opt{edgeEither + ch, fmt.Sprintf("C%d Either", ch+1)})
+		}
+	}
+	return o
+}()
+
+// edgeOf is the channel and the slope of source and slope choice v: 0 rising,
+// 1 falling, 2 both.
+// TRLC-LINKS: REQ-DSO-212
+func edgeOf(v int) (ch, slope int) {
+	if v >= edgeEither {
+		return v - edgeEither, 2
+	}
+	return v / 2, v & 1
+}
+
+// edgeWith is the choice of channel ch and slope.
+// TRLC-LINKS: REQ-DSO-212
+func edgeWith(ch, slope int) int {
+	if slope == 2 {
+		return edgeEither + ch
+	}
+	return 2*ch + slope
+}
+
+// takesEither reports a trigger type that can wait for both edges, on a scope
+// whose trigger takes them: the ones with a touch screen.
+// TRLC-LINKS: REQ-DSO-011, REQ-DSO-212
+func takesEither(s *sv) bool {
+	t := instrument.TrigType(s.st.TrigType)
+	return s.eitherEdge && s.ui.touch && s.st.SerialMode == 0 && (t == instrument.TrigEdge || t == instrument.TrigNthEdge)
+}
+
 // staticOpts is an options function for a row whose options never change.
 // TRLC-LINKS: REQ-DSO-212
 func staticOpts(o []opt) func(*sv) []opt { return func(*sv) []opt { return o } }
@@ -381,12 +424,28 @@ func trigRows() []*row {
 		help: "Channel the trigger watches and its edge in one choice. Pulse trigger: Rise = positive pulse.",
 		knob: "The Level knob moves the level; its push = 50 % of the signal.",
 		rel:  notSerial, why: "Type other than Serial (Serial uses the BUS lines)",
-		opts: func(s *sv) []opt { return edgeOpts[:2*min(max(s.nch, 1), maxChans)] },
-		get:  func(s *sv) int { return s.chOf(s.st.TrigSource)*2 + b2ic(!s.st.TrigRising) },
+		opts: func(s *sv) []opt {
+			n := min(max(s.nch, 1), maxChans)
+			if takesEither(s) {
+				return eitherOpts[n]
+			}
+			return edgeOpts[:2*n]
+		},
+		get: func(s *sv) int {
+			return edgeWith(s.chOf(s.st.TrigSource), choose(s.st.TrigEither, 2, b2ic(!s.st.TrigRising)))
+		},
 		set: func(c *Controller, v int) error {
-			c.eng.SetTrigSource(c.chOf(v / 2))
-			c.eng.SetTrigSlope(v%2 == 0)
-			return nil
+			ch, slope := edgeOf(v)
+			c.eng.SetTrigSource(c.chOf(ch))
+			if slope != 2 {
+				c.eng.SetTrigSlope(slope == 0)
+				return nil
+			}
+			e, ok := c.eng.(interface{ SetTrigEither() error })
+			if !ok {
+				return errors.New("this scope's trigger takes one edge, rising or falling")
+			}
+			return e.SetTrigEither()
 		},
 	}
 	edge.def = func(c *Controller) error { return edge.set(c, 0) }
@@ -529,10 +588,10 @@ func trigRows() []*row {
 		def:  func(c *Controller) error { return c.editVideo(func() { c.videoStd = 0 }) },
 	}
 	videoLine := numRow("trig.video_line", "Line", "", func(s *sv) float64 { return float64(s.video[1]) },
-		constLim(0, instrument.MaxVideoLine), constStep(1),
+		func(s *sv) (float64, float64) { return 0, float64(instrument.VideoLines(s.video[0])) }, constStep(1),
 		func(c *Controller, v float64) error { return c.editVideo(func() { c.videoLine = int(math.Round(v)) }) },
 		func(v float64) string { return strconv.Itoa(int(math.Round(v))) })
-	videoLine.help, videoLine.rel, videoLine.why = "Video line to trigger on.", isVideo, "Type = Video"
+	videoLine.help, videoLine.rel, videoLine.why = "Video line to trigger on (0: any): up to 625 with PAL, 525 with NTSC.", isVideo, "Type = Video"
 	videoLine.presets = func(*sv) []preset { return []preset{{t: "1", v: 1}, {t: "10", v: 10}, {t: "100", v: 100}} }
 	videoLine.def = func(c *Controller) error { return videoLine.setN(c, 0) }
 	videoSync := &row{
@@ -633,7 +692,7 @@ func chanRows(ch int) []*row {
 		func(s *sv) bool { return s.inv[ch] }, func(c *Controller, on bool) error { return c.setInvert(ch, on) })
 	on := &row{
 		id: p + "on", label: "Channel", kind: wsview.Enum,
-		help: "Show or hide the channel's trace.", knob: "The " + strconv.Itoa(ch+1) + " key opens this tab and switches the channel on.",
+		help: "Show or hide the channel's trace.", knob: "The " + strconv.Itoa(ch+1) + " key switches the channel on or off; its V/DIV push opens this tab.",
 		opts: staticOpts(onOff),
 		get:  func(s *sv) int { return b2ic(s.chDisp[ch]) },
 		set:  func(c *Controller, v int) error { return c.setChanShown(ch, v == 1) },
@@ -668,7 +727,7 @@ func timeRows() []*row {
 		return math.Round(finiteOr(s.st.TrigPosFrac) * 100)
 	}, constLim(0, 100), constStep(1), func(c *Controller, v float64) error { return c.setTrigPos(v / 100) }, fmtPct)
 	pos.help = "Where the trigger sits across the screen (50 % = centre)."
-	pos.knob = "The Position knob in every workspace; its push = centre, always."
+	pos.knob = "The Position knob, its push = centre: everywhere but in SPECTRUM's Sound view and in a menu."
 	pos.presets = func(*sv) []preset {
 		return []preset{{t: "Centre", run: (*Controller).centreTrigger}, {t: "10 %", v: 10}, {t: "90 %", v: 90}}
 	}
@@ -686,7 +745,7 @@ func timeRows() []*row {
 		constLim(-50, 50), constStep(2), func(c *Controller, v float64) error { return c.setZoomOff(v / 100) },
 		func(v float64) string { return fmtPct(math.Round(v*10) / 10) })
 	pan.help = "Move the zoom window along the record (% of the record from the trigger)."
-	pan.knob = "Zoomed: the Position knob; on BUS's next match it moves packet to packet."
+	pan.knob = "Zoomed: the Position knob. In BUS Packets the window follows Adjust to its packet."
 	pan.rel, pan.why = func(s *sv) bool { return s.zoom > 1 }, "Zoom on"
 	pan.presets = func(*sv) []preset { return []preset{{t: "On trigger", v: 0}} }
 	pan.def = func(c *Controller) error { return c.setZoomOff(0) }
@@ -1093,7 +1152,7 @@ func viewRows() []*row {
 	marker := &row{
 		id: "view.marker", label: "Marker", kind: wsview.Action,
 		help: "Put the SPECTRUM marker back on the largest peak, following it (Bode: on the newest point, following the sweep).",
-		knob: "Adjust steps it peak to peak; Position, pushed to fine marker, bin by bin.",
+		knob: "Adjust steps it peak to peak; pushed (fine marker), bin by bin.",
 		rel: func(s *sv) bool {
 			return s.viewMode == viewFFT || s.viewMode == viewSpectrogram || s.viewMode == viewBode
 		},
@@ -1824,10 +1883,10 @@ func busTabRows() []*row {
 		set: func(c *Controller, v int) error { return c.setDecBaud(v) },
 		def: func(c *Controller) error { return c.setDecBaud(115200) },
 	}
-	rate := numRow("bus.bit_rate", "Bit rate", "b/s", func(s *sv) float64 { return float64(s.decBaud) },
+	rate := numRow("bus.bit_rate", "Bit rate", "bit/s", func(s *sv) float64 { return float64(s.decBaud) },
 		constLim(1000, 20e6), constStep(0), func(c *Controller, v float64) error { return c.setDecBaud(int(math.Round(v))) },
-		func(v float64) string { return si(v, "b/s") })
-	rate.help = "Bit rate of Manchester, CAN, MIL-1553, ARINC 429, USB (1.5 or 12 Mb/s) or FlexRay."
+		func(v float64) string { return si(v, "bit/s") })
+	rate.help = "Bit rate of Manchester, CAN, MIL-1553, ARINC 429, USB (1.5 or 12 Mbit/s) or FlexRay."
 	rate.rel, rate.why = func(s *sv) bool { return rateProto(s.decProto) }, "a bit-rate protocol"
 	rate.ladder = func(*sv) []float64 { return bitRates }
 	rate.stepN = func(c *Controller, n int) error {
@@ -1957,7 +2016,7 @@ func busTabRows() []*row {
 func dataRateRow() *row {
 	opts := []opt{{0, labelAuto}}
 	for _, b := range decode.CANDataBauds() {
-		opts = append(opts, opt{b, si(float64(b), "b/s")})
+		opts = append(opts, opt{b, si(float64(b), "bit/s")})
 	}
 	r := &row{
 		id: "bus.data_rate", label: "Data rate", kind: wsview.Enum,
@@ -1968,9 +2027,9 @@ func dataRateRow() *row {
 		long: func(s *sv) string {
 			switch f := s.busFound; {
 			case s.decDataBaud > 0:
-				return si(float64(s.decDataBaud), "b/s")
+				return si(float64(s.decDataBaud), "bit/s")
 			case f.proto == s.decProto && f.baud == s.decBaud && f.dataBaud > 0:
-				return labelAuto + ": " + si(float64(f.dataBaud), "b/s")
+				return labelAuto + ": " + si(float64(f.dataBaud), "bit/s")
 			}
 			return labelAuto
 		},
@@ -1982,6 +2041,11 @@ func dataRateRow() *row {
 			c.syncSerialBus()
 			return nil
 		},
+	}
+	r.parse = func(_ *sv, t string) (int, bool) { // "5M", "5 Mb/s"
+		v, err := parseNumber(t, "bit/s")
+		i := slices.IndexFunc(opts, func(o opt) bool { return o.v > 0 && float64(o.v) == v })
+		return int(v), err == nil && i >= 0
 	}
 	r.def = func(c *Controller) error { return r.set(c, 0) }
 	return r
@@ -2075,7 +2139,7 @@ func streamRows() []*row {
 	streamVal.def = func(c *Controller) error { return streamVal.setN(c, 0) }
 	streamScreen := &row{
 		id: "bus.stream_screen", label: "Stream shows", kind: wsview.Enum,
-		help: "A stopped stream: its record's waveform, or the transcript list (Position, once pushed, scrolls it).",
+		help: "A stopped stream: its record's waveform, or the transcript list (Adjust, once pushed, scrolls it).",
 		knob: "S/DIV push (Zoom) in BUS Stream switches them.",
 		rel:  func(s *sv) bool { return isAuto(s) && s.decMode == decModeStream && s.streamStopped }, why: "a stopped stream",
 		opts: staticOpts([]opt{{0, "Wave"}, {1, "List"}}),
@@ -2168,7 +2232,7 @@ func fileRows() []*row {
 	for n := 1; n <= setupSlots; n++ {
 		rows = append(rows, &row{
 			id: fmt.Sprintf("file.setup%d", n), label: fmt.Sprintf("Setup %2d", n), kind: wsview.Slot, slot: n,
-			help: fmt.Sprintf("Setup memory %d: Save stores every setting and the workspace (over a used slot, Replace asks first); Recall restores them, not a waveform.", n),
+			help: fmt.Sprintf("Setup memory %d: Save stores the workspace and every setting but the colours, the typeface, the screen saver and the mask (over a used slot, Replace asks first). Recall restores them, not a waveform.", n),
 			acts: func(s *sv) []act {
 				return []act{
 					{id: "save", t: choose(s.slotUsed[n], "Replace", "Save"), run: func(c *Controller) error { return c.saveSlotAct(n) }},

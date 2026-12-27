@@ -225,6 +225,41 @@ function watchKeep(cap) {
   }
 }
 
+// copyText puts t on the clipboard and reports whether it is there. Over plain
+// HTTP a page has no clipboard of its own, and what is copied then is a
+// selection, taken in a field that shows wherever the button is.
+// TRLC-LINKS: REQ-DSO-207
+async function copyText(t) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* refused: the other way */ }
+  }
+  const ta = document.createElement("textarea"), back = document.activeElement;
+  ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  let done = false;
+  try { done = document.execCommand("copy"); } catch (e) { /* not copied */ }
+  ta.remove();
+  if (back && back.focus) back.focus({ preventScroll: true });
+  return done;
+}
+// copySay copies t for button b, which says what came of it.
+// TRLC-LINKS: REQ-DSO-207
+async function copySay(b, t) {
+  const done = await copyText(t);
+  b.textContent = done ? "Copied" : "Not copied";
+  if (!done) toast("The browser did not copy the text: select it and press Ctrl+C.", "warn");
+  setTimeout(() => { b.textContent = "Copy"; }, done ? 900 : 2600);
+}
+
+// watchFault is why a /regex/ of the watch rule can match nothing, "" when it is
+// one or a plain text.
+// TRLC-LINKS: REQ-DSO-207
+function watchFault(text) {
+  const m = (text || "").trim();
+  if (!(m.length > 2 && m[0] === "/" && m[m.length - 1] === "/")) return "";
+  try { new RegExp(m.slice(1, -1), "i"); return ""; } catch (e) { return e.message; }
+}
+
 // watchReason returns why a decode matches the watch rule ("" = no match): an
 // error kind (frame-error/parity-error, or NAK) and/or a transcript match of the
 // user string ("/re/" = regex, else case-insensitive substring).
@@ -520,7 +555,7 @@ function decFollowScope() {
   decNewBus(dcfg, s.proto);
   Object.assign(dcfg, s);
   if (d.DecAuto) dcfg.auto = true; // Auto's settings: the threshold tracks the signal, as on the scope
-  if (s.proto === "sent") $("decSentTick").value = $("decSentNibbles").value = 0; // the tick from the SYNC, as the scope decodes it
+  if (s.proto === "sent") { numPut("decSentTick", 0); numPut("decSentNibbles", 0); } // the tick from the SYNC, as the scope decodes it
   syncDecodeControls();
   updateDecodePanel();
   recompute();
@@ -591,7 +626,9 @@ async function decDetect() {
   }
   $("decSda").value = "2"; $("decData").value = "2"; $("decLine").value = "1";
   // TRLC-LINKS: REQ-DSO-207
-  $("decSentTick").onchange = $("decSentNibbles").onchange = () => { recompute(); decPageEdit(); };
+  for (const [id, name] of [["decSentTick", "SENT tick"], ["decSentNibbles", "SENT nibbles"]])
+    // TRLC-LINKS: REQ-DSO-207
+    $(id).onchange = () => { if (numTyped(id, name, undefined, { int: true }) !== null) decPageEdit(); recompute(); };
   $("decDetect").onclick = decDetect;
   // TRLC-LINKS: REQ-DSO-207
   $("decProto").onchange = () => { decNewBus(dcfg, $("decProto").value); dcfg.proto = $("decProto").value; setDetectMsg(""); syncDecodeControls(); updateDecodePanel(); recompute(); decPush("bus.protocol", DEC_SCOPE_PROTOS.indexOf(dcfg.proto)); };
@@ -612,8 +649,8 @@ async function decDetect() {
   $("decThr").onchange = decPageEdit;
   // TRLC-LINKS: REQ-DSO-207
   $("decBaud").onchange = () => {
-    const v = +$("decBaud").value | 0;
-    if (!(v >= 50)) { $("decBaud").value = dcfg.baud; return; } // a rate the scope takes: Auto-detect finds one
+    const v = numTyped("decBaud", "Baud", dcfg.baud, { min: 50, int: true }); // a rate the scope takes: Auto-detect finds one
+    if (v === null) return;
     dcfg.baud = v; recompute(); decPushRate();
   };
   $("decDataBaud").innerHTML = '<option value="0">Auto</option>' + CAN_DATA_BAUDS.slice().sort((a, b) => a - b).map((b) => `<option value="${b}">${+(b / 1e6).toFixed(3)} Mbit/s</option>`).join("");
@@ -623,7 +660,9 @@ async function decDetect() {
   // UART frames carry 5..9 data bits; Manchester words 1..16.
   $("decBits").onchange = () => {
     const manchester = dcfg.proto === "manchester";
-    dcfg.bits = Math.max(manchester ? 1 : 5, Math.min(manchester ? 16 : 9, +$("decBits").value | 0)); recompute(); decPageEdit();
+    const v = numTyped("decBits", "Data bits", dcfg.bits, { min: manchester ? 1 : 5, max: manchester ? 16 : 9, int: true, clamp: true });
+    if (v === null) return;
+    dcfg.bits = v; recompute(); decPageEdit();
   };
   // TRLC-LINKS: REQ-DSO-207
   $("decParity").onchange = () => {
@@ -665,7 +704,9 @@ async function decDetect() {
   // TRLC-LINKS: REQ-DSO-207
   $("decWatchErr").onchange = () => { dcfg.watchErr = $("decWatchErr").checked; };
   // TRLC-LINKS: REQ-DSO-207
-  $("decWatchMatch").oninput = () => { dcfg.watchMatch = $("decWatchMatch").value; };
+  $("decWatchMatch").oninput = () => { dcfg.watchMatch = $("decWatchMatch").value; $("decWatchMatch").setAttribute("aria-invalid", String(!!watchFault(dcfg.watchMatch))); };
+  // TRLC-LINKS: REQ-DSO-207
+  $("decWatchMatch").onchange = () => { const why = watchFault(dcfg.watchMatch); if (why) shellRefuse($("decWatchMatch"), "Watch matches nothing: " + why); };
   $("captureList").addEventListener("click", ev => { const d = ev.target.closest(".cap"); if (d) reviewCapture(dcfg.captures.indexOf(d._cap)); });
   $("capLive").onclick = reviewLive;
   // TRLC-LINKS: REQ-DSO-207
@@ -673,22 +714,9 @@ async function decDetect() {
   // TRLC-LINKS: REQ-DSO-207
   $("capCopy").onclick = () => {
     const t = dcfg.captures.map(c => new Date(c.t).toISOString() + " #" + c.seq + " [" + c.reason + "] " + c.text).join("\n");
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(() => {});
-    else { // plain-HTTP fallback (no navigator.clipboard off https/localhost)
-      const ta = document.createElement("textarea");
-      ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); } catch (e) {}
-      document.body.removeChild(ta);
-    }
-    $("capCopy").textContent = "copied"; setTimeout(() => $("capCopy").textContent = "Copy", 900);
+    copySay($("capCopy"), t);
   };
   // TRLC-LINKS: REQ-DSO-207
-  $("decodeCopy").onclick = () => {
-    const t = $("decodeText").value;
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(() => {});
-    else { $("decodeText").select(); try { document.execCommand("copy"); } catch (e) {} }
-    $("decodeCopy").textContent = "copied"; setTimeout(() => $("decodeCopy").textContent = "Copy", 900);
-  };
+  $("decodeCopy").onclick = () => copySay($("decodeCopy"), $("decodeText").value);
   updateDecodePanel();
 })();

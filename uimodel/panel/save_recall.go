@@ -406,12 +406,8 @@ func (c *Controller) recallSlot(n int) error {
 	said := fmt.Sprintf("Setup %02d recalled%s", n, into)
 	return c.undoableSaid(undoRecall+strconv.Itoa(n), func() string { return said }, again, func() error {
 		off := c.recallStops()
-		err := m.RecallSetup(n)
-		if errors.Is(err, settings.ErrNewer) {
-			return fmt.Errorf("setup %d is of a newer version", n)
-		}
-		if err != nil {
-			return fmt.Errorf("setup %d is empty", n)
+		if err := m.RecallSetup(n); err != nil {
+			return err // empty, damaged, of a newer version or not read: the store says which
 		}
 		if t := off(); t != "" {
 			said += t

@@ -87,6 +87,9 @@
   const lit = (name) => (panel().LampsLit || []).indexOf(name) >= 0;
   // TRLC-LINKS: REQ-DSO-220
   const disp = (t) => RC.pretty(t);
+  // shown is a row's value as it is shown; a match's bytes are data ("C1").
+  // TRLC-LINKS: REQ-DSO-220
+  const shown = (r) => (r.Kind === "bytes" ? r.Text : disp(r.Text));
 
   // TRLC-LINKS: REQ-DSO-220
   function labelFor(id) {
@@ -190,7 +193,7 @@
       if (id) {
         await r.after;
         const x = row(id);
-        if (x) toast(labelFor(id) + ": " + disp(x.Text), "ok");
+        if (x) toast(labelFor(id) + ": " + shown(x), "ok");
       }
       return r;
     });
@@ -465,7 +468,7 @@
       } else {
         const r = row(id);
         if (!r) return;
-        label = labelFor(id); text = disp(r.Text); off = !r.Available;
+        label = labelFor(id); text = shown(r); off = !r.Available;
         el.classList.toggle("pending", !!r.pending);
       }
       if (lbl.textContent !== label) lbl.textContent = label;
@@ -539,17 +542,19 @@
         b.setAttribute("aria-label", labelFor(id) + " clockwise" + (hi ? " to " + disp(hi.text) : ": at the end"));
       });
     } else if (id === "trig.edge") {
-      // the two things people flip: the source (C1/C2) and the slope (rise/fall)
+      // the two things people flip: the source (the next channel) and the slope
       const a = qb({ q: "src" }, "sans"), b = qb({ q: "slope" }, "sans");
       // TRLC-LINKS: REQ-DSO-220
-      press(a, { onTap: () => setRow(id, { value: row(id).Value ^ 2 }) });
+      const flip = (part) => { const o = RC.otherEdge(row(id), part); if (o) setRow(id, { value: o.Value }); };
       // TRLC-LINKS: REQ-DSO-220
-      press(b, { onTap: () => setRow(id, { value: row(id).Value ^ 1 }) });
+      press(a, { onTap: () => flip(1) });
+      // TRLC-LINKS: REQ-DSO-220
+      press(b, { onTap: () => flip(2) });
       q.append(a, b);
       bind(q, () => {
         // TRLC-LINKS: REQ-DSO-220
-        const r = row(id), lab = (v) => ((r.Options || []).find((o) => o.Value === v) || { Text: String(v) }).Text;
-        a.textContent = lab(r.Value ^ 2); b.textContent = lab(r.Value ^ 1);
+        const lab = (part) => (RC.otherEdge(row(id), part) || { Text: "" }).Text;
+        a.textContent = lab(1); b.textContent = lab(2);
         a.setAttribute("aria-label", "Trigger source: " + a.textContent); b.setAttribute("aria-label", "Trigger slope: " + b.textContent);
       });
     } else if (r0.Kind === "enum" && r0.Options.length <= 3 && r0.Options.every((o) => short(o.Text).length <= 6)) {
@@ -830,10 +835,10 @@
     const pre = h("div", { class: "pre" });
     for (const p of r0.Presets || []) {
       // TRLC-LINKS: REQ-DSO-220
-      const pb = button({ label: p, onTap: () => { const from = S.sheet; RN.preset(id, p).then((res) => { if (answer(res).ok) finish(labelFor(id) + ": " + disp(res.text), from); }); } });
+      const pb = button({ label: disp(p), onTap: () => { const from = S.sheet; RN.preset(id, p).then((res) => { if (answer(res).ok) finish(labelFor(id) + ": " + disp(res.text), from); }); } });
       pb.dataset.preset = p;
       pre.appendChild(pb);
-      bind(pb, () => pb.classList.toggle("on", disp(row(id).Text) === disp(p.replace(/\s+/g, ""))));
+      bind(pb, () => pb.classList.toggle("on", shown(row(id)) === disp(p.replace(/\s+/g, ""))));
     }
     // the knob's printed push, where it belongs to this row
     if (id === "time.tdiv") {
@@ -889,7 +894,7 @@
       const r = row(id), lo = RC.turn(r, -1), hi = RC.turn(r, 1);
       lt.textContent = LQ + " " + (lo ? RC.compact(lo.text) : "end");
       rt.textContent = (hi ? RC.compact(hi.text) : "end") + " " + RQ;
-      el.setAttribute("aria-valuetext", disp(r.Text));
+      el.setAttribute("aria-valuetext", shown(r));
     });
     return el;
   }
@@ -926,7 +931,7 @@
     } else {
       [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"], ["-", "0", "."]].forEach((rw, ri) => rw.forEach((k, ci) => add(k, k === "-" ? PM : k, k === "-" ? "op" : "", at(ci + 1, ri + 1))));
       if (units.length >= 3) {
-        units.slice(0, 4).forEach((u, i) => add(u, u, "unit", at(4, 1 + i)));
+        units.slice(0, 4).forEach((u, i) => add(u, u === "us" ? "µs" : u, "unit", at(4, 1 + i)));
         add("back", "Del", "op", at(1, 5));
         add("clear", "Clear", "op", at(2, 5));
         add("enter", "Set", "enter", at(3, 5, 2));
@@ -945,16 +950,16 @@
     function show() {
       const r = row(id);
       if (!buf) {
-        dv.textContent = disp(r.Text); dv.classList.remove("typed");
+        dv.textContent = shown(r); dv.classList.remove("typed");
         dv.classList.toggle("long", dv.textContent.length > 9);
         msg.className = "msg"; msg.textContent = hex ? "Type it in hex (A-F makes it 0x..), then Set" : units.length ? "Type a value and a unit, then Set" : "Type a value, then Set";
         return;
       }
-      dv.textContent = buf; dv.classList.add("typed");
+      dv.textContent = buf.replace(/us$/, "µs"); dv.classList.add("typed");
       dv.classList.toggle("long", buf.length > 9);
       const p = RC.numberHint(r, buf);
       msg.className = "msg " + (p.ok ? "ok" : "err");
-      msg.textContent = p.ok ? "= " + disp(p.text) + (p.note ? " (" + p.note + ")" : "") : p.error;
+      msg.textContent = p.ok ? "= " + disp(p.text) + (p.note ? " (" + p.note + ")" : "") : disp(p.error);
     }
     // TRLC-LINKS: REQ-DSO-220
     function key(k) {
@@ -1102,7 +1107,7 @@
     const typed = () => (mode === "hex" ? buf.trim() : RC.quoteText(txt.value));
     // TRLC-LINKS: REQ-DSO-220
     function show() {
-      const r = row(id), now = disp(r.Text);
+      const r = row(id), now = shown(r);
       if (mode === "hex") { dv.textContent = buf || now; dv.classList.toggle("typed", !!buf); dv.classList.toggle("long", (buf || now).length > 11); }
       else { dv.textContent = txt.value ? '"' + txt.value + '"' : now; dv.classList.toggle("typed", !!txt.value); dv.classList.toggle("long", dv.textContent.length > 11); }
       const t = typed();
@@ -1154,7 +1159,7 @@
       const from = S.sheet, res = await setMatch();
       if (!res.ok) return;
       const a = await RN.set("bus.trigger_on", { value: 1 });
-      if (a.ok) { finish("Serial trigger on " + disp(row(id).Text), from); return; }
+      if (a.ok) { finish("Serial trigger on " + shown(row(id)), from); return; }
       haptic("warn"); err = a.error; show(); toast(a.error, "err");
     }
     // TRLC-LINKS: REQ-DSO-220
@@ -1248,7 +1253,7 @@
         const r = id === "tool" ? null : row(id);
         const b = h("button", { type: "button", class: "cell drill", data: { add: id } },
           h("span", { class: "cl" }, h("b", { text: labelFor(id) }), h("small", { text: r ? tabName(r.tab) + " " + DOT + " " + r.Label.replace(/\s+/g, " ") : "Adjust and Position jobs of " + WS_BY[ws].name })),
-          h("span", { class: "cv", text: r ? disp(r.Text) : "" }));
+          h("span", { class: "cv", text: r ? shown(r) : "" }));
         b.insertAdjacentHTML("beforeend", icon("plus", 18));
         // TRLC-LINKS: REQ-DSO-220
         press(b, { onTap: () => { const now = tilesOf(ws); now.push(id); saveTiles(ws, now); finish("Added " + labelFor(id)); renderHome(true); } });
@@ -1270,7 +1275,7 @@
     box.append(
       h("h3", { text: "Home" }),
       P("Each tile is one setting with its value. Tap the tile to open it: options, or steppers, a drag strip and a keypad with units. The two buttons under the value go one step either way and say where they go; hold one to keep stepping. Right is clockwise, as on the scope's knobs, so for time/div and V/div right goes toward ns and mV."),
-      P("The top two rows are the same in every workspace (Time/div, Trigger level, CH1 and CH2 V/div); the rows below belong to the workspace. Long press a tile (or Edit tiles) to move, remove or add tiles; each workspace keeps its own."),
+      P("The top two rows are the same in every workspace (Time/div, Trigger level, each channel's V/div); the rows below belong to the workspace. Long press a tile (or Edit tiles) to move, remove or add tiles; each workspace keeps its own."),
       h("h3", { text: "Workspaces" }),
       P("The chips at the top of Home switch SCOPE, BUS, SPECTRUM, MEASURE and COMPARE, even while the scope shows a menu: its menu stays as it is. Tap the active chip again for its next view, as its F-key does on the scope; the line under it says which."),
       h("h3", { text: "Menus" }),
@@ -1278,7 +1283,7 @@
       h("h3", { text: "History" }),
       P("Every change of a setting, made here or on the scope (its knobs, keys and menus), newest first, with where it came from. Undo puts the old value back, and the undo is itself a change you can undo. Steps on one setting in a row make one entry. Tap an entry for its details and to go back to before it (a 1 s hold). History is kept on this phone."),
       h("h3", { text: "Keys" }),
-      P("Force, Set to 50 %, Print, the 1 and 2 keys (channel on / off), the knob pushes (level to 50 %, offset to 0 V, trigger to the centre, Zoom), the Adjust and Position jobs, the menu keys (they open the menu here) and Default Setup (hold it for 1 s)."),
+      P("Force, Set to 50 %, Print, the channel keys (channel on / off), the knob pushes (level to 50 %, offset to 0 V, trigger to the centre, Zoom), the Adjust and Position jobs, the menu keys (they open the menu here) and Default Setup (hold it for 1 s)."),
       h("h3", { text: "The phone" }),
       P("The eye keeps the screen on: with a wake lock where the browser has one, else (the scope serves plain HTTP, where browsers have none) with a muted video behind the remote, or, on an iPhone or with Stronger keep-awake in Keys, a video with a silent sound track. The corner button goes fullscreen on Android. An iPhone has no fullscreen for pages: Share, Add to Home Screen opens the remote without browser bars."));
     // TRLC-LINKS: REQ-DSO-220
@@ -1486,11 +1491,11 @@
       el.append(cm, a, b);
       bind(el, () => {
         const r = row(id), lo = RC.turn(r, -1), hi = RC.turn(r, 1);
-        lab.upd(r); val.textContent = disp(r.Text); el.classList.toggle("off", !r.Available);
+        lab.upd(r); val.textContent = shown(r); el.classList.toggle("off", !r.Available);
         a.disabled = !lo; b.disabled = !hi;
         a.setAttribute("aria-label", labelFor(id) + " counter-clockwise" + (lo ? " to " + disp(lo.text) : ": at the end"));
         b.setAttribute("aria-label", labelFor(id) + " clockwise" + (hi ? " to " + disp(hi.text) : ": at the end"));
-        cm.setAttribute("aria-label", labelFor(id) + ": " + disp(r.Text) + " (open)");
+        cm.setAttribute("aria-label", labelFor(id) + ": " + shown(r) + " (open)");
       });
       return el;
     }
@@ -1525,7 +1530,7 @@
     el.insertAdjacentHTML("beforeend", icon("chev", 18));
     // TRLC-LINKS: REQ-DSO-220
     press(el, { onTap: () => openEditor(id), onLong: longPin });
-    bind(el, () => { const r = row(id); lab.upd(r); val.textContent = disp(r.Text); el.classList.toggle("off", !r.Available); el.setAttribute("aria-label", labelFor(id) + ": " + disp(r.Text) + " (open)"); });
+    bind(el, () => { const r = row(id); lab.upd(r); val.textContent = shown(r); el.classList.toggle("off", !r.Available); el.setAttribute("aria-label", labelFor(id) + ": " + shown(r) + " (open)"); });
     return el;
   }
 
@@ -1545,17 +1550,17 @@
     return e.src === "phone" ? "Settings" : e.src === "remote" ? "On another remote" : "On the scope";
   }
   // TRLC-LINKS: REQ-DSO-220
-  const nd = (t) => RC.pretty(String(t == null ? "" : t)).replace(/\s*\/div$/, "");
+  const nd = (t, bytes) => (bytes ? String(t) : RC.pretty(t)).replace(/\s*\/div$/, "");
   // TRLC-LINKS: REQ-DSO-220
   function valuesLine(e) {
     const v = h("span", { class: "hv" });
     // TRLC-LINKS: REQ-DSO-220
-    const pair = (a, b) => v.append(nd(a) + " " + ARROW + " ", h("em", { text: nd(b) }));
+    const pair = (a, b, bytes) => v.append(nd(a, bytes) + " " + ARROW + " ", h("em", { text: nd(b, bytes) }));
     // TRLC-LINKS: REQ-DSO-220
     const more = (n) => (n ? " " + DOT + " " + n + (n === 1 ? " setting" : " settings") : "");
     if (e.ws) { pair(WS_BY[e.ws.from] ? WS_BY[e.ws.from].name : e.ws.from, WS_BY[e.ws.to] ? WS_BY[e.ws.to].name : e.ws.to); v.append(more(e.rows.length)); }
-    else if (e.rows.length === 1 || e.primary) { pair(e.rows[0].old.text, e.rows[0].neu.text); if (e.rows.length > 1) v.append(" " + DOT + " +" + (e.rows.length - 1)); }
-    else if (e.rows.length) v.append(e.rows.length + " settings: " + e.rows.slice(0, 3).map((r) => r.label + " " + nd(r.neu.text)).join(", "));
+    else if (e.rows.length === 1 || e.primary) { pair(e.rows[0].old.text, e.rows[0].neu.text, e.rows[0].kind === "bytes"); if (e.rows.length > 1) v.append(" " + DOT + " +" + (e.rows.length - 1)); }
+    else if (e.rows.length) v.append(e.rows.length + " settings: " + e.rows.slice(0, 3).map((r) => r.label + " " + nd(r.neu.text, r.kind === "bytes")).join(", "));
     else v.append(e.kind === "action" ? "done (no setting changed)" : "—");
     return v;
   }
@@ -1627,15 +1632,15 @@
       RC.ago(Date.now() - e.t) + (e.n > 1 ? " " + DOT + " " + e.n + " steps in a row" : "") + (e.undone ? " " + DOT + " undone" : "") }));
     const list = h("div", { class: "list" });
     // TRLC-LINKS: REQ-DSO-220
-    const line = (name, a, b, id) => {
+    const line = (name, a, b, id, bytes) => {
       const el = h(id ? "button" : "div", { type: id ? "button" : null, class: "cell hrow" + (id ? " drill" : "") },
-        h("span", { class: "cl" }, h("b", { text: name }), h("small", { text: nd(a) + " " + ARROW + " " + nd(b) })));
+        h("span", { class: "cl" }, h("b", { text: name }), h("small", { text: nd(a, bytes) + " " + ARROW + " " + nd(b, bytes) })));
       // TRLC-LINKS: REQ-DSO-220
       if (id) { el.insertAdjacentHTML("beforeend", icon("chev", 18)); press(el, { onTap: () => openEditor(id) }); }
       return el;
     };
     if (e.ws) list.appendChild(line("Workspace", (WS_BY[e.ws.from] || {}).name || e.ws.from, (WS_BY[e.ws.to] || {}).name || e.ws.to, null));
-    for (const r of e.rows) list.appendChild(line(r.tab + " " + DOT + " " + r.label, r.old.text, r.neu.text, r.kind === "slot" || !row(r.id) ? null : r.id));
+    for (const r of e.rows) list.appendChild(line(r.tab + " " + DOT + " " + r.label, r.old.text, r.neu.text, r.kind === "slot" || !row(r.id) ? null : r.id, r.kind === "bytes"));
     if (!e.rows.length && !e.ws) list.appendChild(h("p", { class: "sub", text: "No setting changed." }));
     box.appendChild(list);
     const acts = h("div", { class: "k1" });
@@ -1674,13 +1679,13 @@
     const v2 = key("ch2", "2", "CH2 on / off", () => pressKey("ch2"));
     const v3 = key("ch3", "3", "CH3 on / off", () => pressKey("ch3"));
     const v4 = key("ch4", "4", "CH4 on / off", () => pressKey("ch4"));
+    const posB = [1, 2, 3, 4].map((n) => key("ch" + n + "pospush", "CH" + n + " Position", "Zero: 0 V", () => pressKey("ch" + n + "pospush", "CH" + n + " Position push: 0 V")));
     const zoomB = key("tdivpush", "S/DIV push", "Zoom", () => pressKey("tdivpush"));
     const hposB = key("horizpospush", "Position push", "centre", () => pressKey("horizpospush", "", true));
     group("Trigger", "k3", [key("force", "Force", "trigger now", () => pressKey("force")),
       key("set50", "Set to 50 %", "level", () => pressKey("set50", "Set to 50 %")),
       key("triglvlpush", "Level push", "50 %", () => pressKey("triglvlpush"))]);
-    group("Vertical", "k2", [v1, v2, v3, v4, key("ch1pospush", "CH1 Position", "Zero: 0 V", () => pressKey("ch1pospush", "CH1 Position push: 0 V")),
-      key("ch2pospush", "CH2 Position", "Zero: 0 V", () => pressKey("ch2pospush", "CH2 Position push: 0 V"))]);
+    group("Vertical", "k2", [v1, v2, v3, v4, ...posB]);
     group("Horizontal", "k2", [zoomB, hposB]);
     // TRLC-LINKS: REQ-DSO-220
     const helpB = button({ label: "Help", sub: "this remote", onTap: () => openHelp() });
@@ -1716,7 +1721,7 @@
       hposB.setSub(scopeMenu() ? "waits: scope menu open" : cap(t.position.push || "centre"));
       hposB.disabled = scopeMenu();
       const z = row("time.zoom");
-      for (const [ch, k] of [[3, v3], [4, v4], [3, mk.find((b) => b.dataset.k === "menu:ch3")], [4, mk.find((b) => b.dataset.k === "menu:ch4")]]) k.hidden = !row("ch" + ch + ".vdiv");
+      for (const [ch, k] of [[3, v3], [4, v4], [3, posB[2]], [4, posB[3]], [3, mk.find((b) => b.dataset.k === "menu:ch3")], [4, mk.find((b) => b.dataset.k === "menu:ch4")]]) k.hidden = !row("ch" + ch + ".vdiv");
       zoomB.setSub("Zoom: " + (!z || z.Value === 1 ? "off" : z.Text));
       const wk = Wake.state(), fs = Full.state(), st = Wake.strong();
       awk.setAttribute("aria-checked", wk.on ? "true" : "false");

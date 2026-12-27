@@ -37,9 +37,6 @@ const (
 	MaxLevelFrac = .95
 )
 
-// MaxVideoLine is the last line a video trigger may name (PAL's; 0: any).
-const MaxVideoLine = 625
-
 // ClampFrac clamps a level fraction to [MinLevelFrac, MaxLevelFrac].
 // TRLC-LINKS: REQ-DSO-011
 func ClampFrac(f float64) float64 {

@@ -120,7 +120,7 @@ $("refSaveA").onclick = () => saveRef("A");
 // TRLC-LINKS: REQ-DSO-203
 $("refSaveB").onclick = () => saveRef("B");
 // TRLC-LINKS: REQ-DSO-204
-$("holdoff").onchange = () => send("holdoff", +$("holdoff").value);
+$("holdoff").onchange = () => { const v = numTyped("holdoff", "Holdoff", st && st.holdoff_s); if (v !== null) send("holdoff", v); };
 
 // sendChan sets channel n's control (WEB-API-DESIGN §2.5): {control, ch,
 // value} with ch the channel's index (C3 is 2) and the control's unit — vdiv
@@ -257,6 +257,12 @@ for (const n of [1, 2]) wireChannel(n);
 $("lvl").oninput = () => { lvlDragging = true; $("lvlv").textContent = eng(+$("lvl").value, "V"); };
 // TRLC-LINKS: REQ-DSO-204
 $("lvl").onchange = () => { lvlDragging = false; sendTrigLevel(+$("lvl").value); };
+// A slider brought back to where it began has no change event: let go, it
+// follows the scope again. After the events of the release itself, so that one
+// that did change is sent first.
+for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => {
+  if (lvlDragging || offDragging) setTimeout(() => { if (!mk) lvlDragging = offDragging = false; }, 0); // not a badge still held (app_shell.js)
+}, true);
 
 // TRLC-LINKS: REQ-DSO-204
 $("ttype").onchange = () => { send("trigtype", +$("ttype").value); if (st) { st.trig_type = +$("ttype").value; st.serial_mode = 0; } updateQualRow(); };
@@ -569,6 +575,8 @@ function updateTriggerQualifiers(q) {
     's-lo': q.slope_lo * 100, 's-hi': q.slope_hi * 100, 's-min': q.slope_min_ns / 1000, 's-max': q.slope_max_ns / 1000, 's-cond': q.slope_cond,
     'v-std': q.video_std, 'v-line': q.video_line, 'v-neg': q.video_neg == null ? NaN : +q.video_neg,
   };
+  Object.assign(qualWas, values);
+  $("v-line").max = q.video_std === 1 ? 525 : 625;
   for (const [id, value] of Object.entries(values)) {
     const el = $(id);
     // written only when it differs (loosely: the input reads back a string):

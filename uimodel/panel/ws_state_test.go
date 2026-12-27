@@ -3,7 +3,7 @@
 package panel
 
 import (
-	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -531,6 +531,7 @@ func TestBusEntryDetectsAndStaysDecoding(t *testing.T) {
 type memSlots struct {
 	saved map[int]bool
 	rec   []int
+	bad   error // why no recall works
 }
 
 // TRLC-LINKS: REQ-DSO-214
@@ -543,8 +544,11 @@ func (m *memSlots) PeekSetup(n int) (settings.Settings, bool) {
 
 // TRLC-LINKS: REQ-DSO-214
 func (m *memSlots) RecallSetup(n int) error {
+	if m.bad != nil {
+		return m.bad
+	}
 	if !m.saved[n] {
-		return errors.New("empty")
+		return fmt.Errorf("setup %d is empty", n)
 	}
 	m.rec = append(m.rec, n)
 	return nil

@@ -2130,7 +2130,7 @@ requirements:
 - id: REQ-DSO-161
   title: Web hosting routing and client epoch
   text: The instrument shall expose its default web assets and API routes and provide a client epoch claim checked
-    by frame requests.
+    by every request of a page, so that a page another browser took over neither reads nor changes the scope.
   status: implemented
   realizes:
   - CAP-DSO-WEB-UI
@@ -5211,8 +5211,9 @@ requirements:
   title: One pending action per control
   text: The instrument shall allow its web page one pending request per control, send one request per activation
     while a reply is pending, show the pending value apart from the confirmed one, restore the confirmed value and
-    show the scope's reason beside the control when the scope refuses a change, and read the scope's status again
-    before offering a retry when an acknowledgement is lost.
+    show the scope's reason beside the control when the scope refuses a change, read the scope's status again
+    before offering a retry when an acknowledgement is lost, and send nothing, say why and show the value of before
+    when a number field is left empty, holds no number or holds one outside its limits.
   status: approved
   realizes:
   - CAP-DSO-WEB-UI

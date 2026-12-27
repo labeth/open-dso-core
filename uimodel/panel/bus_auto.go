@@ -716,7 +716,7 @@ func (c *Controller) serialFrameStart(s *sv) (note, refused string, armed bool) 
 		return "", "", false
 	}
 	p := se.SerialConfig()
-	user := !defaultMatch(p) && (s.decProto != framecalc.ProtoUART || s.decLayer != "sbus" || !sbusStart(p))
+	user := !defaultMatch(p) && (s.decProto != framecalc.ProtoUART || s.decLayer != layerSBUS || !sbusStart(p))
 	msg, ok := c.serialFrameTrigger(s, p)
 	if !ok {
 		return "", "", false
@@ -790,7 +790,7 @@ func (c *Controller) edgeOnBus(s *sv) {
 // match. It returns false for a bus with no frame-start matcher.
 // TRLC-LINKS: REQ-DSO-223, REQ-DSO-013
 func (c *Controller) serialFrameTrigger(s *sv, p engine.SerialParams) (string, bool) {
-	if s.decProto == framecalc.ProtoUART && s.decLayer == "sbus" && (defaultMatch(p) || sbusStart(p)) {
+	if s.decProto == framecalc.ProtoUART && s.decLayer == layerSBUS && (defaultMatch(p) || sbusStart(p)) {
 		p.Bytes, p.Pattern = []int{sbusHeader}, nil
 		c.armSerialWith(p)
 		return "TRIG: S.BUS frame start (0F)", true

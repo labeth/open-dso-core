@@ -5,6 +5,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strconv"
 
@@ -68,19 +69,46 @@ func (s Slots) SetupWriter(n int) func() error {
 // RecallSetup applies the setup stored in slot n; an empty slot is an error.
 // TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
 func (s Slots) RecallSetup(n int) error {
-	st, err := load(s.KV, s.key(n), nil)
-	if errors.Is(err, ErrNewer) {
-		return fmt.Errorf("setup slot %d was %w", n, err)
+	return s.recall(s.key(n), "setup "+strconv.Itoa(n), fmt.Sprintf("setup %d is empty", n))
+}
+
+// recall applies the setup under key, or says why name cannot be: none is the
+// reason where nothing is stored, and only there.
+// TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
+func (s Slots) recall(key, name, none string) error {
+	if s.Apply == nil || s.KV == nil {
+		return errors.New("setup memory unavailable")
+	}
+	raw, err := s.raw(key)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return errors.New(none)
+	case err != nil:
+		return fmt.Errorf("%s could not be read: %w", name, err)
+	}
+	st, err := Parse(raw)
+	if errors.Is(err, ErrNewer) { // it stays as it is for that version
+		return fmt.Errorf("%s was %w", name, err)
 	}
 	if err != nil {
-		return fmt.Errorf("setup slot %d is empty", n)
-	}
-	if s.Apply == nil {
-		return errors.New("setup memory unavailable")
+		keepBad(s.KV, key, raw, func(string, ...any) {})
+		return fmt.Errorf("%s is damaged or of another version: %w", name, err)
 	}
 	st.Screen = Screen{} // the screen saver is the instrument's
 	s.Apply(st)
 	return nil
+}
+
+// raw is what is stored under key, fs.ErrNotExist where nothing is.
+// TRLC-LINKS: REQ-DSO-089
+func (s Slots) raw(key string) ([]byte, error) {
+	if r, ok := s.KV.(reader); ok {
+		return r.Read(key)
+	}
+	if b, ok := s.KV.Get(key); ok {
+		return b, nil
+	}
+	return nil, fs.ErrNotExist
 }
 
 // CurrentSetup is the setup a save would write now (the panel's Save/Recall
@@ -129,17 +157,5 @@ func (s Slots) RecallSetupFile(name string) error {
 	if name != filepath.Base(name) {
 		return errors.New("setup file unavailable")
 	}
-	st, err := load(s.KV, name, nil)
-	if errors.Is(err, ErrNewer) {
-		return fmt.Errorf("setup file %s was %w", name, err)
-	}
-	if err != nil {
-		return fmt.Errorf("no setup file %s", name)
-	}
-	if s.Apply == nil {
-		return errors.New("setup memory unavailable")
-	}
-	st.Screen = Screen{} // the screen saver is the instrument's
-	s.Apply(st)
-	return nil
+	return s.recall(name, "setup file "+name, "no setup file "+name)
 }

@@ -95,7 +95,7 @@ func wantStats(s *State) Stats {
 		CaptureGen: s.CaptureGen, ScaleGen: s.ScaleGen,
 		Running: s.Running, Norm: s.Sweep == hal.NormalSweep || s.Sweep == hal.Single, Single: s.Single,
 		TdivS: s.TimeDivS, DisplayedS: s.TimeDivS, TrigPosFrac: posFrac(*s),
-		TrigRising: s.Trigger.Slope() != hal.Falling, TrigSource: s.Trigger.Source().Index,
+		TrigRising: s.Trigger.Slope() != hal.Falling, TrigEither: s.Trigger.Slope() == hal.Either, TrigSource: s.Trigger.Source().Index,
 		TrigType: int(s.Trigger.running()), TrigQual: s.Qual, HoldoffS: s.Trigger.Active().HoldoffS,
 		AvgCount: s.Averages, EresLen: s.EresLen, MemDepth: s.Depth,
 		AcqMode: acqModeNumber(*s), PrecisionRateHz: s.PrecisionRateHz,
@@ -281,6 +281,13 @@ func (m *Model) SetTrigSlope(rising bool) {
 	})
 }
 
+// SetTrigEither has the running type trigger on both edges, or returns why it
+// cannot.
+// TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
+func (m *Model) SetTrigEither() error {
+	return m.Change(func(s *State) error { return s.Trigger.SetSlope(hal.Either, len(s.Channels)) })
+}
+
 // SetTrigType picks the trigger type by its number (TrigType); out of range
 // is edge. A type the trigger's capabilities do not serve is refused and
 // the type stays (SetTrigCaps); SetTrigTypeOf says why.
@@ -403,14 +410,25 @@ func (m *Model) SetSlopeParams(loFrac, hiFrac, tMinNs, tMaxNs float64, cond int)
 	})
 }
 
+// VideoLines is the lines of a frame of video standard std (0 PAL, 1 NTSC): the
+// last one a trigger can wait for.
+// TRLC-LINKS: REQ-DSO-011
+func VideoLines(std int) int {
+	if std == 1 {
+		return 525
+	}
+	return 625
+}
+
 // SetVideoParams sets the video trigger's standard (0 PAL, 1 NTSC), line
-// (0: every line) and sync polarity as the UI model gives them.
+// (0: every line; at most the standard's last) and sync polarity as the UI
+// model gives them.
 // TRLC-LINKS: REQ-DSO-008, REQ-DSO-011
 func (m *Model) SetVideoParams(std, line int, neg bool) {
 	if std != 1 {
 		std = 0
 	}
-	line = min(max(line, 0), MaxVideoLine)
+	line = min(max(line, 0), VideoLines(std))
 	m.set(func(s *State) {
 		s.Qual.VideoStd, s.Qual.VideoLine, s.Qual.VideoNeg = std, line, neg
 		s.Trigger.Configs[TrigVideo].Placed = true

@@ -55,6 +55,8 @@ const c = {
   // TRLC-LINKS: REQ-DSO-206
   setInterval: f => { tick = f; }};
 c.performance = performance;
+// TRLC-LINKS: REQ-DSO-301
+c.numTyped = (id) => +els[id].value;
 vm.createContext(c);
 vm.runInContext(/function held[^]*?\n}\n/.exec(fs.readFileSync('app_ui.js','utf8'))[0],c);
 c.AbortSignal = AbortSignal; c.STATUS_WAIT_MS = 40; c.WRITE_WAIT_MS = 80;

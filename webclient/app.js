@@ -297,11 +297,31 @@ let autosetBusy = false;
 let autosetDone = Promise.resolve(true);
 let autosetAsked = Promise.resolve(); // the scope has this page's press of Auto
 // TRLC-LINKS: REQ-DSO-023
-const sendPulse = () => sendParams("pulseparams", { lvl: +$("p-lvl").value / 100, min: +$("p-min").value * 1000, max: +$("p-max").value * 1000, cond: +$("p-cond").value });
+const qualWas = {}; // the qualifiers' fields as the scope last told them (updateTriggerQualifiers)
+// qualSend sends a qualifier's group: nums are its number fields, [key, field,
+// name, factor], and nothing goes when one of them holds no number of its own.
+// TRLC-LINKS: REQ-DSO-023, REQ-DSO-301
+function qualSend(control, nums, rest) {
+  const out = {};
+  for (const [key, id, name, k] of nums) {
+    const v = numTyped(id, name, qualWas[id]);
+    if (v === null) return;
+    out[key] = v * k;
+  }
+  sendParams(control, { ...out, ...rest() });
+}
 // TRLC-LINKS: REQ-DSO-023
-const sendSlope = () => sendParams("slopeparams", { lo: +$("s-lo").value / 100, hi: +$("s-hi").value / 100, min: +$("s-min").value * 1000, max: +$("s-max").value * 1000, cond: +$("s-cond").value });
+const sendPulse = () => qualSend("pulseparams", [["lvl", "p-lvl", "Pulse level", 0.01], ["min", "p-min", "Pulse min", 1000], ["max", "p-max", "Pulse max", 1000]], () => ({ cond: +$("p-cond").value }));
 // TRLC-LINKS: REQ-DSO-023
-const sendVideo = () => sendParams("videoparams", { std: +$("v-std").value, line: +$("v-line").value, neg: +$("v-neg").value === 1 });
+const sendSlope = () => qualSend("slopeparams", [["lo", "s-lo", "Slope low", 0.01], ["hi", "s-hi", "Slope high", 0.01], ["min", "s-min", "Slope min", 1000], ["max", "s-max", "Slope max", 1000]], () => ({ cond: +$("s-cond").value }));
+// TRLC-LINKS: REQ-DSO-023
+const sendVideo = () => {
+  // the line stays one the standard chosen has
+  const el = $("v-line"), last = +$("v-std").value === 1 ? 525 : 625;
+  el.max = last;
+  if (numTyped(el, "Video line", qualWas["v-line"], { min: 0, max: last, int: true, clamp: true }) === null) return;
+  qualSend("videoparams", [["line", "v-line", "Video line", 1]], () => ({ std: +$("v-std").value, neg: +$("v-neg").value === 1 }));
+};
 
 // ---- superres: stack-and-crunch (align → lucky → drizzle → stack) ----
 // A dedicated raw long-poll (?raw=1) feeds superres.js while armed — the

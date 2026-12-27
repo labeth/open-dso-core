@@ -366,7 +366,7 @@ func (u *rig) busSettings() (framecalc.DecodeParams, string, string) {
 }
 
 func baudOf(t string) int {
-	t = strings.TrimSuffix(strings.TrimSuffix(t, "b/s"), "Bd")
+	t = strings.TrimSuffix(strings.TrimSuffix(t, "bit/s"), "Bd")
 	mul := 1.0
 	for _, u := range []struct {
 		s string

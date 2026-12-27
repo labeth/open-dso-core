@@ -2274,12 +2274,34 @@ func (c *Controller) fullRateS() float64 {
 // TRLC-LINKS: REQ-DSO-214
 func (c *Controller) fullRateTdiv() float64 { return fullRateTdiv(c.hw, c.tdivs) }
 
-// busName names a decoded bus: "UART 115200 8N1 on C1".
+// uartFraming is how the UART's characters are read: "8N1", "8E1", "8O1", and
+// S.BUS's own "8E2".
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-244
+func uartFraming(parity, layer string) string {
+	switch {
+	case layer == layerSBUS:
+		return "8E2"
+	case parity == parityEven:
+		return "8E1"
+	case parity == parityOdd:
+		return "8O1"
+	}
+	return "8N1"
+}
+
+// busNameNow names the bus that s decodes.
 // TRLC-LINKS: REQ-DSO-214
-func busName(proto, baud, chA, chB int, cpol, cpha bool) string {
+func busNameNow(s *sv) string {
+	return busName(s.decProto, s.decBaud, s.decChA, s.decChB, s.decCPOL, s.decCPHA, uartFraming(s.decParity, s.decLayer))
+}
+
+// busName names a decoded bus: "UART 115200 8N1 on C1"; framing is a UART's
+// (uartFraming).
+// TRLC-LINKS: REQ-DSO-214
+func busName(proto, baud, chA, chB int, cpol, cpha bool, framing string) string {
 	switch proto {
 	case framecalc.ProtoUART:
-		return join("UART ", itoa(baud), " 8N1 on C", itoa(chA+1))
+		return join("UART ", itoa(baud), " ", framing, " on C", itoa(chA+1))
 	case framecalc.ProtoI2C:
 		return join("I2C on C", itoa(chA+1), "/C", itoa(chB+1))
 	case framecalc.ProtoSPI:
@@ -2296,7 +2318,7 @@ func busName(proto, baud, chA, chB int, cpol, cpha bool) string {
 		return join(protoName(proto), " on C", itoa(chA+1))
 	}
 	if rateProto(proto) {
-		return join(protoName(proto), " ", si(float64(baud), "b/s"), " on C", itoa(chA+1))
+		return join(protoName(proto), " ", si(float64(baud), "bit/s"), " on C", itoa(chA+1))
 	}
 	return protoName(proto)
 }
@@ -2591,7 +2613,7 @@ func eyeWhyText(err string, ch int) string {
 	case analysis.EyeShortRecord:
 		return "Under 2 UI on screen: turn S/DIV counter-clockwise"
 	case analysis.EyeUIInconsistent:
-		return "The bit period changed: push Adjust to clear the eye"
+		return "The bit period changed: press F2, then F5 to clear the eye"
 	case analysis.EyeNoLock:
 		return "No bit grid fits the bursts yet"
 	}
@@ -3102,6 +3124,13 @@ func displayCodes(a *anaState, f *sample.Frame, s *sv, ch, lo, n, stride int) []
 func dispVoltsPerCode(s *sv, ch int) float64 {
 	ch = s.chOf(ch)
 	return s.vert[ch].vdiv / s.cpdOf(ch) * s.probe[ch]
+}
+
+// eyeVolts are the volts of displayed code th on channel ch (displayCodes), as
+// a voltage cursor there reads them: coupled, inverted or neither.
+// TRLC-LINKS: REQ-DSO-215, REQ-DSO-217
+func eyeVolts(s *sv, ch int, th float64) float64 {
+	return cursorVoltAt(s, (4-(th-128)/s.cpdOf(ch))/8, ch)
 }
 
 // eyeClear is the Adjust push in the eye: start over, folding again from

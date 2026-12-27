@@ -5,6 +5,9 @@
 // TRLC-LINKS: REQ-DSO-019
 function srStatus(msg) { sr.scopeLine = false; $("srStats").textContent = msg; }
 
+// NO_SAMPLES is why nothing stacks or folds at this time/div.
+const NO_SAMPLES = "the scope records only the lowest and highest of each step here, no waveform to work with: choose a faster time/div, and no peak detect";
+
 const SR_IDLE = "idle — autogate, adjust the markers, then ARM"; // ui.html's #srStats
 
 // srScopeLine shows the scope's own super-res while this page's stacker is
@@ -100,7 +103,7 @@ function srEtsInit(f, fref, dt) {
 // TRLC-LINKS: REQ-DSO-019
 function srEtsIngest(f) {
   const alignSig = srL(f, sr.alignCh);
-  if (!alignSig || f.is_env || f.peak_detect) { srStop("band unsupported for ETS — select a sampled waveform timebase"); return; }
+  if (!alignSig || f.is_env || f.peak_detect) { srStop(NO_SAMPLES); return; }
   const dt = f.sample_s;
   if (!(dt > 0)) { srStop("no sample interval on the raw feed"); return; }
   if (!sr.etsSt) {
@@ -160,11 +163,10 @@ function srEtsUpdateStats(final) {
 // aligns+stacks the rest).
 // TRLC-LINKS: REQ-DSO-019
 function srEvtParseByte(s) {
-  s = (s || "").trim().replace(/^0x/i, "").replace(/^'|'$/g, "");
-  if (s.length === 1 && !/^[0-9a-fA-F]$/.test(s)) return s.charCodeAt(0); // a single non-hex char, e.g. H
-  if (/^[0-9a-fA-F]{1,2}$/.test(s)) return parseInt(s, 16);               // hex byte, e.g. 48
-  if (s.length >= 1) return s.charCodeAt(0);
-  return NaN;
+  s = (s || "").trim().replace(/^'|'$/g, "");
+  const hex = /^(?:0x)?([0-9a-f]{1,2})$/i.exec(s);
+  if (hex) return parseInt(hex[1], 16);             // hex byte, e.g. 48
+  return s.length === 1 ? s.charCodeAt(0) : NaN;    // one character, e.g. H; a longer text is no byte
 }
 
 // srEvtDecode decodes the align channel of a RAW frame and returns the spans of
@@ -182,7 +184,7 @@ function srEvtDecode(sig, sampleS, target) {
 // TRLC-LINKS: REQ-DSO-019
 function srEvtIngest(f) {
   const alignSig = srL(f, sr.alignCh);
-  if (!alignSig || f.is_env || f.peak_detect) { srStop("band unsupported for decode-trig — select a sampled waveform timebase"); return; }
+  if (!alignSig || f.is_env || f.peak_detect) { srStop(NO_SAMPLES); return; }
   const dt = f.sample_s;
   if (!(dt > 0)) { srStop("no sample interval on the raw feed"); return; }
   if (!(sr.evtByte >= 0)) { srStop("decode-trig: enter a target byte (e.g. 48 or H)"); return; }
@@ -237,7 +239,7 @@ function srIngest(f) {
   if (sr.evt) { srEvtIngest(f); return; }
   if (+$("srCh").value !== sr.ch) { srStop("channel changed — stack kept"); return; }
   const sig = srL(f, sr.alignCh);
-  if (!sig || f.is_env || f.peak_detect) { srStop("band became unsupported"); return; }
+  if (!sig || f.is_env || f.peak_detect) { srStop(NO_SAMPLES); return; }
   if (!sr.st) {
     const K = +$("srK").value || 32;
     sr.st = srNew(f.cols, K);
@@ -337,8 +339,9 @@ function srStop(why) {
   }
   $("srArm").textContent = "ARM";
   $("srArm").classList.remove("on");
-  srUpdateStats(true);
-  if (why && sr.st) $("srStats").textContent += " · " + why;
+  const ran = sr.ets ? sr.etsSt && sr.etsSt.frames : sr.st;
+  if (sr.ets) srEtsUpdateStats(true); else srUpdateStats(true);
+  if (why && ran) $("srStats").textContent += " · " + why;
   else if (why) srStatus(why);
 }
 
@@ -434,23 +437,24 @@ function srEvtRestore() {
 $("srArm").onclick = async () => {
   if (sr.armed) { srStop("stopped"); return; }
   if (!st || !["native-fast", "decimated", "sram"].includes(st.band)) {
-    srStatus("unsupported band (" + (st ? st.band : "?") + ") — select a sampled waveform timebase");
+    srStatus(st ? NO_SAMPLES : "no answer from the scope yet");
     return;
   }
   if (typeof srNew !== "function") {
     srStatus("superres script missing");
     return;
   }
+  if (["srStopVal", "srEtsFreq"].some((id) => srNum(id) === null)) return;
   if (typeof ej !== "undefined" && ej.armed) ejStop("stopped — superres armed (one raw consumer)");
   sr.st = null; sr.etsSt = null; sr.etsDetect = null; sr.meta = null; sr.lastSeq = 0; sr.savedWin = null;
   sr.rawWaitAt = 0;
   sr.stopMode = $("srStopMode").value;
-  sr.stopVal = +$("srStopVal").value || 0;
+  sr.stopVal = +$("srStopVal").value;
   sr.lastBits = 0;
   // ETS (free-run clock reconstruction) — a distinct feed path; skip the
   // gate/reference machinery, it folds every free-run frame by measured phase.
   sr.ets = $("srEts").checked;
-  sr.etsF = (parseFloat($("srEtsFreq").value) || 0) * 1e6;
+  sr.etsF = srNum("srEtsFreq") * 1e6;
   sr.evt = $("srEvt").checked && !sr.ets; // decode-triggered byte-event stack (ETS wins if both)
   sr.evtByte = srEvtParseByte($("srEvtByte").value);
   if (sr.ets && st && st.norm) { sr.etsNorm = true; send("norm", 0); } // free-run so every cycle is captured; srStop puts Normal back
@@ -527,8 +531,14 @@ $("srStopMode").onchange = () => {
   const m = $("srStopMode").value, v = $("srStopVal");
   const d = { bits: [4, 0.5], stacks: [500, 50], time: [60, 10] }[m];
   v.disabled = !d;
-  if (d) { v.value = d[0]; v.step = d[1]; }
+  if (d) { numPut("srStopVal", d[0]); v.step = d[1]; }
 };
+// SR_NUMS are the super-res card's number fields; no clock frequency is Auto.
+const SR_NUMS = { srStopVal: ["Stop target"], srEtsFreq: ["ETS clock frequency", { min: 0, blank: 0 }], srFpgaN: ["FPGA records", { int: true }], srFpgaPts: ["FPGA match points", { int: true }] };
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-301
+function srNum(id) { return numTyped(id, SR_NUMS[id][0], undefined, SR_NUMS[id][1]); }
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-301
+for (const id in SR_NUMS) $(id).onchange = () => { srNum(id); };
 
 // Build the synthetic review frame from the current stack into the global
 // `frame`, optionally analog-falloff compensated. Factored out so the BW-comp
@@ -672,7 +682,7 @@ function srApplyPreset(name) {
   $("srKernel").value = p.kernel;
   $("srStopMode").value = p.stopMode;
   if ($("srStopMode").onchange) $("srStopMode").onchange();
-  $("srStopVal").value = p.stopVal;
+  numPut("srStopVal", p.stopVal);
   $("srDither").checked = p.dither;
   $("srComp").checked = sr.comp = p.comp && srChainF3() > 0;
   $("srCompBw").value = p.fbw; sr.compFbw = p.fbw; sr.compSpend = p.spend;
@@ -817,8 +827,9 @@ $("srFpga").onclick = async () => {
   const align = ch === 2 ? 1 : 0;
   const lv = live && srFpgaLevel(align ? live.c2 : live.c1);
   if (!lv) { srStatus("FPGA: need a live frame with signal swing on the align channel"); return; }
-  const K = +$("srK").value || 32, records = Math.max(1, Math.min(1000, +$("srFpgaN").value || 20));
-  const match = $("srFpgaMatch").checked ? { points: Math.max(2, Math.min(1024, +$("srFpgaPts").value || 64)), tolerance: +$("srFpgaTol").value || 0 } : undefined;
+  const K = +$("srK").value || 32, records = srNum("srFpgaN"), points = srNum("srFpgaPts");
+  if (records === null || points === null) return;
+  const match = $("srFpgaMatch").checked ? { points, tolerance: +$("srFpgaTol").value || 0 } : undefined;
   const body = { records, record_words: 65536, match, stack: {
     channel: align, falling: false, level: lv.level, hysteresis: lv.hysteresis,
     pre_samples: FPGA_WINDOW / 2, min_separation: FPGA_WINDOW,

@@ -417,6 +417,8 @@ type Controller struct {
 	slopeCond                            int
 	videoStd, videoLine                  int
 	videoNeg                             bool
+
+	eitherEdge bool // the trigger takes both edges of a signal
 }
 
 // New builds the controller over the engine, the front end, the board's
@@ -460,6 +462,9 @@ func New(eng Engine, fe Analog, lv Levels, hw Hardware, tdivs []float64, startTd
 	}
 	if fe != nil {
 		c.steps = fe.Ladder
+	}
+	if e, ok := hw.(interface{ EitherEdge() bool }); ok {
+		c.eitherEdge = e.EitherEdge()
 	}
 	c.ui.nch = c.nch
 	c.setDefaultLook(design.DefaultLook(0))

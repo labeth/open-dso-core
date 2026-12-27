@@ -152,9 +152,10 @@ function stShowClock(hz, text) {
 // row the LCD and the phone set (empty: Auto).
 // TRLC-LINKS: REQ-DSO-206, REQ-DSO-229
 function stSetClock() {
-  const t = String($("dsClock").value).trim();
-  const hz = t === "" ? 0 : Math.round(+t * 1e6);
-  if (!Number.isFinite(hz) || hz < 0) { stShowClock(stScope ? stScope.spiClockHz : 0); return Promise.resolve(); }
+  const was = stScope && stScope.spiClockHz > 0 ? +(stScope.spiClockHz / 1e6).toPrecision(9) : "";
+  const mhz = numTyped("dsClock", "SPI clock", was, { blank: 0 });
+  if (mhz === null) return Promise.resolve();
+  const hz = Math.round(mhz * 1e6);
   return sheetSet("bus.spi_clock", hz).then(() => stAdopt());
 }
 

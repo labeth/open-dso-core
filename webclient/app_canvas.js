@@ -42,7 +42,7 @@ scope.addEventListener("pointerdown", ev => {
       return;
     }
   }
-  if (view.cursors) {
+  if (view.cursors && view.mode !== "FFT") { // an FFT draws none
     const p = ptToNorm(ev);
     // TRLC-LINKS: REQ-DSO-202
     const near = (a, b) => Math.abs(a - b) < 0.025;
@@ -84,7 +84,7 @@ scope.addEventListener("pointermove", ev => {
   if (srGate.drag) { moveSrGate(ev); return; }
   if (cur.drag) { moveCursor(ev); return; }
   const h = markerHit(pn);    // hover affordance
-  const want = h ? "ns-resize" : (view.cursors ? "crosshair" : "default");
+  const want = h ? "ns-resize" : (view.cursors && view.mode !== "FFT" ? "crosshair" : "default");
   if (scope.style.cursor !== want) scope.style.cursor = want;
 });
 scope.addEventListener("pointerleave", () => {
@@ -139,7 +139,7 @@ nav.addEventListener("pointermove", ev => {
   w.a = na; w.b = na + s;
   scheduleRender();
 });
-nav.addEventListener("pointerup", () => navDrag.active = false);
+for (const ev of ["pointerup", "pointercancel"]) nav.addEventListener(ev, () => navDrag.active = false);
 // the overview by keyboard: arrows pan a tenth of the window (Shift: a whole
 // one), + and - zoom about its middle, Home and Enter reset. Nothing is sent
 // to the scope.
