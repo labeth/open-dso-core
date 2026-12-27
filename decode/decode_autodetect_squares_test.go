@@ -139,3 +139,63 @@ func TestAutodetectNamesARepeatedSPIMessage(t *testing.T) {
 		}
 	}
 }
+
+// Two squares with nothing in common name no bus, on a screen of many periods of
+// the slower or of less than one.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestAutodetectNamesNoBusOnUnrelatedSquares(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	for _, f := range [][2]float64{{7.013e3, 431e3}, {50e3, 1e6}, {9.7e3, 123.4e3}, {1.1e3, 700.3e3}, {31.7e3, 77.9e3}} {
+		for _, screen := range []float64{20e-6, 50e-6, 100e-6, 200e-6, 500e-6, 2e-3} {
+			n := min(25000, int(screen/2e-9))
+			for range 40 {
+				dt := screen / float64(n)
+				c1, c2 := squarePair(f[0], f[1], r.Float64(), dt, n)
+				k := r.IntN(n / 3) // another phase of the first too
+				if res := Autodetect(c1[k:], c2[k:], dt, "hex"); res.OK {
+					t.Errorf("%g and %g Hz on %g s: %q %s", f[0], f[1], screen, res.Proto, res.Src)
+				}
+			}
+		}
+	}
+}
+
+// SPI's clock in bursts of eight bytes, 100 us apart, is no SDQ bus, whether its
+// data is 0x55 bytes or the other line is still.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestAutodetectNamesNoSDQOnAClockInBursts(t *testing.T) {
+	const half, dt = 25, 1e-7                      // 200 kHz
+	for _, gap := range []int{0, half, 3 * half} { // between bytes
+		for _, data := range []int{0x55, 0xaa, -1} {
+			var clk, mosi []uint8
+			put := func(c, d, n int) {
+				for range n {
+					clk, mosi = append(clk, uint8(45+165*c)), append(mosi, uint8(45+165*d))
+				}
+			}
+			for range 8 {
+				put(0, max(data, 0)&1, 500) // the last bit held, then the idle level
+				put(0, 0, 500)
+				for range 8 {
+					for k := range 8 {
+						bit := 0
+						if data >= 0 {
+							bit = data >> (7 - k) & 1
+						}
+						put(0, bit, half)
+						put(1, bit, half)
+					}
+					put(0, max(data, 0)&1, gap)
+				}
+			}
+			put(0, 0, 500)
+			want := protoSPI
+			if data < 0 {
+				want = "off"
+			}
+			if r := Autodetect(clk, mosi, dt, "hex"); r.Proto != want {
+				t.Errorf("data %#x, %d samples between bytes: %q %s %.60s, want %s", data, gap, r.Proto, r.Src, r.Text, want)
+			}
+		}
+	}
+}

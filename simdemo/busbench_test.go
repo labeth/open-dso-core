@@ -87,3 +87,15 @@ func TestAutoInBusOnTheBench(t *testing.T) {
 		}
 	}
 }
+
+// AUTO and Auto-detect give no wrong name on the traffic that once had one, on a
+// board that averages a slow record and on one that picks.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func TestBusTrafficIsNamedRight(t *testing.T) {
+	for _, scope := range []string{"open-sds1000cml", "open-sds800xhd"} {
+		t.Run(scope, func(t *testing.T) {
+			profile, demo := composition(t, scope)
+			demotest.BusTraffic(t, profile, demo, 2)
+		})
+	}
+}

@@ -1394,8 +1394,7 @@ func (c *Controller) findBus(auto AutoSource, wanted func() bool) (decode.Result
 	}
 	entry := c.snap().st.TdivSet()
 	defer c.failed(func() { c.setTdivNearest(entry) }) // no bus found, and the timebase as it was
-	res, sampleS, found, dec := c.detectOn(auto)
-	r, s, ok, at := c.findOn(auto, wanted, res, sampleS, found, dec)
+	r, s, ok, at, dec := c.findConfirmed(auto, wanted)
 	if ok && namedFirst(dec, r, s) && wanted() {
 		c.setTdivNearest(entry)
 		return dec.res, dec.sampleS, true, 0
@@ -1454,6 +1453,114 @@ func (c *Controller) detectPart() (decode.Result, float64, bool) {
 	return res, f.SampleS, res.OK && res.Proto != "" && res.Proto != "off"
 }
 
+// What a name rests on, the weakest first.
+const (
+	evidenceChance = iota // SWD's transfers without two that hold (decode.SWDProven): one message in twelve of another bus's holds one
+	evidenceGuess         // a byte or two, or an SPI clock whose idle level no pause showed
+	evidenceFrames        // the bus's own structure
+	evidenceChecks        // its frames' checks or a handshake (framedFind)
+)
+
+// evidence is what a find rests on.
+// TRLC-LINKS: REQ-DSO-214
+func evidence(res decode.Result) int {
+	switch {
+	case framedFind(res), decode.SWDProven(res):
+		return evidenceChecks
+	case res.Proto == "swd":
+		return evidenceChance
+	case scantFind(res) || res.Proto == "spi" && res.Roles.ModeGuess:
+		return evidenceGuess
+	}
+	return evidenceFrames
+}
+
+// replaces reports that a later look's find r may take the place of an earlier
+// one's: what it rests on is no weaker.
+// TRLC-LINKS: REQ-DSO-214
+func replaces(r, earlier decode.Result) bool { return evidence(r) >= evidence(earlier) }
+
+// findConfirmed is a search for a bus whose find another capture confirms
+// (confirmed), or one more without the name that none did. dec is the first
+// look's decimated record.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func (c *Controller) findConfirmed(auto AutoSource, wanted func() bool) (r decode.Result, s float64, ok bool, at float64, dec look) {
+	entry := c.snap().st.TdivSet()
+	refused := ""
+	for range 2 {
+		src := auto
+		if refused != "" {
+			src = func() (decode.Result, float64, bool) {
+				res, sampleS, found := auto()
+				if found && res.Proto == refused && evidence(res) < evidenceChecks {
+					return decode.Result{}, sampleS, false
+				}
+				return res, sampleS, found
+			}
+		}
+		var res decode.Result
+		var sampleS float64
+		var found bool
+		res, sampleS, found, dec = c.detectOn(src)
+		r, s, ok, at = c.findOn(src, wanted, res, sampleS, found, dec)
+		if !ok || c.confirmed(r, s, src) || !wanted() {
+			return r, s, ok, at, dec
+		}
+		c.logf("panel: bus search: %s withdrawn: no other capture at %s/div reads as it", r.Proto, si(c.snap().st.TdivSet(), "s"))
+		refused = r.Proto
+		c.setTdivNearest(entry)
+	}
+	return decode.Result{}, 0, false, 0, look{}
+}
+
+// confirmLooks is how many more captures may confirm a find.
+const confirmLooks = 3
+
+// confirmed reports that the find r, on a record sampled every sampleS at the
+// timebase set, is a name to give: its frames' checks held, or another capture
+// there reads as the same bus. Captures with the bus's lines still say nothing
+// against frames read (a bus that seldom sends), nor does a scope that takes none, but do not confirm a guess: two
+// squares at 7 and 431 kHz read as SPI on one screen of 100 us, and never again.
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func (c *Controller) confirmed(r decode.Result, sampleS float64, auto AutoSource) bool {
+	how := evidence(r)
+	if how == evidenceChecks || c.waitingForTrigger(c.snap()) {
+		return true
+	}
+	set := c.snap().st.TdivSet()
+	full := c.fullRateS()
+	decimated := !(full > 0) || sampleS > 1.25*full
+	against, came := 0, false
+	seen := c.frameSeq()
+	for range confirmLooks {
+		after := seen
+		accept := func(f *sample.Frame, _ bool) bool {
+			return (f.Seq == 0 || f.Seq > after) && (f.Snapshot.TdivS == 0 || math.Abs(f.Snapshot.TdivS-set) <= 1e-3*set) &&
+				f.SampleS <= 1.5*sampleS
+		}
+		moved := false
+		l := c.detectWith(decimated, true, accept, func() (decode.Result, float64, bool) {
+			c.frameFn(func(f *sample.Frame) {
+				seen, came = max(seen, f.Seq), true
+				for _, ch := range busLines(r) {
+					moved = moved || len(f.Codes8(ch)) >= f.Len() && decode.MedianRun(f.Codes8(ch)[:f.Len()]) > 0
+				}
+			})
+			return auto()
+		}, choose(decimated, decimatedWait, detectWait))
+		if c.searchDropped() || l.found && sameBus(look{found: true, res: r, sampleS: sampleS}, l) {
+			return true
+		}
+		if moved {
+			against++
+		}
+		if !came {
+			break // none comes
+		}
+	}
+	return !came || how > evidenceGuess && against < confirmLooks
+}
+
 // namedFirst reports that the bus the first look named stands over the find
 // (res, on a record sampled every sampleS) of a shorter record: a bus told by
 // its frames (checkedFind, a DMX512 break), read too coarsely to stand alone,
@@ -1502,7 +1609,7 @@ func (c *Controller) findOn(auto AutoSource, wanted func() bool, res decode.Resu
 	// envelope shows a line busy faster than the record (a CAN or USB bus's
 	// bursts, averaged away in the record).
 	slowFirst := !found && dec.resolved && dec.envRun == [maxChans]float64{} && !c.waitingForTrigger(c.snap())
-	if slowFirst {
+	if slowFirst { // nothing found yet to replace
 		if r, s, ok, stepped, _ := c.findSlowBus(auto, wanted, "", 0); ok {
 			return r, s, true, stepped
 		}
@@ -1514,9 +1621,12 @@ func (c *Controller) findOn(auto AutoSource, wanted func() bool, res decode.Resu
 	// 19200 Bd LIN bus read 5 s of them before the slow look named it).
 	slowDone := false
 	if found && fewUART(res) && !scant && !c.waitingForTrigger(c.snap()) {
+		kept := c.snap().st.TdivSet()
 		r, s, ok, stepped, again := c.findSlowBus(auto, wanted, res.Proto, decode.FeatureSamples(res)*sampleS)
-		if ok {
+		if ok && replaces(r, res) {
 			return r, s, true, stepped
+		} else if ok {
+			c.setTdivNearest(kept)
 		}
 		if again {
 			return res, sampleS, true, at
@@ -1534,7 +1644,11 @@ func (c *Controller) findOn(auto AutoSource, wanted func() bool, res decode.Resu
 			return r, s, true, stepped
 		}
 		if ok {
-			res, sampleS, found, at = r, s, true, stepped
+			if found && !replaces(r, res) {
+				c.setTdivNearest(entry)
+			} else {
+				res, sampleS, found, at = r, s, true, stepped
+			}
 		}
 	}
 	return c.findPast(auto, wanted, dec, res, sampleS, found, at, entry, slowFirst, slowDone)
@@ -1560,8 +1674,12 @@ func (c *Controller) findPast(auto AutoSource, wanted func() bool, dec look, res
 		if found {
 			prior = res.Proto
 		}
+		kept := c.snap().st.TdivSet()
 		if r, s, ok, stepped := c.findBetween(c.fullRateTdiv(), max(entry, betweenTdiv), prior, dec, auto, wanted); ok {
-			return r, s, true, stepped
+			if !found || replaces(r, res) {
+				return r, s, true, stepped
+			}
+			c.setTdivNearest(kept)
 		}
 	}
 	// A UART of a few bytes may be a frame of a slow bus built on one (a LIN
@@ -1574,8 +1692,12 @@ func (c *Controller) findPast(auto AutoSource, wanted func() bool, dec look, res
 		if found {
 			prior, priorFeat = res.Proto, decode.FeatureSamples(res)*sampleS
 		}
+		kept := c.snap().st.TdivSet()
 		if r, s, ok, stepped, _ := c.findSlowBus(auto, wanted, prior, priorFeat); ok {
-			return r, s, true, stepped
+			if !found || replaces(r, res) {
+				return r, s, true, stepped
+			}
+			c.setTdivNearest(kept)
 		}
 	}
 	// A bus the decimated record named but did not resolve (an I2C bus at
@@ -2128,6 +2250,9 @@ func (c *Controller) findAtFullRate(full, t float64, first *look, auto AutoSourc
 			// 1 Mbit/s CAN line, few samples a bit): the few bytes do not count
 			c.setTdivNearest(t)
 			return keep(dec.res, dec.sampleS, t)
+		} else if l.found && dense != nil && !replaces(l.res, dense.res) {
+			c.setTdivNearest(denseAt)
+			return keep(dense.res, dense.sampleS, denseAt)
 		} else if l.found && !usbPDRateManchester(l.res) {
 			return keep(l.res, l.sampleS, w)
 		} else if l.found {
@@ -2141,7 +2266,7 @@ func (c *Controller) findAtFullRate(full, t float64, first *look, auto AutoSourc
 	}
 	// a sparse bus: no frame on the short record
 	l := c.detectWith(false, true, at(t), auto, detectWait)
-	if l.found {
+	if l.found && (cut == nil || replaces(l.res, cut.res)) {
 		return keep(l.res, l.sampleS, t)
 	}
 	if cut != nil {

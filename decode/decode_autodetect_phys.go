@@ -70,7 +70,9 @@ func considerPhysLines(codes []uint8, colTimeS float64, format string, t lineTim
 
 // sdqWidths reports a line whose low pulses, but for the breaks, come in SDQ's
 // two widths: a UART at 250 kbit/s (DMX512's slots, cut from their break) has
-// lows of one, two and three of its bits under SDQ's bit time.
+// lows of one, two and three of its bits under SDQ's bit time. The line rests
+// high and recovers for a bit or more after a break: a clock that rests low
+// between its bursts (SPI's, bytes of 0x55 or nothing beside it) goes on at once.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-256
 func sdqWidths(codes []uint8, r Result) bool {
 	if !r.OK {
@@ -79,8 +81,13 @@ func sdqWidths(codes []uint8, r Result) bool {
 	var lows []float64
 	falls, rises := fallsAndRises(samplesIn(codes).slice(r.Thr, true))
 	for k, f := range falls {
-		if d := rises[k] - f; rises[k] >= 0 && d <= 1.2*r.SPB {
+		if rises[k] < 0 {
+			continue
+		}
+		if d := rises[k] - f; d <= 1.2*r.SPB {
 			lows = append(lows, d)
+		} else if k+1 < len(falls) && falls[k+1]-rises[k] < 0.85*r.SPB {
+			return false
 		}
 	}
 	slices.Sort(lows)
