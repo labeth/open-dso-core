@@ -1,6 +1,6 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 "use strict";
-const ds = { id: null, abort: null, events: 0, lost: 0, lines: [], words: 0, reading: false, statusBusy: false };
+const ds = { id: null, abort: null, events: 0, lost: 0, lines: [], words: 0, reading: false, statusBusy: false, saving: false };
 // TRLC-LINKS: REQ-DSO-206
 function dsQuery(id) { return `epoch=${id.epoch}&record=${id.record}`; }
 // TRLC-LINKS: REQ-DSO-206
@@ -217,7 +217,7 @@ async function dsStart() {
     const cfg = dsConfig();
     const response = await dsRequest("/api/decoded/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: cfg.json || JSON.stringify(cfg) }, 2 * ASK_WRITE_MS); // the image, then the arm
     const id = await response.json(); ds.id = id; ds.abort = new AbortController(); ds.events = 0; ds.lost = 0; ds.lines = []; ds.words = 0; ds.reading = true;
-    $("dsEnd").disabled = false; $("dsRaw").disabled = true; $("dsEvents").textContent = "";
+    $("dsEnd").disabled = false; $("dsRaw").disabled = true; $("dsEvents").textContent = ""; $("dsCount").textContent = "0 events · 0 lost";
     dsMessage("Streaming decoded events. Waiting for the trigger."); void dsRead(id, ds.abort);
   } catch (error) { dsMessage(error.message); $("dsStart").disabled = false; }
 }
@@ -232,14 +232,14 @@ async function dsEnd() {
 }
 // TRLC-LINKS: REQ-DSO-206
 async function dsDownload() {
-  const id = ds.id; if (!id) return;
-  $("dsRaw").disabled = true;
+  const id = ds.id; if (!id || ds.saving) return;
+  ds.saving = true; $("dsRaw").disabled = true; // each press reads the whole record on the scope
   try {
     const response = await dsRequest(`/api/decoded/record.bin?${dsQuery(id)}&offset=0&words=${ds.words}`, {}, ASK_FILE_MS);
     const blob = await response.blob(), url = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = url; a.download = `scope-epoch-${id.epoch}-record-${id.record}.bin`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) { dsMessage(error.message); }
-  finally { if (ds.id === id && ds.words) $("dsRaw").disabled = false; }
+  finally { ds.saving = false; if (ds.id === id && ds.words) $("dsRaw").disabled = false; }
 }
 // dsGone resets the page when its session was ended elsewhere: Run, the
 // scope's keys, or no client for two minutes; or by the scope's restart (why).
@@ -257,7 +257,7 @@ async function dsPoll() {
     if (ds.id !== id) return;
     if (m.data_fault) { dsMessage("Acquisition data fault; raw capture is invalid."); $("dsRaw").disabled = true; return; }
     if (m.frozen && m.ready) {
-      ds.words = m.words; $("dsRaw").disabled = false;
+      ds.words = m.words; $("dsRaw").disabled = ds.saving;
       if (ds.reading) dsMessage(`${m.triggered ? "Triggered" : "Stopped"}: ${m.words * m.samples_per_word} samples/channel retained. Download before ending the session.`);
     }
   } catch (error) { if (ds.id === id) { if (/no longer active/.test(error.message)) dsGone(); else dsMessage(error.message); } }
