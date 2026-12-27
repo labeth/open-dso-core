@@ -196,8 +196,7 @@ func (c *Controller) sayReaders() {
 	c.watchMu.Lock()
 	was := c.watch
 	c.watchMu.Unlock()
-	stopped, shown := c.settle()
-	c.settling.Unlock()
+	stopped, shown := c.settledNow()
 	on, _ := c.sampledNow()
 	said := make([]string, 0, maxChans)
 	for ch := range c.nch {
@@ -220,6 +219,14 @@ func (c *Controller) sayReaders() {
 		c.toast(t, readersFor)
 		c.sayWent(t)
 	}
+}
+
+// settledNow is settle, which lets go of settling whatever happens in it: the
+// readers and the channels are brought in step after a fault too.
+// TRLC-LINKS: REQ-DSO-300, REQ-DSO-1101
+func (c *Controller) settledNow() (stopped [maxChans]string, shown [maxChans]chanReader) {
+	defer c.settling.Unlock()
+	return c.settle()
 }
 
 // settle brings the panel's readers and the channels sampled in step: a
