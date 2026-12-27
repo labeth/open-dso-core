@@ -784,7 +784,7 @@ func (c *Controller) serialRefusal() string {
 			return ""
 		case refused && !engine.Waiting(why):
 			return why
-		case waits.out(), c.searchDropped():
+		case !st.Running, waits.out(), c.searchDropped(): // a stopped board gives its word once it runs
 			return ""
 		}
 		time.Sleep(50 * time.Millisecond)
