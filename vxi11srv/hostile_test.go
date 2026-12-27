@@ -300,7 +300,7 @@ func TestAnswersBeforeTheLastLineAreBounded(t *testing.T) {
 	s := &Server{nextLID: 1, h: func([]byte) []byte { calls++; return make([]byte, maxPending+1) }}
 	cn := &conn{srv: s, lid: 7}
 	s.linkOwner = cn
-	args := putOpaque(putU32(putU32(putU32(putU32(nil, 7), 0), 0), flagEND), []byte("Q?\nQ?"))
+	args := putOpaque(putU32(putU32(putU32(putU32(nil, 7), 0), 0), flagEND), []byte("Q?\nQ?")) //nolint:dupword // queries in a row
 	r := cn.dispatch(procDeviceWrite, &xdr{b: args})
 	if binary.BigEndian.Uint32(r) != errIO || len(cn.pending) != 0 || calls != 1 {
 		t.Errorf("err=%d, %d queries run, %d bytes kept", binary.BigEndian.Uint32(r), calls, len(cn.pending))
