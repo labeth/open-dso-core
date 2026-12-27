@@ -255,9 +255,12 @@ func (c *Controller) resyncInto(st *instrument.Stats) (vdiv [maxChans]float64, o
 
 // dispatch turns knob name dir (+1 clockwise) by steps detents. Every
 // detent counts: a read that came late carries several, and a list, a
-// ladder or a tab moves as many places as the knob clicked.
+// ladder or a tab moves as many places as the knob clicked. It is where every
+// turn comes in, the panel's, a page's and a remote's, so the count is bounded
+// here.
 // TRLC-LINKS: REQ-DSO-135
 func (c *Controller) dispatch(name string, dir, steps int) {
+	steps = clampInt(steps, 1, maxKnobSteps)
 	if !c.hasKey(name) {
 		return
 	}
@@ -306,6 +309,11 @@ func (c *Controller) dispatch(name string, dir, steps int) {
 		c.positionTurn(dir, steps)
 	}
 }
+
+// maxKnobSteps bounds a knob's turn: more steps than any knob's range (65535
+// trigger codes at a code a step), and few enough that the steps times a
+// step's size cannot overflow.
+const maxKnobSteps = 1 << 16
 
 // panelOffsetStepDiv is the position knob's step in displayed divisions.
 const panelOffsetStepDiv = 0.2

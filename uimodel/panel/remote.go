@@ -958,15 +958,10 @@ func (c *Controller) RemoteKnob(name string, dir, steps int, nomenu bool) SetRes
 			return SetResult{Row: name, Error: why}
 		}
 		c.resync()
-		c.dispatch(name, dir, min(max(steps, 1), maxRemoteSteps))
+		c.dispatch(name, dir, steps)
 		return SetResult{OK: true, Row: name}
 	})
 }
-
-// maxRemoteSteps bounds a remote's knob turn: more steps than any knob's
-// range (65535 trigger codes at a code a step), and few enough that the
-// steps times a step's size cannot overflow.
-const maxRemoteSteps = 1 << 16
 
 // adjustOpensMenu: the Adjust push opens a menu on the LCD in this
 // workspace: BUS's the byte picker while it decodes packets.
