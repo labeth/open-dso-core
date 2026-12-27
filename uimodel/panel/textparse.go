@@ -220,7 +220,7 @@ func parseMatchText(text string) ([]string, error) {
 	if len(toks) > kbMaxTokens {
 		return nil, fmt.Errorf("%d bytes: %d at most", len(toks), kbMaxTokens)
 	}
-	if _, _, err := compileTokens(toks); err != nil {
+	if _, _, err := compileTokens(toks, 0xffff); err != nil {
 		return nil, err
 	}
 	return toks, nil

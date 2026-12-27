@@ -10,6 +10,7 @@ import (
 	"github.com/labeth/open-dso-core/analysis"
 	"github.com/labeth/open-dso-core/decode"
 	"github.com/labeth/open-dso-core/design"
+	"github.com/labeth/open-dso-core/engine"
 	"github.com/labeth/open-dso-core/framecalc"
 	"github.com/labeth/open-dso-core/settings"
 	"github.com/labeth/open-dso-core/uimodel/wsview"
@@ -161,14 +162,13 @@ func (c *Controller) restoreSerial(s settings.Serial) {
 		c.logf("settings: serial match %q: %v - any byte", s.Match, err)
 		toks = nil
 	}
-	b, pat, err := compileTokens(toks)
-	if err != nil {
-		b, pat = nil, nil
+	p := c.serialBus(se.SerialConfig())
+	if p.Bytes, p.Pattern, err = compileTokens(toks, engine.TokenMask(p)); err != nil {
+		c.logf("settings: serial match %q: %v - any byte", s.Match, err)
+		p.Bytes, p.Pattern = nil, nil
 	}
-	p := se.SerialConfig()
-	p.Bytes, p.Pattern = b, pat
 	p.Addr, p.RW = clampInt(s.Addr, -1, 127), clampInt(s.RW, 0, 2)
-	se.SetSerialParams(c.serialBus(p))
+	se.SetSerialParams(p)
 	if st := c.eng.Snapshot(); s.Armed && st.SerialMode == 0 {
 		if err := c.armSerial(); err != nil {
 			c.logf("settings: serial trigger not re-armed: %v", err)

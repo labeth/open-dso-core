@@ -39,8 +39,7 @@ function stParsePattern(s, maxValue = 255) {
   }
   return plain ? { bytes: pattern.map(p => p.value), pattern: [] } : { bytes: [], pattern };
 }
-// stUnitMask covers one unit of protocol P with words of so many bits (Go UnitMask;
-// a UART's, which that one takes as bytes, have their ninth bit here).
+// stUnitMask covers one unit of protocol P with words of so many bits (Go UnitMask).
 // TRLC-LINKS: REQ-DSO-206
 function stUnitMask(P, bits) {
   if (P === 1 || P === 4) return 2 ** (bits > 0 && bits <= 16 ? bits : 8) - 1;

@@ -94,7 +94,7 @@ func TestFrameStartPatterns(t *testing.T) {
 		if !defaultMatch(engine.SerialParams{Bytes: b, Pattern: p}) {
 			t.Fatalf("%s: its own frame-start match reads as the user's", protoName(proto))
 		}
-		bb, pp, err := compileTokens(tokensOf(engine.SerialParams{Bytes: b, Pattern: p}))
+		bb, pp, err := compileTokens(tokensOf(engine.SerialParams{Bytes: b, Pattern: p}), 0xff)
 		if err != nil || len(bb) != len(b) || len(pp) != len(p) {
 			t.Fatalf("%s: the tokens do not read back: %v %v %v", protoName(proto), bb, pp, err)
 		}
@@ -103,7 +103,7 @@ func TestFrameStartPatterns(t *testing.T) {
 		t.Fatal("UART's matcher fires on every character: no frame start")
 	}
 	for _, toks := range [][]string{{"AA"}, {"55", "??"}, {"SOF", "12"}, {"SOF", "ERR"}, {"SOF", "??", "34"}, {"SOF"}} {
-		b, p, err := compileTokens(toks)
+		b, p, err := compileTokens(toks, 0xff)
 		if err != nil {
 			t.Fatal(err)
 		}

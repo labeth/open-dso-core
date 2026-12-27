@@ -82,7 +82,7 @@ func kbGrid(set, proto int) [][]string {
 func kbTokens(proto int) []string {
 	var out []string
 	for _, t := range []string{"ERR", "SOF", "CMD", "STS"} {
-		_, pat, _ := compileTokens([]string{t})
+		_, pat, _ := compileTokens([]string{t}, 0xff)
 		if t == "STS" && proto != engine.SerMIDI && proto != 0 {
 			continue // any bus takes it, a byte of 80 and up; only MIDI has a name for it
 		}
@@ -124,6 +124,7 @@ type MatchEditorView struct {
 // TRLC-LINKS: REQ-DSO-013
 func tokensOf(p engine.SerialParams) []string {
 	p = engine.SplitUnits(p)
+	unit := engine.TokenMask(p)
 	if len(p.Pattern) == 0 {
 		if len(p.Bytes) == 0 {
 			return nil
@@ -143,8 +144,10 @@ func tokensOf(p engine.SerialParams) []string {
 			out = append(out, "SOF")
 		case e.Mask&engine.MILCommand != 0 && e.Value&engine.MILCommand != 0:
 			out = append(out, "CMD")
-		case e.Mask > 0xff:
-			out = append(out, wideTok(e.Value, e.Mask))
+		case e.Mask == unit:
+			out = append(out, hexUnit(e.Value&unit))
+		case unit > 0xff && e.Mask&unit != 0:
+			out = append(out, wideTok(e.Value, e.Mask, unit))
 		case e.Mask&0xff == 0x80 && e.Value&0x80 != 0:
 			out = append(out, "STS")
 		case e.Mask&0xff == 0:
@@ -169,13 +172,13 @@ func hexUnit(v int) string {
 	return fmt.Sprintf("%X", v)
 }
 
-// wideTok is a unit of more than 8 bits as a token: a digit of each four bits
-// of its mask, ? where the mask has none of them.
+// wideTok is a value within a unit of more than 8 bits as a token: a digit of
+// each four bits of the unit, ? where the mask lacks some of them.
 // TRLC-LINKS: REQ-DSO-013
-func wideTok(v, mask int) string {
-	b := []byte(fmt.Sprintf("%0*X", len(strconv.FormatInt(int64(mask), 16)), v&mask))
+func wideTok(v, mask, unit int) string {
+	b := []byte(fmt.Sprintf("%0*X", len(strconv.FormatInt(int64(unit), 16)), v&mask&unit))
 	for i := range b {
-		if mask>>(4*(len(b)-1-i))&0xf == 0 {
+		if all := unit >> (4 * (len(b) - 1 - i)) & 0xf; mask>>(4*(len(b)-1-i))&all != all {
 			b[i] = '?'
 		}
 	}
@@ -197,8 +200,9 @@ var midiStatus = engine.PatternElem{Kind: 2, Value: 0x80, Mask: 0x80}
 // compileTokens turns editor tokens into the trigger's match, as the web's
 // stParsePattern does: plain hex stays a byte list; any wildcard or error
 // makes a token pattern. A UART's or Manchester's unit has up to four digits.
+// unit covers a token's bits (engine.TokenMask): a digit that is not typed is 0.
 // TRLC-LINKS: REQ-DSO-013
-func compileTokens(toks []string) (bytes []int, pattern []engine.PatternElem, err error) {
+func compileTokens(toks []string, unit int) (bytes []int, pattern []engine.PatternElem, err error) {
 	plain := true
 	for _, t := range toks {
 		switch t {
@@ -218,15 +222,18 @@ func compileTokens(toks []string) (bytes []int, pattern []engine.PatternElem, er
 		if perr != nil {
 			return nil, nil, fmt.Errorf("bad token %q", t)
 		}
-		mask := 0 // the bits of its digits; a lone digit is a byte below 16
+		if int(v)&^unit != 0 {
+			return nil, nil, fmt.Errorf("%s is more than a unit of this bus holds (%X)", t, unit)
+		}
+		mask := 0 // the bits of its digits
 		for _, d := range t {
 			mask <<= 4
 			if d != '?' {
 				mask |= 0xf
 			}
 		}
-		if len(t) == 1 && mask != 0 {
-			mask = 0xff
+		if mask != 0 {
+			mask = (mask | ^(1<<(4*len(t)) - 1)) & unit
 		}
 		if strings.Contains(t, "?") {
 			plain = false
@@ -253,13 +260,11 @@ func (c *Controller) setMatchTokens(toks []string) error {
 	if len(toks) > kbMaxTokens {
 		return fmt.Errorf("%d units: %d at most", len(toks), kbMaxTokens)
 	}
-	b, pat, err := compileTokens(toks)
-	if err != nil {
+	p := c.serialBus(se.SerialConfig())
+	var err error
+	if p.Bytes, p.Pattern, err = compileTokens(toks, engine.TokenMask(p)); err != nil {
 		return err
 	}
-	p := se.SerialConfig()
-	p.Bytes, p.Pattern = b, pat
-	p = c.serialBus(p)
 	if why := engine.SerialRefusal(p); why != "" && c.canArmSerial() {
 		return errors.New(why)
 	}
