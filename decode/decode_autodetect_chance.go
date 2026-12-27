@@ -326,8 +326,7 @@ func swdByChance(r Result, clk, dio *sliced) bool {
 		return true
 	}
 	whole, distinct := swdWholeReads(r), swdDistinctReads(r)
-	reset := slices.ContainsFunc(r.Spans, func(s Span) bool { return s.Text == "LINERESET" })
-	return !reset && whole >= 2 && distinct < 2
+	return !swdLineReset(r) && whole >= 2 && distinct < 2
 }
 
 // plain reports a line that is a square wave, or shows too few edges to be told
@@ -388,12 +387,19 @@ func swdReadsRace(r Result, clk, dio *sliced) bool {
 	return same < words && at > 2*off // all the same: read at the rises, clear of them
 }
 
+// swdLineReset reports an SWD reading with a line reset, fifty ones or more.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func swdLineReset(r Result) bool {
+	return slices.ContainsFunc(r.Spans, func(s Span) bool { return s.Text == "LINERESET" })
+}
+
 // swdParitiesFail reports an SWD reading of which a transfer in four or more fails
-// its data's parity, as half of those read by chance do.
+// its data's parity, as half of those read by chance do. Not beside a line reset:
+// such a probe's target may launch its data late, and the reads fail now and then.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func swdParitiesFail(r Result) bool {
 	bad := r.count(kindParityError)[0]
-	return bad > 0 && 3*bad >= swdWholeReads(r)
+	return bad > 0 && 3*bad >= swdWholeReads(r) && !swdLineReset(r)
 }
 
 // SWDProven reports an SWD reading that nothing but SWD gives: a line reset and

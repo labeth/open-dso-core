@@ -131,7 +131,7 @@ spi        800  1242    0    0
 stepper    cml   480    0    0
 stepper    dl    689    0    0
 stepper    800   672    0    0
-swd        cml   792  151  165
+swd        cml   791  151  165
 swd        dl    799  149  157
 swd        800   998  159  152
 swim       cml   281    0    0
