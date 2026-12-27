@@ -53,4 +53,15 @@ const feed = (r, n, f, dc = 1.6, amp = 0.3) => { const x = tone(n, f, dc, amp); 
   const db = 20 * Math.log10(rms(r.out.slice(-8192)) / rms(x.out.slice(-8192)));
   assert.ok(db < -30, "LP 400 Hz on 4 kHz: " + db.toFixed(1) + " dB");
 }
+// Listening to A-B: a circuit that halves (or doubles) its input and adds
+// nothing is silent, whichever channel its input is on.
+for (const [gain, abIn] of [[0.5, 0], [2, 0], [0.5, 1]]) {
+  const r = rig();
+  r.cl.audio.src = "ab"; r.cl.rate = fs_;
+  const inp = tone(16384, 440, 0, 0.3), out = inp.map((v) => gain * v);
+  c.sndMatchAB(r.cl, c.sndCompareAB(Float64Array.from(inp), Float64Array.from(out), fs_, 440), abIn);
+  for (let k = 0; k < 16; k++) { const a = inp.slice(k * 1024, k * 1024 + 1024), b = out.slice(k * 1024, k * 1024 + 1024); c.sndAudioFeed(r.cl, abIn ? b : a, abIn ? a : b, false); }
+  const left = rms(r.out.slice(-8192));
+  assert.ok(left < 0.003, `gain ${gain}, input on CH${abIn + 1}: ${left} is heard of a circuit that adds nothing`);
+}
 console.log("listen filters ok");

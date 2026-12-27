@@ -44,7 +44,7 @@ function sndClient(wantMarks, who) {
     play: { pos: 0, loop: true, speed: 1, fed: 0, on: false },
     audio: {
       on: false, ctx: null, node: null, src: "c1", mute: false, vol: 0.7, auto: true, gainDB: 0, hp: 0, lp: 0,
-      hz: 0, agc: 1, peak: 0, stat: {}, filt: null, delay: [], abMatch: 1, abDelay: 0, quiet: 0,
+      hz: 0, agc: 1, peak: 0, stat: {}, filt: null, delay: [], abMatch: 1, abDelay: 0, abIn: 0, quiet: 0,
       probe: { recv: [], bursts: [] },
     },
   };
@@ -383,6 +383,18 @@ function sndDC(d, x, fs) {
   }
 }
 
+// sndMatchAB takes the comparison r of the circuit's input on lane abIn with its
+// output on the other into the listening to their difference: match, output over
+// input, is what the input is taken times, and the output's delay in samples.
+// TRLC-LINKS: REQ-DSO-265, REQ-DSO-271
+function sndMatchAB(c, r, abIn) {
+  const a = c.audio;
+  if (a.abIn !== abIn) { a.abIn = abIn; a.delay = []; }
+  if (!r.ok) return;
+  a.abMatch = r.match > 0 ? r.match : 1;
+  a.abDelay = r.delayOK ? Math.max(0, Math.round(r.delayS * c.rate)) : 0;
+}
+
 // sndAudioFeed turns a block into the player's two outputs: the source, the
 // DC blocker, high-pass and low-pass, the gain (auto: the measured peak to a
 // quarter of full scale, held through quiet so noise is not raised), volume
@@ -397,11 +409,11 @@ function sndAudioFeed(c, v1, v2, gap) {
   else if (a.src === "st") { L.set(v1); R.set(v2); }
   else if (a.src === "ab") {
     // The output less the input, matched in gain and delay (A/B's figures).
-    const d = Math.max(0, Math.min(4096, a.abDelay | 0)), line = a.delay;
+    const d = Math.max(0, Math.min(4096, a.abDelay | 0)), line = a.delay, vi = a.abIn ? v2 : v1, vo = a.abIn ? v1 : v2;
     for (let i = 0; i < n; i++) {
-      line.push(v1[i]);
+      line.push(vi[i]);
       const x = line.length > d ? line[line.length - 1 - d] : 0;
-      L[i] = v2[i] - a.abMatch * x;
+      L[i] = vo[i] - a.abMatch * x;
     }
     if (line.length > 8192) line.splice(0, line.length - 8192);
     R.set(L);

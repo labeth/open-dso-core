@@ -284,7 +284,7 @@ function sndAnalyseHere(j) {
     return { modDemod: demod, mod: sndModulation(demod), sb: sndSidebands(sp.dbv, sp.binHz), lfo: null };
   }
   if (j.kind === "spec") return { sp: j.xs.map((x) => sndSpectrum(x, j.fs, 16384)) };
-  return { ab: sndCompareAB(j.a, j.b, j.fs, j.hz), specA: sndSpectrum(j.a, j.fs, 16384), specB: sndSpectrum(j.b, j.fs, 16384) };
+  return { lane: j.lane, ab: sndCompareAB(j.a, j.b, j.fs, j.hz), specA: sndSpectrum(j.a, j.fs, 16384), specB: sndSpectrum(j.b, j.fs, 16384) };
 }
 
 // sndApply takes an analysis's reply into the page (a reply for a view
@@ -306,7 +306,7 @@ function sndApply(m) {
     snd.harm = snd.spec[sndLaneOf(set.ch)] ? sndHarmonics(snd.spec[sndLaneOf(set.ch)], snd.hz) : null;
   } else if (m.kind === "ab") {
     snd.ab = r.ab; snd.specA = r.specA; snd.specB = r.specB;
-    if (r.ab.ok) { snd.audio.abMatch = r.ab.match > 0 ? 1 / r.ab.match : 1; snd.audio.abDelay = r.ab.delayOK ? Math.max(0, Math.round(r.ab.delayS * snd.rate)) : 0; }
+    sndMatchAB(snd, r.ab, r.lane);
   }
 }
 
@@ -339,14 +339,14 @@ function sndViewUpdate(now) {
       {
         const a = sndLatest(sndLaneOf(set.ab_in), 16384), b = sndLatest(1 - sndLaneOf(set.ab_in), 16384);
         snd.abA = a; snd.abB = b;
-        sndAnalyse("ab", { a: Float64Array.from(a), b: Float64Array.from(b), fs, hz: snd.hz });
+        sndAnalyse("ab", { lane: sndLaneOf(set.ab_in), a: Float64Array.from(a), b: Float64Array.from(b), fs, hz: snd.hz });
       }
       break;
   }
   if (snd.audio.src === "ab" && snd.view !== "ab" && now - snd.abAt > 1000) {
     snd.abAt = now;
-    const r = sndCompareAB(sndLatest(sndLaneOf(set.ab_in), 16384), sndLatest(1 - sndLaneOf(set.ab_in), 16384), fs, snd.hz);
-    if (r.ok) { snd.audio.abMatch = r.match > 0 ? 1 / r.match : 1; snd.audio.abDelay = r.delayOK ? Math.max(0, Math.round(r.delayS * fs)) : 0; }
+    const lane = sndLaneOf(set.ab_in);
+    sndMatchAB(snd, sndCompareAB(sndLatest(lane, 16384), sndLatest(1 - lane, 16384), fs, snd.hz), lane);
   }
 }
 
@@ -659,7 +659,7 @@ function sndRenderView() {
       const top = 20, bot = -120;
       // TRLC-LINKS: REQ-DSO-271
       const y = (db) => H * (top - Math.max(bot, Math.min(top, db))) / (top - bot);
-      for (const [sp, c, al2] of [[snd.specA, sndLaneColor(0), 0.45], [snd.specB, sndLaneColor(1), 1]]) {
+      for (const [sp, c, al2] of [[snd.specA, sndLaneColor(sndLaneOf(set.ab_in)), 0.45], [snd.specB, sndLaneColor(1 - sndLaneOf(set.ab_in)), 1]]) {
         if (!sp) continue;
         g.strokeStyle = c; g.globalAlpha = al2; g.beginPath();
         let pen = false, lastX = -1, best = -Infinity;
