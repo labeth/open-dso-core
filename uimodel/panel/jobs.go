@@ -100,45 +100,69 @@ func (c *Controller) locks() []*sync.Mutex {
 	return l
 }
 
-// The watch on the panel's locks looks every lockLook; one it does not get in
-// lockMost is never let go.
+// The watch on the panel's locks looks every lockLook. A lock may be held long by
+// work that goes on: a picture's analysis holds one while it decodes or folds a
+// long record, on a processor it shares with the captures. So a lock the watch does not
+// get in lockMost is never let go only if there was a fault since it last got them
+// all. With none heard of it waits lockEver, longer than any work takes: a
+// goroutine that waits for its own lock as it unwinds tells nobody of its fault.
 const (
 	lockLook = time.Second
 	lockMost = 10 * time.Second
+	lockEver = 2 * time.Minute
 )
+
+// lockWatch is how the locks are watched, and how the faults are counted.
+type lockWatch struct {
+	look, most, ever time.Duration
+	heard            func() uint64
+	free             func() // each time it got them all; nil: nobody asks
+}
 
 // WatchLocks finds a lock of the panel's that is never let go (Stuck), until stop
 // closes: one that a fault left held where Fault does not hear of it - a page's
 // request, a SCPI session, a goroutine that waits for the lock as it unwinds.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-294
-func (c *Controller) WatchLocks(stop <-chan struct{}) { c.watchLocks(stop, lockLook, lockMost) }
+func (c *Controller) WatchLocks(stop <-chan struct{}) {
+	c.watchLocks(stop, lockWatch{look: lockLook, most: lockMost, ever: lockEver, heard: faultkeeper.Heard})
+}
 
-// watchLocks is WatchLocks, which looks every look and waits most for a lock.
+// watchLocks is WatchLocks as w says.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-294
-func (c *Controller) watchLocks(stop <-chan struct{}, look, most time.Duration) {
-	t := time.NewTicker(look)
+func (c *Controller) watchLocks(stop <-chan struct{}, w lockWatch) {
+	t := time.NewTicker(w.look)
 	defer t.Stop()
-	for {
+	for kept := w.heard(); ; {
 		select {
 		case <-stop:
 			return
 		case <-t.C:
 		}
-		got := make(chan struct{})
+		before := w.heard() // a fault from here on may be in a lock got already
+		got, from := make(chan struct{}), time.Now()
 		c.keeper().Go("the look at the panel's locks", func() { // waits its turn, so a lock that is only busy comes
 			for _, l := range c.locks() {
 				func() { l.Lock(); defer l.Unlock() }()
 			}
 			close(got)
 		})
-		select {
-		case <-stop:
-			return
-		case <-got:
-		case <-time.After(most):
-			c.stuck.Store(true)
-			c.logf("panel: one of its locks is never let go: the scope starts again")
-			return
+		for waits := true; waits; {
+			select {
+			case <-stop:
+				return
+			case <-got:
+				kept, waits = before, false
+				if w.free != nil {
+					w.free()
+				}
+			case <-t.C:
+				if held := time.Since(from); held < w.most || held < w.ever && w.heard() == kept {
+					continue
+				}
+				c.stuck.Store(true)
+				c.logf("panel: one of its locks is never let go: the scope starts again")
+				return
+			}
 		}
 	}
 }
