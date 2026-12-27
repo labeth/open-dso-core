@@ -624,7 +624,7 @@ function wsKeydown(e) {
   if ($("help").classList.contains("show")) return;
   if (editableFocused() || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target;
-  if ((k === " " || k === "Enter") && t && t.closest && t.closest("button, [role=tab], [role=radio], [role=separator], [role=option], a, summary, .mk")) return;
+  if ((k === " " || k === "Enter") && t && t.closest && t.closest("button, [role=tab], [role=radio], [role=separator], [role=option], a, summary, input[type=checkbox], input[type=radio], .mk")) return;
   if (t && t.closest && t.closest("#marks .mk") && k.startsWith("Arrow")) return; // a focused marker steps itself
   const key = k.length === 1 ? k.toLowerCase() : k;
   const m = KEYMAP.find((x) => x.key === key || x.key === k);

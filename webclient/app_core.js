@@ -612,11 +612,15 @@ function acqCounted(control) {
 // TRLC-LINKS: REQ-DSO-204
 function updateAcqN() {
   const rate=$("precisionRate");
+  const base = caps.timebase && caps.timebase.full_rate_s > 0 ? Math.round(1 / caps.timebase.full_rate_s) : 500e6;
+  if (rate._base !== base) { rate._base = base; rate.replaceChildren(); }
   if (!rate.options.length) for(let log=4;log<=20;log++) {
-    const hz=500e6/2**log,o=document.createElement("option");o.value=hz;o.textContent=hz.toLocaleString(undefined,{maximumFractionDigits:6})+" S/s";rate.appendChild(o);
+    const hz=base/2**log,o=document.createElement("option");o.value=hz;o.textContent=hz.toLocaleString(undefined,{maximumFractionDigits:6})+" S/s";rate.appendChild(o);
   }
   $("precisionRateLabel").hidden = +$("acq").value !== 4;
-  if(!held(rate)) rate.value=(st && st.precision_rate_hz)||31250000;
+  // the scope takes the next slower rate it has
+  const asked = (st && st.precision_rate_hz) || 31250000, has = [...rate.options].find((o) => +o.value <= asked * (1 + 1e-9));
+  if (!held(rate) && has) rate.value = has.value;
 
   const m = +$("acq").value, row = $("acqnRow");
   const counted = acqCounted(m === 2 ? "eres" : "avgcount");
@@ -661,6 +665,7 @@ function setMode(m) {
   // (resize() ends with redraw()).
   nav.style.display = (m === "YT" || m === "FFT") ? "" : "none";
   clearPersist(); resize();
+  specPoll();
 }
 
 // TRLC-LINKS: REQ-DSO-071
@@ -828,19 +833,13 @@ async function pollFrameBin() {
       // snapshot clobbered by the late reply. lastSeq stays put, so unfreezing
       // immediately long-polls the newest frame.
       if (!f.unchanged && !frozen) applyFrame(f);
+      specPoll(); // a reply brings the frames of a second
     });
     if (!f) throw new Error("no frame");
     // In FFT and spectrogram mode, keep a fresh spectrum frame for the source
     // (the display frame is the live envelope's extremes). Throttled;
     // fire-and-forget so it never paces the display loop.
-    const specView = (view.mode === "FFT" || view.mode === "SPG") && !frozen && !(typeof sr !== "undefined" && sr.showing);
-    if (specView && performance.now() - fftRawT > 150) fetchFftRaw();
-    else if (!specView && fftLeased) {
-      // give the lease back at once: its decimated frames are filtered, and
-      // MEASURE's statistics would take them for 3 s (the scope's SPECTRUM does too)
-      fftLeased = false;
-      ask("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
-    }
+    specPoll();
     // Ask again at once: the request parks at the scope until the next frame,
     // which is the pacing, and a frame published while none is parked waits
     // for the next one. Two frames with no paint between them are faster than
@@ -854,6 +853,18 @@ async function pollFrameBin() {
     // with jittered backoff; the endpoint comes back at full speed.
     binFailures++;
     setTimeout(pollFrameBin, Math.min(2000, 250 * binFailures) + 250 * Math.random());
+  }
+}
+
+// specPoll asks for the spectrum frame while a spectrum is shown, and gives its
+// lease back once none is: its decimated frames are filtered, and MEASURE's
+// statistics would take them for 3 s (the scope's SPECTRUM does too).
+// TRLC-LINKS: REQ-DSO-070
+function specPoll() {
+  const specView = (view.mode === "FFT" || view.mode === "SPG") && !frozen && !(typeof sr !== "undefined" && sr.showing);
+  if (specView) { if (performance.now() - fftRawT > 150) fetchFftRaw(); } else if (fftLeased) {
+    fftLeased = false;
+    ask("/api/frame.bin?lease=spectrum&end=1").catch(() => {});
   }
 }
 
@@ -1101,10 +1112,12 @@ function setShown(body, s) {
   const tenth = (ch) => 0.1 * (s["vdiv" + ch] || 0) * probeOf(ch); // of a division, at the tip
   if (m && m[1] === "offset") { now = s["off" + n + "_v"]; want *= probeOf(n); eps = tenth(n); }
   else if (m) now = s[(m[1] === "vdiv" ? "vdiv" : "cpl") + n];
-  else if (body.control === "tdiv") now = s.tdiv_s;
+  else if (body.control === "tdiv") now = s.tdiv_set_s || s.tdiv_s;
   else if (body.control === "trigpos") { now = s.trig_pos_frac; eps = 0.01; }
   else if (body.control === "trigsource") now = s.trig_source;
   else if (body.control === "triglevel") { now = s.trig_volts; want = body.value_v; eps = tenth(body.ch + 1); }
+  else if (body.control === "triglevelcode") // a DAC code: its one-hundredth is no measure
+    return Number.isFinite(s.trig_code) ? { now: s.trig_code, want, eps: Math.max(1, 0.1 * (s["vdiv" + trigSourceChan(s.trig_source)] || 0) * (s.trig_cpv || 911)) } : null;
   return Number.isFinite(now) && Number.isFinite(want) ? { now, want, eps: Math.max(eps, 0.01 * Math.abs(want)) } : null;
 }
 // setOvertaken: the setting of write w, answered now, is neither what w sent

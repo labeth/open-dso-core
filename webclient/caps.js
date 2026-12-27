@@ -307,6 +307,7 @@ function capsAcq() {
   const acq = $("acq");
   const modes = caps.acquisition && Array.isArray(caps.acquisition.modes) ? caps.acquisition.modes : null;
   if (acq) for (const o of acq.options) {
+    delete o._why; // acqPeak looks again
     const m = ACQ_MODES[+o.value], ok = !modes || modes.includes(m);
     o.disabled = !ok;
     o.title = ok ? "" : "Not offered by the " + model;

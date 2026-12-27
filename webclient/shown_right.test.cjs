@@ -69,4 +69,55 @@ function frameOf(volts, perCode, cpd, more = {}) {
   assert.ok(!/\$\("lvl"\)\.value = st\.trig_volts/.test(between('app_core.js', 'function applyStatus', body.slice(0, 40))), 'not set before its range');
 }
 
-console.log("ALL PASS");
+// ---- a peak-detect frame's spectrum has its own frequencies, live or held
+{
+  const f = { peak_detect: true, seq: 1, c1: new Float32Array(4096) };
+  for (let i = 0; i < 2048; i++) { const v = 128 + 50 * Math.sin(2 * Math.PI * 1000 * i * 2e-5); f.c1[2 * i] = v - 1; f.c1[2 * i + 1] = v + 1; } // a bucket of 20 us
+  for (const raw of [false, true]) {
+    const c = page({ ...require('./peaks.js'), frame: f, fftRaw: { ...f, sample_s: 1e-5 }, specMemo: { 1: {} }, fftWin: 0, frameDtS: () => 1e-5, chanNums: () => [1], fftUseRaw: () => raw, capturedPart: (x, n) => x['c' + n] },
+      src('binframe.js'), ...['peakSrcCh', 'peakNyq', 'gapFill', 'pairMids', 'fftBandHz', 'fftDroopHz', 'spectrumFor'].map((n) => func('app_fft.js', n)), 'const FFT_MAX = 8192;');
+    assert.equal(Math.round(c.peakNyq()), 25e3, `raw ${raw}: two values a bucket, one point of the spectrum`);
+    const s = c.spectrumFor(1), p = require('./peaks.js').detectPeaks(s, { maxPeaks: 1 })[0];
+    assert.ok(Math.abs(p.freq - 1000) < 20, `raw ${raw}: a tone of 1 kHz at ${p.freq} Hz`);
+  }
+}
+
+// ---- a channel switched on the page while the scope is lost is as the scope has it
+(async () => {
+  const tog = {}, seen = [];
+  const c = page({ $: (id) => tog[id] || (tog[id] = {}), view: { c1: true }, st: { on1: true }, statusAsked: 5, showChan: (n, on) => { c.view['c' + n] = on; seen.push(on); }, redraw() {}, readersFollow() {}, sendBody: async () => ({ ok: false, stale: true }) },
+    func('app_controls.js', 'chanOnServed'), func('app_controls.js', 'chanOnFollow'), 'const n = 1;\n' + between('app_controls.js', '  const tog = $("tC" + n);\n  // A scope', '}\n\n// chanOnServed'));
+  tog.tC1.onclick();
+  assert.equal(c.view.c1, false);
+  await new Promise((r) => setImmediate(r));
+  c.chanOnFollow([1]);
+  assert.equal(c.view.c1, true, 'refused: back on');
+
+  // ---- Space on a ticked box ticks it, and stops nothing
+  let ran = 0;
+  const k = page({ ws: { maxed: {} }, $: () => ({ classList: { contains: () => false } }), editableFocused: () => false, KEYMAP: [{ key: ' ', run: () => { ran++; } }] }, func('app_ws.js', 'wsKeydown').replace(/^  if \(superseded\).*\n/m, ''));
+  // TRLC-LINKS: REQ-DSO-219
+  const press = (kind) => { let kept = true; k.wsKeydown({ key: ' ', target: { closest: (q) => (kind && q.split(', ').includes(kind) ? {} : null) }, preventDefault() { kept = false; } }); return kept; };
+  assert.ok(press('input[type=checkbox]') && press('input[type=radio]') && ran === 0, 'the box keeps the key');
+  assert.ok(!press('') && ran === 1, 'elsewhere it is Run/Stop');
+
+  // ---- what the scope says of a trigger level sent as its code, and of the time/div set
+  const w = page({ probeOf: () => 1, trigSourceChan: (n) => n + 1 }, func('app_core.js', 'setShown'));
+  const got = w.setShown({ control: 'triglevelcode', value: 31000 }, { trig_code: 31437, trig_source: 0, vdiv1: 1, trig_cpv: 911 });
+  assert.ok(got && got.now === 31437 && got.want === 31000 && got.eps < 100, JSON.stringify(got));
+  assert.equal(w.setShown({ control: 'tdiv', value: 1e-3 }, { tdiv_s: 1e-6, tdiv_set_s: 1e-3 }).now, 1e-3, 'the setting, not the stopped picture');
+
+  // ---- the page's smaller figures
+  const v = page({}, func('app_views.js', 'fmtTdiv'));
+  assert.deepEqual([1e-9, 2.5e-9, 5e-10, 2e-6, 0.05].map(v.fmtTdiv), ['1 ns', '2.5 ns', '500 ps', '2 µs', '50 ms']);
+  const opts = { options: [], replaceChildren() { this.options = []; }, appendChild(o) { this.options.push(o); }, value: '' };
+  const a = page({ $: (id) => (id === 'precisionRate' ? opts : { value: '4', hidden: false }), document: { createElement: () => ({}) }, held: () => false, acqCounted: () => false, st: {}, caps: { timebase: { full_rate_s: 4e-9 } } }, func('app_core.js', 'updateAcqN'));
+  try { a.updateAcqN(); } catch (e) { /* the rest of the row */ }
+  assert.equal(Math.max(...opts.options.map((o) => o.value)), 250e6 / 16, 'the DL+ has 15.6 MS/s at most');
+  assert.equal(opts.value, 250e6 / 16);
+  const peak = { value: '3' }, q = page({ $: (id) => (id === 'acq' ? { options: [peak] } : null), scopeModel: () => 'x', ACQ_MODES: ['n', 'a', 'h', 'peak'], caps: {}, recordMax: () => 0, st: {} }, func('caps.js', 'acqPeak'), func('caps.js', 'capsAcq'), 'var WS_LAYOUT = { scope: { side: ["p-acq"] } }, ws = {}; function capsIsDL() { return true; } function capsOnChipOnly() { return true; }');
+  Object.assign(peak, { textContent: 'Peak' });
+  q.acqPeak('too fast'); q.capsAcq(); q.acqPeak('too fast');
+  assert.ok(peak.disabled, 'after a reconnect Peak stays refused');
+  console.log('ALL PASS');
+})().catch((e) => { console.error(e); process.exit(1); });

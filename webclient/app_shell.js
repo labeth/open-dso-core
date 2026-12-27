@@ -560,6 +560,7 @@ function fieldInit(id) {
       return false;
     }
     el.removeAttribute("aria-invalid");
+    if (!st) { shellRefuse(el, NOT_SENT); return false; } // nothing said yet
     el._userAt = performance.now();
     if (v !== F.get()) F.set(v);
     el.value = el._shown = el._orig = fmtField(v, F.unit);
@@ -941,6 +942,8 @@ function markWire(el, key) {
       // it is drawn (the next frame may not have placed it yet)
       const b = el.getBoundingClientRect();
       el._kx = b.left + b.width / 2; el._ky = b.top + b.height / 2;
+      // a cursor's badge stands beside its line
+      if (cur[key] !== undefined) { if (vert) el._ky = r.top + cur[key] * r.height; else el._kx = r.left + cur[key] * r.width; }
       begin(); el._stepping = true;
     }
     if (vert) el._ky += d * step; else el._kx += d * step;

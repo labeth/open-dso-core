@@ -30,6 +30,7 @@ $("single").onclick = async () => {
   let n = 0;
   // TRLC-LINKS: REQ-DSO-204
   const chk = async () => {
+    if (superseded) return;
     const seq = setWrites.seq;
     // one asked for before a setting made meanwhile still has the old value
     try { const got = await readStatus(); if (seq === setWrites.seq) { st = got; applyStatus(); } } catch (e) {}
@@ -185,7 +186,7 @@ function wireChannel(n) {
     if (chanOnServed(n)) {
       tog._sending = (tog._sending || 0) + 1;
       // TRLC-LINKS: REQ-DSO-204
-      const sent = () => { tog._sending--; tog._sentAt = Date.now(); };
+      const sent = (r) => { tog._sending--; tog._sentAt = r && r.stale ? 0 : Date.now(); }; // not sent: what the scope has shows again
       sendBody({ control: "on", ch: n - 1, value: on ? 1 : 0 }).then(sent, sent);
       readersFollow();
     }
