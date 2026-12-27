@@ -38,12 +38,13 @@ func (c *Controller) lend() (over func()) {
 
 // SettingsOwn reports whether the scope's settings are the user's own now: no
 // activity has it on settings of its own (lend). What keeps the setup asks this
-// first (settings.Saver.While).
+// first (settings.Saver.While). Nor are they once the panel is stuck: they cannot be
+// read then, and the last ones seen are kept.
 // TRLC-LINKS: REQ-DSO-293
 func (c *Controller) SettingsOwn() bool {
 	c.jobs.mu.Lock()
 	defer c.jobs.mu.Unlock()
-	return c.jobs.lent == 0
+	return c.jobs.lent == 0 && !c.Stuck()
 }
 
 // job runs fn off the panel goroutine; after End it runs nothing and returns
@@ -74,11 +75,7 @@ func (c *Controller) keeper() faultkeeper.Keeper {
 // Stuck then has the scope started again.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
 func (c *Controller) Fault() {
-	locks := []*sync.Mutex{&c.amu, &c.mu}
-	if c.snd != nil {
-		locks = append(locks, &c.snd.mu)
-	}
-	for _, l := range locks {
+	for _, l := range c.locks() {
 		for end := time.Now().Add(faultLock); !l.TryLock(); time.Sleep(leaveLook) {
 			if time.Now().After(end) {
 				c.stuck.Store(true)
@@ -90,6 +87,59 @@ func (c *Controller) Fault() {
 			c.toastLocked("A fault in the scope's program ended this", 5*time.Second)
 		}
 		l.Unlock()
+	}
+}
+
+// locks are the locks a fault may leave held, which are let go by hand.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (c *Controller) locks() []*sync.Mutex {
+	l := []*sync.Mutex{&c.amu, &c.mu}
+	if c.snd != nil {
+		l = append(l, &c.snd.mu)
+	}
+	return l
+}
+
+// The watch on the panel's locks looks every lockLook; one it does not get in
+// lockMost is never let go.
+const (
+	lockLook = time.Second
+	lockMost = 10 * time.Second
+)
+
+// WatchLocks finds a lock of the panel's that is never let go (Stuck), until stop
+// closes: one that a fault left held where Fault does not hear of it - a page's
+// request, a SCPI session, a goroutine that waits for the lock as it unwinds.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-294
+func (c *Controller) WatchLocks(stop <-chan struct{}) { c.watchLocks(stop, lockLook, lockMost) }
+
+// watchLocks is WatchLocks, which looks every look and waits most for a lock.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135, REQ-DSO-294
+func (c *Controller) watchLocks(stop <-chan struct{}, look, most time.Duration) {
+	t := time.NewTicker(look)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		got := make(chan struct{})
+		c.keeper().Go("the look at the panel's locks", func() { // waits its turn, so a lock that is only busy comes
+			for _, l := range c.locks() {
+				func() { l.Lock(); defer l.Unlock() }()
+			}
+			close(got)
+		})
+		select {
+		case <-stop:
+			return
+		case <-got:
+		case <-time.After(most):
+			c.stuck.Store(true)
+			c.logf("panel: one of its locks is never let go: the scope starts again")
+			return
+		}
 	}
 }
 
@@ -109,6 +159,18 @@ func (c *Controller) failed(then func()) {
 	if !c.Stuck() {
 		then()
 	}
+}
+
+// errFault is why something ended that a fault in the program ended.
+var errFault = errors.New("a fault in the scope's program")
+
+// kept is fn's error, or errFault after a fault in it: what waits for the end of
+// fn hears of one.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
+func (c *Controller) kept(fn func() error) (err error) {
+	defer c.failed(func() {})
+	err = errFault // unless fn returns
+	return fn()
 }
 
 // work is job for an AUTO or a search for a bus, noted as running before: one
@@ -151,6 +213,11 @@ func (c *Controller) End() <-chan struct{} {
 	c.jobs.ended = true
 	c.jobs.mu.Unlock()
 	c.dropSearch()
+	if c.Stuck() { // its jobs wait for ever: the scope ends without them
+		none := make(chan struct{})
+		close(none)
+		return none
+	}
 	c.mu.Lock()
 	if c.autosetStop != nil {
 		close(c.autosetStop)
@@ -161,18 +228,6 @@ func (c *Controller) End() <-chan struct{} {
 		c.srStop = nil
 	}
 	if c.srFPGACancel != nil {
-// errFault is why something ended that a fault in the program ended.
-var errFault = errors.New("a fault in the scope's program")
-
-// kept is fn's error, or errFault after a fault in it: what waits for the end of
-// fn hears of one.
-// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-135
-func (c *Controller) kept(fn func() error) (err error) {
-	defer c.failed(func() {})
-	err = errFault // unless fn returns
-	return fn()
-}
-
 		c.srFPGACancel()
 	}
 	c.mu.Unlock()
