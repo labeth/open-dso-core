@@ -297,3 +297,6 @@ jobs:
       - name: the demo in a browser
         if: ${{ !cancelled() }}
         run: go test -timeout 25m -run Browser ./simdemo/
+      - name: the scope's capabilities and the stream's decoders in a browser
+        if: ${{ !cancelled() }}
+        run: go test -timeout 25m -run Browser ./webserver/ ./decode/
