@@ -695,26 +695,19 @@
 
   // masterReview is COMPARE again on the phone, as on the scope: a review of
   // what a master replaces, Cancel focused and writing nothing; Start takes
-  // effect only on a separate tap after the opening one is released, and is
-  // sent once (never again by itself).
+  // effect a quarter of a second after the opening, on a tap of its own (the
+  // one that opened it has ended: it opens on its click), and is sent once
+  // (never again by itself).
   // TRLC-LINKS: REQ-DSO-218, REQ-DSO-306, REQ-DSO-302
   function masterReview() {
     let armed = false;
-    // TRLC-LINKS: REQ-DSO-306
-    const arm = () => { armed = true; start.disabled = false; };
     const cancel = h("button", { type: "button", class: "btn" }, "Cancel");
     const start = h("button", { type: "button", class: "btn danger", disabled: true }, "Start");
-    sh.body.textContent = "";
-    sh.body.append(
+    sheetOpen("master", "Stack master?").append(
       h("p", { class: "msg" }, "Stacking averages the trigger source into REF A, replaces REF A and the mask, then tests live captures."),
       h("div", { class: "row" }, cancel, start));
-    S.sheet = "master";
-    sh.open("Stack master?");
     cancel.focus({ preventScroll: true });
-    // the activation that opened the review must end first
-    // TRLC-LINKS: REQ-DSO-306
-    const rel = () => { setTimeout(arm, 250); document.removeEventListener("pointerup", rel, true); document.removeEventListener("keyup", rel, true); };
-    document.addEventListener("pointerup", rel, true); document.addEventListener("keyup", rel, true);
+    setTimeout(() => { armed = true; start.disabled = false; }, 250);
     // TRLC-LINKS: REQ-DSO-306
     press(cancel, { onTap: () => sh.close() });
     start.addEventListener("keydown", (e) => { if (e.repeat) e.preventDefault(); });
@@ -1737,7 +1730,7 @@
 
   // TRLC-LINKS: REQ-DSO-220
   function toggleAwake() {
-    if (Wake.state().on) { Wake.disable(); toast("Keep awake: off", "ok"); return; }
+    if (Wake.state().on && !Wake.byThisTap()) { Wake.disable(); toast("Keep awake: off", "ok"); return; }
     Wake.enable().then((w) => { if (!w.told) toast(w.on ? w.text : w.note || w.text, w.on ? "ok" : "err", w.on ? 2200 : 4200); });
   }
   // TRLC-LINKS: REQ-DSO-220
