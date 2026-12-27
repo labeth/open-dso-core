@@ -15,26 +15,9 @@ import (
 // on-wire bit stream: idle padding, inter-packet gap, a corrupted SYNC, or a
 // wrong PID complement.
 //
-// THREE attack classes (>=50 iterations each) plus edge/no-panic coverage, and a
-// gated block that pins two real findings:
-//
-//	FINDING 1 (false-negative / false-positive): USBLS splits packets only
-//	on an inter-packet idle wider than splitK=10 bit-times. Real USB LS/FS
-//	captures place consecutive packets ~2 bit-times apart, so two well-formed,
-//	adjacent packets MERGE into one segment: the decoder returns OK=true with a
-//	payload that matches NEITHER packet and only ONE SYNC span (the 2nd packet is
-//	lost). It neither recovers both frames nor reports an error — it fabricates
-//	bytes and calls them valid.
-//
-//	FINDING 2 (false-positive): USBLS performs NO USB CRC5/CRC16 check. A
-//	frame whose CRC field is corrupted is emitted byte-for-byte as data with
-//	OK=true and no error flagged. The only integrity checks are the SYNC pattern
-//	and the PID ones-complement (which ARE enforced — a corrupted PID is flagged
-//	frame-error, a corrupted SYNC is dropped).
-//
-// The known-bug assertions are guarded by pinKnownBugs so the rest of the suite
-// runs green; flip it to true (or fix the decoder) to enforce correct behavior.
-const pinKnownBugs = false
+// Three attack classes (50 iterations or more each) plus edge and no-panic
+// coverage, and a corrupted CRC. Packets two bits apart, with the EOP that splits
+// them, are TestUSBPacketsCloseTogether's.
 
 // brkWave NRZI-encodes a list of packets, each given as its raw logical bit list
 // (SYNC + PID + data..., LSB-first per byte). It bit-stuffs (a 0 after six 1s),
@@ -423,58 +406,15 @@ func TestBreakUsbls(t *testing.T) {
 		}
 	})
 
-	// ---------------------------------------------------------------------
-	// KNOWN BUGS (guarded by pinKnownBugs so the suite stays green; reported
-	// separately). Logs run unconditionally so the true behavior is on record.
-	// ---------------------------------------------------------------------
-	t.Run("known_bug_tight_interpacket_gap", func(t *testing.T) {
+	t.Run("wrong_crc", func(t *testing.T) {
 		spb := 20
-		colTimeS := 1.0 / (float64(spb) * 1.5e6)
-		// Two well-formed packets 2 bit-times apart (a legal USB inter-packet
-		// gap). p1 = SETUP + [0x11]; p2 = ACK (no data). Correct output: two SYNC
-		// spans and payload [0x11].
-		bl := [][]int{brkFrame(0xD, []int{0x11}), brkFrame(0x2, nil)}
-		r := USBLS(brkWave(bl, spb, 20, 2, 40), colTimeS, USBLSCfg{})
-		syncs := 0
+		r := USBLS(brkWave([][]int{brkFrame(0x3, []int{0xAA, 0x55, 0x12 ^ 0xFF, 0x34})}, spb, 20, 40, 40), 1/(float64(spb)*1.5e6), USBLSCfg{})
+		flagged := false
 		for _, sp := range r.Spans {
-			if sp.Kind == "start" {
-				syncs++
-			}
+			flagged = flagged || sp.Kind == "crc-error"
 		}
-		t.Logf("gap=2bit: ok=%v syncSpans=%d bytes=%v (want syncs=2, bytes=[17]) -- MERGE BUG",
-			r.OK, syncs, r.Bytes)
-		if pinKnownBugs {
-			if syncs != 2 || !brkEqInts(r.Bytes, []int{0x11}) {
-				t.Errorf("KNOWN BUG (tight gap merge): two legal packets 2 bit-times apart "+
-					"decoded as ok=%v syncSpans=%d bytes=%v; want 2 SYNC spans and [0x11] (or an error)",
-					r.OK, syncs, r.Bytes)
-			}
-		}
-	})
-
-	t.Run("known_bug_crc_not_validated", func(t *testing.T) {
-		spb := 20
-		colTimeS := 1.0 / (float64(spb) * 1.5e6)
-		// DATA0 + 2 data bytes + a 2-byte "CRC"; corrupt the low CRC byte.
-		base := append(brkSync(), brkBits((0x3&0xF)|((^0x3&0xF)<<4), 8)...)
-		base = append(base, brkBits(0xAA, 8)...)
-		base = append(base, brkBits(0x55, 8)...)
-		bad := append(append([]int{}, base...), brkBits(0x12^0xFF, 8)...) // corrupted CRC lo
-		bad = append(bad, brkBits(0x34, 8)...)
-		r := USBLS(brkWave([][]int{bad}, spb, 20, 40, 40), colTimeS, USBLSCfg{})
-		errFlagged := false
-		for _, sp := range r.Spans {
-			if sp.Kind == "frame-error" || sp.Kind == "parity-error" {
-				errFlagged = true
-			}
-		}
-		t.Logf("corrupted CRC: ok=%v errFlagged=%v bytes=%v -- decoder does NOT validate CRC",
-			r.OK, errFlagged, r.Bytes)
-		if pinKnownBugs {
-			if r.OK && !errFlagged {
-				t.Errorf("KNOWN BUG (no CRC check): a frame with a corrupted CRC decoded ok=true "+
-					"with no error flag (bytes=%v); USB CRC16/CRC5 is never checked", r.Bytes)
-			}
+		if !flagged {
+			t.Errorf("a wrong CRC is not flagged: %q", r.Text)
 		}
 	})
 }
