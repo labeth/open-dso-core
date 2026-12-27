@@ -146,7 +146,9 @@ process.on("exit", (code) => { if (code === 0) console.log("ALL PASS"); });
 // the holdoff's field ends at the scope's longest: 10 s or the SDS800X HD's 30 s
 for (const most of [10, 30]) {
   const hold = { max: "10" };
-  const c = ctx({ $: (id) => (id === "holdoff" ? hold : null), most });
+  // TRLC-LINKS: REQ-DSO-204
+  const element = (id) => (id === "holdoff" ? hold : null);
+  const c = ctx({ $: element, most });
   vm.runInContext("caps.trigger = Object.assign({}, caps.trigger, { holdoff_s: [0, most] }); trigLists();", c);
   assert.equal(hold.max, String(most), "holdoff up to " + most + " s");
 }
