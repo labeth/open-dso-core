@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/labeth/open-dso-core/hal"
 )
 
 // Triggers all dropped for more than a second are told, few or many; one good
@@ -85,5 +87,21 @@ func TestPeakWhyIsOfItsTimebase(t *testing.T) {
 	m.SetPeakWhy("", 200e-6)
 	if w := why(); w != "" {
 		t.Errorf("at 200 us/div: %q", w)
+	}
+}
+
+// The trigger's note is of peak detect alone.
+// TRLC-LINKS: REQ-DSO-012
+func TestPeakNoteIsOfPeakDetect(t *testing.T) {
+	m := New(State{Running: true, TimeDivS: 500e-6, Mode: hal.PeakDetect}, nil)
+	m.SetPeakNote("short glitches do not trigger")
+	if n := m.Snapshot().PeakNote; n == "" {
+		t.Error("nothing said in peak detect")
+	}
+	if err := m.Change(func(s *State) error { s.Mode = hal.Normal; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if n := m.Snapshot().PeakNote; n != "" {
+		t.Errorf("in Normal: %q", n)
 	}
 }

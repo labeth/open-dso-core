@@ -67,6 +67,9 @@ func (m *Model) Snapshot() Stats {
 	st, run, published, be := m.wantStats, m.run, m.published, m.backends
 	trig, bz, count := m.trig, m.busy, m.count
 	st.RateNote = m.rateNote
+	if m.want.Mode == hal.PeakDetect {
+		st.PeakNote = m.peakNote
+	}
 	if m.peakTdivS == m.want.TimeDivS {
 		st.PeakWhy = m.peakWhy
 	}

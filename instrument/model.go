@@ -49,6 +49,7 @@ type Model struct {
 	backends  Backends
 	rateNote  string  // SetRateNote
 	peakWhy   string  // SetPeakWhy
+	peakNote  string  // SetPeakNote
 	peakTdivS float64 // the timebase it is of
 	caps      func() hal.TrigCaps
 	busy      busy                            // what the owner is busy with, the image (SetBusy, SetImage)

@@ -87,7 +87,10 @@ type Stats struct {
 	AcqMode         int      `json:"acq_mode"`   // 0=normal 1=average 2=eres 3=peak
 	// PeakWhy is why peak detect is not to be had at the settings committed ("":
 	// it is); with AcqMode 3 the records are normal ones then.
-	PeakWhy         string  `json:"peak_why,omitempty"`
+	PeakWhy string `json:"peak_why,omitempty"`
+	// PeakNote is what the trigger does not see of the records of peak detect
+	// ("short glitches are drawn but do not trigger"), "" for nothing.
+	PeakNote        string  `json:"peak_note,omitempty"`
 	AvgCount        int     `json:"avg_count"`
 	PrecisionRateHz float64 `json:"precision_rate_hz"`
 	EresLen         int     `json:"eres_len"`

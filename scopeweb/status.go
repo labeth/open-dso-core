@@ -212,7 +212,11 @@ func (s *Scope) status() any {
 	out["trig"] = trig
 	out["acq"] = AcqStatus{Mode: acqModeName(st.Mode), Content: f0.content}
 	if s.cfg.Instrument != nil {
-		if why := s.cfg.Instrument.Snapshot().PeakWhy; why != "" {
+		snap := s.cfg.Instrument.Snapshot()
+		if snap.PeakNote != "" {
+			out["peak_note"] = snap.PeakNote
+		}
+		if why := snap.PeakWhy; why != "" {
 			out["peak_why"] = why
 			if st.Mode == hal.PeakDetect {
 				out["acq"] = AcqStatus{Mode: acqModeName(hal.Normal), Content: f0.content} // what is recorded
