@@ -203,6 +203,7 @@ func TestABusIsNamedOnlyWhenConfirmed(t *testing.T) {
 	few.Bytes = few.Bytes[:2]
 	swd := decode.Result{OK: true, Proto: "swd", SPB: 1000, Cover: 0.85, Roles: decode.Roles{ChB: 1}}
 	can := decode.Result{OK: true, Proto: "canfd", SPB: 1000}
+	caliper := decode.Result{OK: true, Proto: "caliper", SPB: 1000, Bytes: make([]int, 3), Roles: decode.Roles{ChB: 1}} // 24 clocks, no check
 	if replaces(swd, told) || replaces(swd, guess) || replaces(guess, told) || !replaces(told, guess) || !replaces(can, told) || !replaces(told, told) {
 		t.Error("the order of evidence: SWD by chance, a guess, frames, checks")
 	}
@@ -214,18 +215,28 @@ func TestABusIsNamedOnlyWhenConfirmed(t *testing.T) {
 		find        decode.Result
 		again       int // the look after it that reads the bus again, 0: none
 		want        bool
+		none        bool // no capture comes
 	}{
-		{"a guess never read again", "squares", guess, 0, false},
-		{"a guess read again", "squares", guess, 2, true},
-		{"frames never read again on lines that move", "squares", told, 0, false},
-		{"a guess on lines gone still", "still", guess, 0, false},
-		{"frames on lines gone still", "still", told, 0, true},
-		{"frames beside a line gone still", "one", told, 0, true},
-		{"checked frames", "squares", can, 0, true},
-		{"a byte or two on lines gone still", "still", few, 0, true},
-		{"frames of a record that held twice as much", "half", told, 0, true},
+		{"a guess never read again", "squares", guess, 0, false, false},
+		{"a guess read again", "squares", guess, 2, true, false},
+		{"frames never read again on lines that move", "squares", told, 0, false, false},
+		{"a guess on lines gone still", "still", guess, 0, false, false},
+		{"frames on lines gone still", "still", told, 0, true, false},
+		{"frames beside a line gone still", "one", told, 0, true, false},
+		{"checked frames", "squares", can, 0, true, false},
+		{"a byte or two on lines gone still", "still", few, 0, true, false},
+		{"frames of a record that held twice as much", "half", told, 0, true, false},
+		{"a caliper never read again on lines gone still", "still", caliper, 0, false, false},
+		{"a caliper read again", "squares", caliper, 3, true, false},
+		{"a caliper with no capture after it", "squares", caliper, 0, false, true},
+		{"a guess with no capture after it", "squares", guess, 0, false, true},
+		{"checked frames with no capture after them", "squares", can, 0, true, true},
+		{"frames with no capture after them", "squares", told, 0, true, true},
 	} {
 		c, _ := averagedRig(t, waves[q.lines], 10e-6)
+		if q.none {
+			c.SetFrameSource(func(fn func(*sample.Frame)) { fn(nil) })
+		}
 		n := 0
 		got, _ := c.confirmed(q.find, 5e-9, [maxChans]int{35, 180}, func() (decode.Result, float64, bool) {
 			n++

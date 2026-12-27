@@ -355,3 +355,28 @@ func turnsEveryBit(burst []edge, d *sliced) bool {
 	}
 	return min(held[0], held[1]) == 0
 }
+
+// sameLine reports two channels that carry one signal: nearly every edge of
+// either has the other's beside it, the same way.
+// TRLC-LINKS: REQ-DSO-018
+func sameLine(a, b *sliced) bool {
+	if !a.ok || !b.ok || len(a.edges) < 4 || 10*len(a.edges) < 9*len(b.edges) || 10*len(b.edges) < 9*len(a.edges) {
+		return false
+	}
+	runs := make([]float64, 0, len(a.edges))
+	for k := 1; k < len(a.edges); k++ {
+		runs = append(runs, float64(a.edges[k].i-a.edges[k-1].i))
+	}
+	near := max(1, 0.1*medianOf(runs))
+	beside, at := 0, 0
+	for _, e := range a.edges {
+		for at < len(b.edges) && float64(e.i-b.edges[at].i) > near {
+			at++
+		}
+		if at < len(b.edges) && math.Abs(float64(e.i-b.edges[at].i)) <= near && e.dir == b.edges[at].dir {
+			beside++
+			at++
+		}
+	}
+	return 10*beside >= 9*len(a.edges)
+}

@@ -2787,8 +2787,10 @@ requirements:
     a slow record whose lines change far faster on a screen of its clock, search on a stopped scope the stopped record
     alone with the timebase left as it is and say there what would show a bus, withdraw the name of a bus
     without checks that held when captures after it at the same timebase, as busy on each of its lines, read as something
-    else or nothing, ask a second reading of what reads as a clock that never rests, let a later look replace a name
-    only on evidence no weaker, name no bus on lines that carry plain square waves alone, restore the timebase and name the manual
+    else or nothing, ask a second reading of what reads as a clock that never rests or as a clocked frame that carries no check and give no
+    name to it without one, let a later look replace a name
+    only on evidence no weaker, name no bus on lines that carry plain square waves alone and none of a clock and its data
+    on two channels that carry one signal, restore the timebase and name the manual
     route when a detection finds no bus, keep BUS's dedicated AUTO (REQ-DSO-223), list the packets with their
     bytes as hex and as a separate left-aligned string column in fixed columns, always the packets of the record
     that the decode lane shows, in its order and each with its start from the trigger, a packet kept from a record

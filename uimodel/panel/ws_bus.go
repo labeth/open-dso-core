@@ -1456,7 +1456,7 @@ func (c *Controller) detectPart() (decode.Result, float64, bool) {
 // What a name rests on, the weakest first.
 const (
 	evidenceChance = iota // SWD's transfers without two that hold (decode.SWDProven): one message in twelve of another bus's holds one
-	evidenceGuess         // a byte or two, an SPI clock whose idle level no pause showed, or two lines that turn by turns
+	evidenceGuess         // a byte or two, an SPI clock whose idle level no pause showed, two lines that turn by turns, or 24 clocks after a quiet
 	evidenceFrames        // the bus's own structure
 	evidenceChecks        // its frames' checks or a handshake (framedFind)
 )
@@ -1469,7 +1469,7 @@ func evidence(res decode.Result) int {
 		return evidenceChecks
 	case res.Proto == "swd":
 		return evidenceChance
-	case scantFind(res) || res.Proto == "quad" || res.Proto == "spi" && res.Roles.ModeGuess:
+	case scantFind(res) || res.Proto == "quad" || res.Proto == "caliper" || res.Proto == "spi" && res.Roles.ModeGuess:
 		return evidenceGuess
 	}
 	return evidenceFrames
@@ -1590,10 +1590,11 @@ const confirmLooks = 3
 // each of the bus's lines (active, by linesActive) and do not read as it: one with
 // less may hold no whole message (a stepper that keeps its direction, a remote's
 // burst, a bus that seldom sends). The other bus is better.
-// What reads as a clock that never rests (an SPI bus whose mode is a guess, two
-// lines that turn by turns, SWD by chance) runs on in the next capture, and needs
-// one that reads it: two squares at 7 and 431 kHz read as SPI on one screen of
-// 100 us, and never again.
+// What nothing in its frames tells from another signal (an SPI bus whose mode is
+// a guess, two lines that turn by turns, SWD by chance, a caliper's 24 clocks, which
+// carry no check) needs a capture that reads it again, and does not stand without
+// one: two squares at 7 and 431 kHz read as SPI on one screen of 100 us, and never
+// again, and an infrared remote's message once as a caliper's.
 // TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
 func (c *Controller) confirmed(r decode.Result, sampleS float64, active [maxChans]int, auto AutoSource) (holds bool, better look) {
 	how := evidence(r)
@@ -1603,6 +1604,12 @@ func (c *Controller) confirmed(r decode.Result, sampleS float64, active [maxChan
 	set := c.snap().st.TdivSet()
 	full := c.fullRateS()
 	decimated := !(full > 0) || sampleS > 1.25*full
+	// records as fine as the slow look's that found it (findSlowBus): the live view's
+	// are coarser there, or roll, and none of them was taken
+	if e, ok := c.eng.(searchViewLeaser); ok && decimated && set >= slowTdivs[0]*0.999 {
+		e.LeaseSearchView(searchLease)
+		defer e.LeaseSearchView(0)
+	}
 	against, came := 0, false
 	seen := c.frameSeq()
 	for range confirmLooks {
@@ -1636,8 +1643,8 @@ func (c *Controller) confirmed(r decode.Result, sampleS float64, active [maxChan
 			break // none comes
 		}
 	}
-	runsOn := how == evidenceChance || r.Proto == "quad" || r.Proto == "spi" && r.Roles.ModeGuess
-	return !came || !runsOn && against < confirmLooks, look{}
+	second := how == evidenceChance || r.Proto == "quad" || r.Proto == "caliper" || r.Proto == "spi" && r.Roles.ModeGuess
+	return !second && (!came || against < confirmLooks), look{}
 }
 
 // namedFirst reports that the bus the first look named stands over the find

@@ -125,15 +125,37 @@ func newViewRig(t *testing.T) *viewRig {
 	c := newCtl(eng, bwlFE{fe}, testTdivs, 500e-6, t.Logf)
 	c.detectSync = true
 	r := &viewRig{t: t, c: c, eng: eng, fe: fe, clk: withClock(c), spect: render.NewSpectrogram()}
-	c.SetFrameSource(func(fn func(*sample.Frame)) {
-		r.fmu.Lock()
-		f := r.f
-		r.fmu.Unlock()
-		fn(f)
-	})
+	c.SetFrameSource(r.held)
 	c.SetInverter(Inverter2(&fakeInv{}))
 	c.SetDecodeStream(&fakeStream{})
 	return r
+}
+
+// held is the rig's frame source: the capture shown last.
+// TRLC-LINKS: REQ-DSO-211
+func (r *viewRig) held(fn func(*sample.Frame)) {
+	r.fmu.Lock()
+	f := r.f
+	r.fmu.Unlock()
+	fn(f)
+}
+
+// findsBus presses for BUS's search on a scope that captures the shown signal again
+// and again: a clock that never rests is named by a second capture alone.
+// TRLC-LINKS: REQ-DSO-214
+func (r *viewRig) findsBus() {
+	r.t.Helper()
+	seq := r.seq
+	r.c.SetFrameSource(func(fn func(*sample.Frame)) {
+		r.held(func(f *sample.Frame) {
+			seq++
+			next := *f
+			next.Seq, next.Snapshot.TdivS = seq, r.eng.Snapshot().TdivS
+			fn(&next)
+		})
+	})
+	press(r.t, r.c, "f2", "adjustpush")
+	r.c.SetFrameSource(r.held)
 }
 
 // rigContent numbers the rigs' frames' content.

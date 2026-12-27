@@ -157,7 +157,7 @@ func TestBusEyeAccumulatesAnSPIBus(t *testing.T) {
 	c := r.c
 	frame := func(k int) *sample.Frame { return prbsSPIFrame(500e-9, 24e-9, 5000, 3+float64(k)*0.37) }
 	r.show(frame(0))
-	press(t, c, "f2", "adjustpush") // BUS finds the bus
+	r.findsBus()
 	if d, _ := c.Snapshot(); d.DecProto == 0 {
 		t.Fatalf("BUS found no bus: %q", c.View().Notice)
 	}
@@ -198,7 +198,7 @@ func TestBusEyeFoldsOnlyFullRateFrames(t *testing.T) {
 	c := r.c
 	raw := func(k int) *sample.Frame { return prbsSPIFrame(500e-9, 24e-9, 5000, 3+float64(k)*0.37) }
 	r.show(raw(0))
-	press(t, c, "f2", "adjustpush") // BUS finds the bus
+	r.findsBus()
 	if d, _ := c.Snapshot(); d.DecProto == 0 {
 		t.Fatalf("BUS found no bus: %q", c.View().Notice)
 	}

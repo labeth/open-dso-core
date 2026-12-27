@@ -725,6 +725,9 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	// Each channel is sliced once here (clk[k].s): the activity check and the
 	// line and pair checks below read that slicing.
 	clk := [2]clockInfo{clockScore(c1), clockScore(c2)}
+	if sameLine(&clk[0].s, &clk[1].s) { // one signal on both channels: no clock and its data
+		chans[1], clk[1] = nil, clockInfo{}
+	}
 	var active []int
 	for k := range 2 {
 		if clk[k].s.analogue(colTimeS) { // a sine, a triangle, noise: no line of any bus
