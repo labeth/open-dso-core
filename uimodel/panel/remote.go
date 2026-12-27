@@ -580,12 +580,13 @@ func (c *Controller) remoteCall(row string, fn func() SetResult) SetResult {
 	return res
 }
 
-// publish recomputes the snapshot and bumps Seq when it changed.
+// publish recomputes the snapshot and bumps Seq when it changed. One at a time:
+// the later one's snapshot is the newer.
 // TRLC-LINKS: REQ-DSO-211
 func (c *Controller) publish() {
-	s := c.snapLent()
 	c.pubMu.Lock()
 	defer c.pubMu.Unlock()
+	s := c.snapLent()
 	defer s.release()
 	st := c.status(s)
 	h := newSig()
@@ -946,6 +947,9 @@ func (c *Controller) RemoteKey(name string, nomenu bool) SetResult {
 func (c *Controller) RemoteKnob(name string, dir, steps int, nomenu bool) SetResult {
 	if !knobNames[name] {
 		return SetResult{Row: name, Error: fmt.Sprintf("no knob %q", name)}
+	}
+	if !c.hasKey(name) {
+		return SetResult{Row: name, Error: fmt.Sprintf("this scope has %d channels", c.nch)}
 	}
 	dir = choose(dir >= 0, 1, -1)
 	menuKnob := name == "tdiv" || name == "adjust" || name == "horizpos"

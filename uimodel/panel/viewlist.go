@@ -32,9 +32,11 @@ func (u *uiState) listing(now time.Time) bool {
 }
 
 // menuUp reports whether F1..F5 belong to a menu at time now: a sheet, the
-// byte picker or the view list.
-// TRLC-LINKS: REQ-DSO-211, REQ-DSO-212
-func (u *uiState) menuUp(now time.Time) bool { return u.open || u.wpick || u.listing(now) }
+// byte picker, the view list or the review before a write.
+// TRLC-LINKS: REQ-DSO-211, REQ-DSO-212, REQ-DSO-306
+func (u *uiState) menuUp(now time.Time) bool {
+	return u.open || u.wpick || u.listing(now) || u.confirm.kind != confirmNone
+}
 
 // openViewListLocked opens the workspace's view list (c.mu held).
 // TRLC-LINKS: REQ-DSO-211

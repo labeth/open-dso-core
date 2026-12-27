@@ -53,7 +53,7 @@ func (c *Controller) SetPersist(on bool) {
 }
 
 // MenuOpen reports whether a menu is open: a settings sheet, the byte
-// picker or the view list (SCPI MENU?).
+// picker, the view list or the review before a write (SCPI MENU?).
 // TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
 func (c *Controller) MenuOpen() bool {
 	c.mu.Lock()
@@ -62,15 +62,20 @@ func (c *Controller) MenuOpen() bool {
 }
 
 // SetMenuOpen is the SCPI MENU ON/OFF verb, as Menu On/Off does it: ON opens
-// this workspace's sheet (where it was left), OFF closes the sheet or the
-// picker.
-// TRLC-LINKS: REQ-DSO-136, REQ-DSO-212
+// this workspace's sheet (where it was left), none behind a review before a
+// write; OFF closes the sheet or the picker and cancels a review.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-212, REQ-DSO-306
 func (c *Controller) SetMenuOpen(on bool) {
 	c.mu.Lock()
 	switch {
+	case on && c.ui.confirm.kind != confirmNone: // it is a menu that is open
 	case on && !c.ui.open && !c.ui.wpick:
 		c.openWsSheetLocked()
 	case !on:
+		if cs := c.ui.confirm; cs.kind != confirmNone {
+			c.ui.confirm = confirmState{}
+			c.toastLocked(confirmCancelText(cs), confirmFor)
+		}
 		c.ui.vlist = false
 		c.closePickLocked()
 		c.closeSheetLocked()
