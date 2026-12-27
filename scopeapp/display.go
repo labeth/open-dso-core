@@ -859,7 +859,8 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 func quietly(e interface {
 	QuietRLock()
 	QuietRUnlock()
-}, fn func()) {
+}, fn func(),
+) {
 	e.QuietRLock()
 	defer e.QuietRUnlock()
 	fn()
