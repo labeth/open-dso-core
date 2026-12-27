@@ -18,7 +18,17 @@ run(async (t) => {
   // TRLC-LINKS: REQ-DSO-180
   const post = (path, data) => page.request.post(url + path, { data });
   // TRLC-LINKS: REQ-DSO-180
-  const tip = () => page.evaluate(() => { const e = document.getElementById("refuseTip"); return e.hidden ? "" : e.textContent; });
+  const tip = () => page.evaluate(() => { const e = document.getElementById("refuseTip"); return e.hidden ? window.told || "" : e.textContent; });
+  // hush hides the reason shown; one shown after it is kept for tip, for it hides
+  // itself after some seconds, which may be over before a loaded PC looks
+  // TRLC-LINKS: REQ-DSO-180
+  const hush = () => page.evaluate(() => {
+    const e = document.getElementById("refuseTip");
+    e.hidden = true; window.told = "";
+    if (window.toldBy) return;
+    window.toldBy = new MutationObserver(() => { if (!e.hidden) window.told = e.textContent; });
+    window.toldBy.observe(e, { attributes: true, attributeFilter: ["hidden"], childList: true });
+  });
   // TRLC-LINKS: REQ-DSO-180
   const walk = async (name, body) => {
     try {
@@ -73,7 +83,8 @@ run(async (t) => {
     // type types into a field and leaves it; told is the reason shown
     // TRLC-LINKS: REQ-DSO-180
     const type = async (sel, text) => {
-      await page.evaluate((s) => { document.getElementById("refuseTip").hidden = true; document.querySelector(s).scrollIntoView({ block: "center" }); }, sel);
+      await hush();
+      await page.evaluate((s) => { document.querySelector(s).scrollIntoView({ block: "center" }); }, sel);
       await page.focus(sel);
       await page.keyboard.press("Control+a");
       await page.keyboard.press("Delete");

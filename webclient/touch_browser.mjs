@@ -69,7 +69,7 @@ run(async (t) => {
   await press("display/1/1/view.persist", "Off");
   await t.until(() => on("display/1/1/view.persist", "On"), "a switch switches on");
   await page.selectOption(at("bus/1/1/bus.protocol") + " select", { label: "UART" });
-  await t.until(() => page.evaluate((s) => !!document.querySelector(s), at("bus/3/6/bus.trigger_on") + " button:enabled"), "a protocol chosen from the list lights the rows that need one");
+  await t.until(() => page.evaluate((s) => !!document.querySelector(s), at("bus/3/4/bus.trigger_on") + " button:enabled"), "a protocol chosen from the list lights the rows that need one");
   await press("tools/1/3/hd.open.cursors", "Open");
   await t.until(() => page.evaluate(() => document.activeElement.closest(".td")?.dataset.drawer === "cursors"), "a link goes to its drawer");
   await press("readings.1/1/1/hd.channel", "3");
