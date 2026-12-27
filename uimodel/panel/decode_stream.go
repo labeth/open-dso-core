@@ -170,7 +170,7 @@ func (c *Controller) runStream(again bool) {
 			if (l.moved || l.came < streamFrames) && c.eng.Snapshot().Running {
 				// a scope just restarted, or one that waits for its trigger: that
 				// the bus is not there is not known
-				c.awaitLevels(s, name, l)
+				c.awaitLevels(s, l)
 				return
 			}
 			s.Refuse(c.noLevelsNote(name, l.at))

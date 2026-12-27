@@ -328,7 +328,7 @@ func TestARestoredStreamWaitsForCaptures(t *testing.T) {
 	if !waitFor(30*time.Second, func() bool { c.checkStream(); return s.Snapshot().State == streamwire.Failed }) {
 		t.Fatalf("not refused: %+v", s.Snapshot())
 	}
-	waits(t, c, "no captures come")
+	waits(t, c, "Waiting for a capture")
 	come.Store(true)
 	if !waitFor(30*time.Second, func() bool { c.checkStream(); return s.Snapshot().State == streamwire.Streaming }) {
 		t.Fatalf("captures come: %+v", s.Snapshot())
@@ -416,5 +416,17 @@ func TestScrolledStreamStandsStill(t *testing.T) {
 	c.scrollStreamList(2)
 	if now := page(); now.Top != 2 {
 		t.Errorf("two lines down from the oldest: line %d", now.Top)
+	}
+}
+
+// What a waiting stream says fits the display's line whole, that it starts by
+// itself too.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-228
+func TestAWaitingStreamSaysSoInOneLine(t *testing.T) {
+	const line = 100 // characters; the line cuts at some 110
+	for _, l := range []levelLook{{}, {moved: true}, {untrig: true}} {
+		if why := levelsWhy(l) + streamWaits; len(why) > line {
+			t.Errorf("%d characters: %q", len(why), why)
+		}
 	}
 }
