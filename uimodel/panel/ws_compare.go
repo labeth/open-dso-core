@@ -442,7 +442,7 @@ func (c *Controller) stackFinish(f *sample.Frame) {
 	c.mu.Unlock()
 	c.maskSetMsg("")
 	if same {
-		c.maskBuildStart()
+		c.maskBuildFrom(false) // OnFrame's caller holds the frame source's lock
 	} else {
 		c.maskNone("")
 	}

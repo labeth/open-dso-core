@@ -43,8 +43,16 @@ func maskTolCodes(tol int, cpd float64) int {
 // channel is not DC-coupled (zone/mask test RAW capture codes; AC/GND are
 // display-only transforms here — what the user sees would not be what is
 // tested; same guard as the web).
+// It reads the newest frame: not for a caller under the frame source's lock
+// (maskBuildFrom).
 // TRLC-LINKS: REQ-DSO-139
-func (c *Controller) maskBuildStart() {
+func (c *Controller) maskBuildStart() { c.maskBuildFrom(true) }
+
+// maskBuildFrom is maskBuildStart; look says to read the newest frame first,
+// so that a clipped trace is refused at once and not at the build's first
+// capture. OnFrame, whose caller holds the frame source's lock, must not look.
+// TRLC-LINKS: REQ-DSO-139
+func (c *Controller) maskBuildFrom(look bool) {
 	c.mu.Lock()
 	if c.maskBuilding {
 		c.mu.Unlock()
@@ -68,14 +76,7 @@ func (c *Controller) maskBuildStart() {
 		c.maskNone(fmt.Sprintf("MASK: set C%d coupling to DC first", ch+1))
 		return
 	}
-	clipped := false // on the screen now: said at once, not after the first capture
-	c.frameFn(func(f *sample.Frame) {
-		if f != nil && c.maskTakes(f) {
-			low, high := measure.TraceClips(&f.Traces[ch], min(f.Len(), len(f.Codes8(ch))))
-			clipped = low || high
-		}
-	})
-	if clipped {
+	if look && c.maskClips(ch) { // on the screen now: said at once, not after the first capture
 		c.maskNone(maskClipped(ch))
 		return
 	}
@@ -101,6 +102,19 @@ func (c *Controller) maskNone(msg string) {
 	if msg != "" {
 		c.maskSetMsg(msg)
 	}
+}
+
+// maskClips reports that ch is clipped in the newest frame, one a mask could
+// be built from.
+// TRLC-LINKS: REQ-DSO-139
+func (c *Controller) maskClips(ch int) (clipped bool) {
+	c.frameFn(func(f *sample.Frame) {
+		if f != nil && c.maskTakes(f) {
+			low, high := measure.TraceClips(&f.Traces[ch], min(f.Len(), len(f.Codes8(ch))))
+			clipped = low || high
+		}
+	})
+	return clipped
 }
 
 // maskClipped is why no mask is built of a clipped trace.
