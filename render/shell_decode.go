@@ -193,6 +193,9 @@ func (l *lane) drawPackets() {
 				l.drawPacket(&run)
 			}
 			run = packetRun{i0: s.I0, i1: s.I1, mark: mark}
+			if len(l.marks) == 0 {
+				run.i1 = l.packetEnd(i)
+			}
 			if mark >= 0 {
 				m := &l.marks[mark]
 				if m.Num > 0 {
@@ -211,6 +214,24 @@ func (l *lane) drawPackets() {
 	if open {
 		l.drawPacket(&run)
 	}
+}
+
+// packetEnd is where the packet that opens with span i ends, of a lane without
+// the workspace's list: its units follow each other without a pause.
+// TRLC-LINKS: REQ-DSO-214
+func (l *lane) packetEnd(i int) int {
+	end := l.spans[i].I1
+	for k := i + 1; k < len(l.spans); k++ {
+		s := &l.spans[k]
+		if l.encl[k] || s.Kind == "gap" {
+			continue
+		}
+		if s.I0-end > s.I1-s.I0 {
+			break
+		}
+		end = max(end, s.I1)
+	}
+	return end
 }
 
 // addUnit writes unit s after run's text while the packet's block has room, one
