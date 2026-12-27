@@ -1,6 +1,6 @@
 // Package analysis holds the measurement analysis the task workspaces share
 // between the scope's LCD and the web app (ADR-TASK-WORKSPACES): decoded
-// packets and a list of them that holds still (BUS), the eye diagram and its
+// packets and the list of those of one capture (BUS), the eye diagram and its
 // jitter figures (BUS again), spectral peaks with harmonics and THD (SPECTRUM),
 // running statistics (MEASURE), and the reference difference and repeat test
 // behind a stacked master (COMPARE).

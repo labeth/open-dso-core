@@ -5,7 +5,7 @@
 // packet panel offers the manual route and an explicit Auto-detect that warns
 // about the timebase; Auto-detect finds the UART and turns decoding on with a
 // notice; the packet table lists the two complete messages and the cut one, marked, in fixed
-// columns (hex, then a left-aligned text) and holds still while they repeat;
+// columns (hex, then a left-aligned text) whose rows stay while they repeat;
 // a click (or Enter) holds the page's frame without Stop and zooms onto the
 // packet, Unfreeze clears the selection (REQ-DSO-316); the strip's
 // format is a setting (hex by default); BUS again lists its views: the eye of the decoded

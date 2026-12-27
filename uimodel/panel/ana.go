@@ -15,7 +15,7 @@ import (
 // Packet is a decoded message.
 type Packet = analysis.Packet
 
-// PacketList holds the listed packets still while messages repeat.
+// PacketList is the packet list of the capture on screen, as the decode lane has it.
 type PacketList = analysis.PacketList
 
 // Eye accumulates an eye diagram.
