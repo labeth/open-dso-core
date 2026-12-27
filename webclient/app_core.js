@@ -225,7 +225,7 @@ function measWhy(key, m, ch) {
   if (!frame) return "No capture yet";
   if (!readsNow(frame)) return "Waiting for a capture at the new settings";
   if (!view["c" + ch]) return chanName(ch) + " is hidden";
-  if (!m && frame.sr_view) return "The scope is measuring the stack";
+  if (!m && frame.sr_view) return frame["why" + ch] || "The scope is measuring the stack";
   if (!m) return "No reading for " + chanName(ch) + " in this capture";
   const b = measSaid(key, m) || { why: "" };
   if (b.why === "Clipped") return "The signal goes past the converter's range: increase V/div or move it back";
