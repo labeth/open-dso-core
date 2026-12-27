@@ -19,6 +19,8 @@ const code = 'const STATUS_WAIT_MS = 1, ASK_WRITE_MS = 1;' + /async function rea
     // TRLC-LINKS: REQ-DSO-204
     goHome() {},
     // TRLC-LINKS: REQ-DSO-204
+    scopeText: (s) => s,
+    // TRLC-LINKS: REQ-DSO-204
     applyStatus() {},
     // TRLC-LINKS: REQ-DSO-204
     Date: {now: () => now},
