@@ -19,6 +19,13 @@ let fftLeased = false; // this page holds the spectrum lease (given back when th
 let lastSeq = 0;
 let myEpoch = 0;      // single-active-client token from /api/claim; a newer browser supersedes us
 let superseded = false; // set when the device is taken over by another browser
+// A page taken over does nothing more: none of its timers fires again, those set
+// later neither.
+for (const set of ["setTimeout", "setInterval"]) {
+  const own = window[set];
+  // TRLC-LINKS: REQ-DSO-023, REQ-DSO-161
+  window[set] = (fn, ms) => own.call(window, () => { if (!superseded) fn(); }, ms);
+}
 let lvlDragging = false, offDragging = false;
 let frozen = false;
 // Probe attenuation is a tip-referred display multiplier: every volts the

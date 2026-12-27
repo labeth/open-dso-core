@@ -18,8 +18,21 @@ import (
 )
 
 // noSamples is why there is no math trace or X-Y figure: the frame is a live
-// picture's extremes, and what is reckoned from two channels needs samples.
-const noSamples = "too fast for this picture"
+// picture's extremes, and what is reckoned from two channels needs samples. A
+// running scope is asked for them; stopped, runForSamples says how they come.
+const (
+	noSamples     = "too fast for this picture"
+	runForSamples = "press Run for samples"
+)
+
+// figureWhy is the reason of the two for hud's scope.
+// TRLC-LINKS: REQ-DSO-021
+func figureWhy(hud HUD) string {
+	if hud.Running {
+		return noSamples
+	}
+	return runForSamples
+}
 
 // xyCol is the column of code c of an X-Y figure's horizontal channel: a division
 // of it is one of the graticule's, as in Y-T.
@@ -42,7 +55,7 @@ func drawXY(sf Canvas, p plotArea, f *sample.Frame, hud HUD) {
 		return
 	}
 	if !measure.Resolves(f, xa, ya) {
-		DrawText(sf, 8, p.y0+p.h/2, "X-Y: "+noSamples, colMath, 1)
+		DrawText(sf, 8, p.y0+p.h/2, "X-Y: "+figureWhy(hud), colMath, 1)
 		return
 	}
 	c1, c2 := f.Codes8(xa)[:valid], f.Codes8(ya)[:valid]
@@ -220,7 +233,7 @@ func drawMath(sf Canvas, p plotArea, f *sample.Frame, hud HUD, win int, xc, posF
 		return
 	}
 	if !measure.Resolves(f, ca, cb) {
-		DrawText(sf, 300, 12, "M: "+noSamples, colMath, 1)
+		DrawText(sf, 300, 12, "M: "+figureWhy(hud), colMath, 1)
 		return
 	}
 	drawMathTrace(sf, p, f, hud, ca, cb, f.Codes8(ca)[:valid], f.Codes8(cb)[:valid], win, xc, posFrac)

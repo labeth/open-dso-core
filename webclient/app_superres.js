@@ -121,6 +121,7 @@ function srRemeasure(f) {
   for (const s of f.sr || []) {
     const inv = chanInv(s.n) ? 1 : 0;
     if (s.inv === inv) continue;
+    if (s.inv !== undefined) f["why" + s.n] = ""; // of the other way up; one asked again stands until the answer
     s.inv = inv;
     f["m" + s.n] = null;
     const q = srAsk(s.codes, SR_MEAS_MAX);
@@ -129,9 +130,15 @@ function srRemeasure(f) {
     const at = (c) => Math.round((128 + (c - 128) / q.scale) * 256), [lo, hi] = srRails(s.rail);
     const ends = !s.comp ? "&lo=" + at(lo) + "&hi=" + at(hi) : s.cut ? "&cut=" + s.cut : "";
     ask("/api/measure?vpc=" + s.vpc * q.scale + "&off=" + s.off + "&dt=" + s.dt * q.step + "&cpl=" + s.cpl + "&inv=" + inv + ends, { method: "POST", body: q.words })
-      .then((r) => r.ok ? r.json() : null)
-      .then((r) => { if (r && r.ok && s.inv === inv) { f["m" + s.n] = r.meas; if (frame === f) updateMeas(); } })
-      .catch(() => { s.inv = undefined; }); // no answer: asked again with the next status
+      .then((r) => { if (!r.ok) throw Error("The scope did not measure the stack (" + r.status + "): it is asked again"); return r.json(); })
+      .then((r) => {
+        if (s.inv !== inv) return;
+        // asked again it would find nothing again: not until the stack is another one
+        if (r.ok) f["m" + s.n] = r.meas; else f["why" + s.n] = "The scope finds nothing to measure in the stack";
+        if (frame === f) updateMeas();
+      })
+      // TRLC-LINKS: REQ-DSO-019
+      .catch((e) => { if (s.inv === inv) { s.inv = undefined; f["why" + s.n] = /^The scope/.test(e.message) ? e.message : ""; } }); // asked again with the next status
   }
 }
 

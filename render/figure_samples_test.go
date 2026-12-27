@@ -45,16 +45,18 @@ func TestNoFigureOfExtremes(t *testing.T) {
 	} {
 		h := defaultHUD()
 		h.MathMode = 2
-		for _, pairs := range []bool{true, false} {
+		for _, x := range []struct{ pairs, running bool }{{true, true}, {true, false}, {false, true}} {
+			pairs, says := x.pairs, map[bool]string{true: noSamples, false: "press Run for samples"}[x.running]
+			h.Running = x.running
 			got, why := NewImage565(m800), NewImage565(m800)
 			draw(got, antiphase(400, pairs), h)
 			if name == "math" {
-				DrawText(why, 300, 12, "M: "+noSamples, colMath, 1)
+				DrawText(why, 300, 12, "M: "+says, colMath, 1)
 			} else {
-				DrawText(why, 8, fullPlot.y0+fullPlot.h/2, "X-Y: "+noSamples, colMath, 1)
+				DrawText(why, 8, fullPlot.y0+fullPlot.h/2, "X-Y: "+says, colMath, 1)
 			}
 			if said := bytes.Equal(got.Pix, why.Pix); said != pairs {
-				t.Errorf("%s, extremes %v: the reason alone is drawn: %v", name, pairs, said)
+				t.Errorf("%s, extremes %v, running %v: the reason alone is drawn: %v", name, pairs, x.running, said)
 			}
 		}
 	}

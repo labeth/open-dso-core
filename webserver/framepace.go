@@ -111,7 +111,8 @@ func (p *framePace) changed() {
 }
 
 // polls are the requests a page sends by POST all the time: no settings.
-var polls = map[string]bool{"/api/sound.bin": true, "/api/stream/frames.bin": true}
+// A stack sent to be measured sets nothing either.
+var polls = map[string]bool{"/api/sound.bin": true, "/api/stream/frames.bin": true, "/api/measure": true}
 
 // noteChanges is h, each POST carried out noted as a page's setting, a poll's
 // apart.

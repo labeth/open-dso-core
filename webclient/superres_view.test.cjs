@@ -41,5 +41,29 @@ vm.runInContext(code, c);
   c.srShows(g, [cut, null], [cut, null], [0, 0], 1, null, true);
   c.srRemeasure(g);
   assert.ok(g.clip1 && /&cut=2$/.test(asked[3][0]), 'compensated, its cut is judged before');
+  // the scope refuses the first time and finds nothing the second: asked again after
+  // the first only, and either says so
+  const core = fs.readFileSync('app_core.js', 'utf8'), h = { vpc1: 1, off1_v: 0, sr_view: true };
+  // TRLC-LINKS: REQ-DSO-311
+  Object.assign(c, { readsNow: () => true, view: { c1: true }, frame: h });
+  vm.runInContext(/^function measWhy[^]*?\n}\n/m.exec(core)[0], c);
+  const answers = [{ ok: false, status: 400 }, { ok: true,
+    // TRLC-LINKS: REQ-DSO-019
+    json: async () => ({ ok: false }) }];
+  let n = 0;
+  // TRLC-LINKS: REQ-DSO-019
+  c.fetch = async () => answers[Math.min(n++, 1)];
+  // TRLC-LINKS: REQ-DSO-019
+  const settle = () => new Promise((res) => setTimeout(res, 5));
+  c.srShows(h, [a, null], [a, null], [0, 0], 1, null, false);
+  c.srRemeasure(h); assert.match(c.measWhy("Vpp", h.m1, 1), /is measuring/); await settle();
+  assert.match(c.measWhy("Vpp", h.m1, 1), /did not measure the stack \(400\)/);
+  c.srRemeasure(h);
+  assert.match(c.measWhy("Vpp", h.m1, 1), /did not measure/, 'the words stand while it is asked again');
+  await settle();
+  assert.equal(n, 2, 'a refused stack is asked again');
+  assert.match(c.measWhy("Vpp", h.m1, 1), /finds nothing to measure/);
+  c.srRemeasure(h); await settle();
+  assert.equal(n, 2, 'one with nothing in it is not');
   console.log('ALL PASS');
 })();

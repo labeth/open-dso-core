@@ -93,7 +93,7 @@ function shellRefuse(el, why) {
     tip.style.left = Math.max(8, Math.min(innerWidth - 340, r.left)) + "px";
     tip.style.top = (below ? r.bottom + 6 : r.top - 34) + "px";
   } else { tip.style.left = "50%"; tip.style.top = "64px"; }
-  announce(why);
+  announce(tip.textContent);
   clearTimeout(refuseT);
   refuseT = setTimeout(() => { tip.hidden = true; }, Math.max(3200, why.length * 60));
 }
@@ -169,6 +169,8 @@ const _fetch = window.fetch;
 // TRLC-LINKS: REQ-DSO-303
 window.fetch = function (u, o) {
   const api = typeof u === "string" && u.startsWith("/api/");
+  // a page taken over asks nothing more: the scope would refuse it, and be as busy
+  if (api && superseded) return Promise.resolve(new Response('{"ok":false,"error":"another browser has the scope"}', { status: 409, headers: { "Content-Type": "application/json" } }));
   // every request says which page sends it: the scope refuses a page taken over
   // TRLC-LINKS: REQ-DSO-161
   if (api && myEpoch) o = { ...o, headers: { ...(o && o.headers), "X-Dso-Epoch": String(myEpoch) } };
@@ -273,6 +275,24 @@ function trigSummary() {
 // TRLC-LINKS: REQ-DSO-310
 function shellSay(text) { shell.say = text; shell.sayAt = performance.now(); shell.frameT = 0; if (st) shellStatus(); }
 
+// shellFaults says that a part of the scope failed and began again, or a request
+// did, when the status counts one more than before: the scope's own screen says it
+// too. One that comes again and again is said once a minute.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-303
+function shellFaults() {
+  const now = { run: st.run_id, program: st.program_faults || 0, handler: st.handler_panics || 0 }, was = shell.faults;
+  shell.faults = now;
+  if (!was) return; // those from before the page was opened
+  const same = was.run === now.run, t = performance.now(); // else the scope started again, and counts from 0
+  for (const [kind, head, what] of [["program", "Part of the scope restarted after a fault", st.last_fault], ["handler", "A request to the scope ended in a fault", st.last_panic]]) {
+    if (now[kind] <= (same ? was[kind] : 0)) continue;
+    const text = head + (what ? ": " + scopeText(what) : "");
+    if (shell.faultSaid === text && t - shell.faultT < 60000) continue;
+    shell.faultSaid = text; shell.faultT = t;
+    toast(text, "warn");
+  }
+}
+
 // shellNotes says in the ticker what a status read changed: the trigger's
 // place, a channel hidden or shown, a probe factor, a finished single shot.
 // It follows the scope, so a change made at the panel is named too.
@@ -280,10 +300,12 @@ function shellSay(text) { shell.say = text; shell.sayAt = performance.now(); she
 function shellNotes() {
   const now = { pos: Math.round((Number.isFinite(st.trig_pos_frac) ? st.trig_pos_frac : 0.5) * 100), single: !!st.single, run: !!st.running, ch: chanNums().map((n) => [n, !!st["on" + n], st["probe" + n] || 1]) };
   // with no frames coming, a setting the plot draws (the level's line, an
-  // offset) shows with a redraw of the held picture
-  now.sig = st.trig_volts + "|" + st.trig_source + "|" + chanNums().map((n) => st["off" + n + "_v"] + "," + st["vdiv" + n]).join();
+  // offset) shows with a redraw of the held picture; so does the stop itself, for
+  // the figure that waits for samples (figureWaits)
+  now.sig = !!st.running + "|" + st.trig_volts + "|" + st.trig_source + "|" + chanNums().map((n) => st["off" + n + "_v"] + "," + st["vdiv" + n]).join();
   const was = shell.seen;
   shell.seen = now;
+  shellFaults();
   // the scope runs other software than when the page was loaded: its scripts
   // are the old ones until it is loaded again
   if (shell.version === undefined) shell.version = st.version;

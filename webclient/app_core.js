@@ -225,7 +225,7 @@ function measWhy(key, m, ch) {
   if (!frame) return "No capture yet";
   if (!readsNow(frame)) return "Waiting for a capture at the new settings";
   if (!view["c" + ch]) return chanName(ch) + " is hidden";
-  if (!m && frame.sr_view) return "The scope is measuring the stack";
+  if (!m && frame.sr_view) return frame["why" + ch] || "The scope is measuring the stack";
   if (!m) return "No reading for " + chanName(ch) + " in this capture";
   const b = measSaid(key, m) || { why: "" };
   if (b.why === "Clipped") return "The signal goes past the converter's range: increase V/div or move it back";
@@ -743,6 +743,10 @@ function showSuperseded() {
   o.querySelector("button").focus();
   pageStreamHeld = false;
   if (webdec.worker) { webdec.worker.terminate(); webdec.worker = null; }
+  // and what it plays: SOUND's Listen, a bus's notes and its audio
+  sndClientStop(snd);
+  if (vis.sy) synthStop(vis.sy);
+  visAudioPlay(false);
 }
 
 let pollIdleT = 0; // the frame poll's idle tick (frozen, or a hidden tab)
@@ -1217,7 +1221,7 @@ async function autosetUndo() {
     if (got.ok) { toast("Autoset undone: the settings are as before"); return; }
     why = got.error || why;
   } catch (e) { }
-  toast("Autoset not undone: " + why, "warn");
+  toast("Autoset not undone: " + scopeText(why), "warn");
 }
 // autoset runs the scope's AUTO for the workspace this page shows, or for
 // workspace forWs ("scope": the eye's fit wants SCOPE's edge-triggered
@@ -1226,7 +1230,7 @@ async function autosetUndo() {
 async function autoset(forWs) {
   if (autosetBusy) { if (typeof forWs !== "string") autosetCancel(); return; }
   autosetBusy = true;
-  let finishAutoset, completed = false, why = "no answer from the scope";
+  let finishAutoset, completed = false, lost = false, why = "no answer from the scope";
   autosetDone = new Promise(resolve => { finishAutoset = resolve; });
   let asked;
   autosetAsked = new Promise(resolve => { asked = resolve; });
@@ -1260,7 +1264,7 @@ async function autoset(forWs) {
       await new Promise(resolve => setTimeout(resolve, 100));
       let status;
       // one status lost is no end of the sweep; none for as long as one may take is
-      try { status = await readStatus(); heard = Date.now(); } catch (e) { if (Date.now() - heard > STATUS_WAIT_MS) throw e; continue; }
+      try { status = await readStatus(); heard = Date.now(); } catch (e) { if (Date.now() - heard > STATUS_WAIT_MS) { lost = true; throw e; } continue; }
       if (status.run_id !== run) { why = "the scope restarted"; return; } // its counts begin again: no end of this sweep
       if (status.panel && status.panel.AutosetBusy) sawBusy = true;
       else if (sawBusy || (status.panel && (status.panel.AutosetDone || 0) !== doneBefore)) {
@@ -1280,7 +1284,11 @@ async function autoset(forWs) {
     if (p.Notice && p.Notice !== noticeBefore && /^AUTO/.test(p.Notice) && forWs !== "bus") toast(scopeText(p.Notice.replace(/ · Help, Autoset, .*$/, "")), "", undo);
     else if (undo) toast("Autoset is done", "", undo);
   } catch (e) {
-    completed = false;
+    if (!lost) { // the page's own code, which says nothing of the scope
+      console.error(e);
+      why = "a fault in this page (" + (e && e.message || e) + "): load it again";
+      if (completed && typeof toast === "function") toast("Autoset is done, but not all of it is shown: " + why, "warn");
+    }
   } finally {
     autosetBusy = false;
     asked();
