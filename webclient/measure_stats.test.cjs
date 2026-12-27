@@ -57,6 +57,27 @@ c.st = { ...c.st, panel: {} }; c.measFollowZero();
 assert.equal(c.count("1:Vpp"), 1, 'the first status is no zeroing');
 c.st = { ...c.st, panel: { StatsZeroed: 1 } }; c.measFollowZero();
 assert.equal(c.count("1:Vpp"), 0, 'zeroed on the scope');
+// this page's own reset, which the scope counts too, begins one population, not two
+{
+  const button = {};
+  // TRLC-LINKS: REQ-DSO-312
+  Object.assign(c, { $: () => button, toast: String, within: Object, WRITE_WAIT_MS: 1 });
+  // TRLC-LINKS: REQ-DSO-312
+  c.fetch = async () => ({ ok: true });
+  vm.runInContext(/^\$\("statsReset"\)[^]*?\n};\n/m.exec(src)[0], c);
+  // TRLC-LINKS: REQ-DSO-312
+  const status = (n) => { c.st = { ...c.st, panel: { StatsZeroed: n } }; c.measFollowZero(); };
+  // TRLC-LINKS: REQ-DSO-312
+  const three = () => { for (let k = 0; k < 3; k++) { c.frame = { seq: c.frame.seq + 1, meas_seq: c.frame.seq + 1, m1: m(25e-9) }; c.measAccumulate(); } };
+  button.onclick(); status(1); three(); status(2);
+  assert.equal(c.count("1:Vpp"), 3, 'the scope\'s count of the page\'s own reset began a second population');
+  status(3);
+  assert.equal(c.count("1:Vpp"), 0, 'another\'s reset still does');
+  button.onclick(); three(); status(5);
+  assert.equal(c.count("1:Vpp"), 0, 'its own and another\'s together too');
+  button.onclick(); status(0); three(); status(1);
+  assert.equal(c.count("1:Vpp"), 0, 'after a restart of the scope no old reset is waited for');
+}
 // a clipped record's peaks and a rise the samples do not resolve are bounds:
 // marked, counted, and no mean of them (REQ-DSO-311)
 const cut = { id: "pkpk", mark: ">", why: "Clipped" };

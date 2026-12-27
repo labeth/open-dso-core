@@ -67,6 +67,7 @@ function measReset(why) { measStats.clear(); measCaptures = 0; measNewWhy = why 
 
 // measZeroed is the scope's count of the times its statistics were zeroed by hand.
 let measZeroed = -1;
+let measOwnZeros = 0; // those of them this page asked for, whose population it has begun already
 // measFollowZero begins a new population with the scope's own, zeroed on its panel,
 // a phone or another page.
 // TRLC-LINKS: REQ-DSO-312
@@ -74,7 +75,10 @@ function measFollowZero() {
   if (!st || !st.panel) return;
   const n = st.panel.StatsZeroed || 0, was = measZeroed;
   measZeroed = n;
-  if (was >= 0 && was !== n) measReset("reset");
+  if (was < 0 || was === n) return;
+  const own = Math.max(0, Math.min(measOwnZeros, n - was));
+  measOwnZeros = n < was ? 0 : measOwnZeros - own; // fewer: the scope began anew
+  if (n - was !== own) measReset("reset");
 }
 
 // MEAS_IDS are the readouts' statistics keys ("1:Vpp"), per channel number,
@@ -225,8 +229,13 @@ $("statsReset").onclick = () => {
   measReset("reset");
   toast("Statistics restarted: a new population");
   // the scope's own begin anew too; a scope without a panel has none
-  if (st && st.panel) fetch("/api/sheets/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: "meas.stats", action: "zero" }), ...within(WRITE_WAIT_MS) })
-    .catch(() => toast("The scope's own statistics go on: no answer from it", "warn"));
+  if (!st || !st.panel) return;
+  measOwnZeros++;
+  fetch("/api/sheets/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row: "meas.stats", action: "zero" }), ...within(WRITE_WAIT_MS) })
+    // TRLC-LINKS: REQ-DSO-312
+    .then((r) => { if (!r.ok) throw Error("it answered " + r.status); })
+    // TRLC-LINKS: REQ-DSO-312
+    .catch((e) => { measOwnZeros = Math.max(0, measOwnZeros - 1); toast("The scope's own statistics go on: " + (/^it /.test(e.message) ? e.message : "no answer from it"), "warn"); });
 };
 // TRLC-LINKS: REQ-DSO-217
 $("quickMore").onclick = () => { setWs("measure"); if (ws.measView !== "stats") measSetView("stats"); };
