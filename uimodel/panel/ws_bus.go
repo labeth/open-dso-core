@@ -1640,15 +1640,13 @@ func (c *Controller) findOn(auto AutoSource, wanted func() bool, res decode.Resu
 			first = &dec
 		}
 		r, s, ok, stepped := c.findAtFullRate(full, t, first, auto, wanted)
-		if ok && !weakFind(r) && !partSPI(r) {
+		switch {
+		case ok && !weakFind(r) && !partSPI(r):
 			return r, s, true, stepped
-		}
-		if ok {
-			if found && !replaces(r, res) {
-				c.setTdivNearest(entry)
-			} else {
-				res, sampleS, found, at = r, s, true, stepped
-			}
+		case ok && found && !replaces(r, res):
+			c.setTdivNearest(entry)
+		case ok:
+			res, sampleS, found, at = r, s, true, stepped
 		}
 	}
 	return c.findPast(auto, wanted, dec, res, sampleS, found, at, entry, slowFirst, slowDone)
@@ -2043,15 +2041,8 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 				return keep(l, at)
 			}
 			before = l
-			if l.found && decimatedStands(l.res) && clockFromRecord(l.res) {
-				if searching {
-					e.LeaseSearchView(0)
-				}
-				hidden := c.fasterThan(l)
-				c.setTdivNearest(at)
-				if hidden {
-					continue // a faster bus's bursts, averaged
-				}
+			if c.averagedBursts(l, at) {
+				continue
 			}
 			if l.found && decimatedStands(l.res) {
 				if held != nil && l.res.Proto == held.res.Proto {
@@ -2076,6 +2067,20 @@ func (c *Controller) findSlowBus(auto AutoSource, wanted func() bool, prior stri
 	}
 	c.setTdivNearest(prev)
 	return decode.Result{}, 0, false, 0, false
+}
+
+// averagedBursts reports a slow look l at the timebase at that took a faster bus's
+// bursts, averaged, for a clock (fasterThan).
+// TRLC-LINKS: REQ-DSO-214, REQ-DSO-223
+func (c *Controller) averagedBursts(l look, at float64) bool {
+	if !l.found || !decimatedStands(l.res) || !clockFromRecord(l.res) {
+		return false
+	}
+	if e, ok := c.eng.(searchViewLeaser); ok {
+		e.LeaseSearchView(0)
+	}
+	defer c.setTdivNearest(at)
+	return c.fasterThan(l)
 }
 
 // fasterThan reports that a line of the clocked bus l, named on a slow record,
@@ -2245,17 +2250,19 @@ func (c *Controller) findAtFullRate(full, t float64, first *look, auto AutoSourc
 	var cut *look // a find the short record may have cut a frame of: kept, should the whole record show nothing else
 	if w := c.windowTdiv(); w > 0 && w < t {
 		c.setTdivNearest(w)
-		if l := c.detectWith(false, true, at(w), auto, detectWait); l.found && namedFirst(dec, l.res, l.sampleS) {
+		l := c.detectWith(false, true, at(w), auto, detectWait)
+		switch {
+		case l.found && namedFirst(dec, l.res, l.sampleS):
 			// the whole record named the bus this short one holds a part of (a
 			// 1 Mbit/s CAN line, few samples a bit): the few bytes do not count
 			c.setTdivNearest(t)
 			return keep(dec.res, dec.sampleS, t)
-		} else if l.found && dense != nil && !replaces(l.res, dense.res) {
+		case l.found && dense != nil && !replaces(l.res, dense.res):
 			c.setTdivNearest(denseAt)
 			return keep(dense.res, dense.sampleS, denseAt)
-		} else if l.found && !usbPDRateManchester(l.res) {
+		case l.found && !usbPDRateManchester(l.res):
 			return keep(l.res, l.sampleS, w)
-		} else if l.found {
+		case l.found:
 			cut = &l
 		}
 		c.setTdivNearest(t)

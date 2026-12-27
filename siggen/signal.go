@@ -178,7 +178,7 @@ func (s Signal) v(t float64) float64 {
 		}
 		return s.Offset - a + 2*a*lv
 	}
-	if s.Kind == "noise" {
+	if s.Kind == kindNoise {
 		return s.Offset + gauss(s.Seed, t)*s.Vpp/6
 	}
 	if s.Freq <= 0 || s.Kind == "dc" {
@@ -319,8 +319,11 @@ const kindPulse = "pulse"
 // kindSquare is the square waveform's kind.
 const kindSquare = "square"
 
+// kindNoise is the noise's kind.
+const kindNoise = "noise"
+
 // waveKinds are the waveform kinds; every other kind is a protocol line.
-var waveKinds = map[string]bool{"dc": true, "sine": true, kindSquare: true, kindPulse: true, "triangle": true, "ramp": true, "noise": true}
+var waveKinds = map[string]bool{"dc": true, "sine": true, kindSquare: true, kindPulse: true, "triangle": true, "ramp": true, kindNoise: true}
 
 // Parse parses one input's "kind,freq,vpp,offset[,key=value...]".
 // TRLC-LINKS: REQ-DSO-298

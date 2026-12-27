@@ -94,7 +94,7 @@ func (b *Board) averaged(vs []float64, v view, t0, dt, width float64, cd coder) 
 	n := len(weights)
 	part := width / cells
 	around := make([]float64, n)
-	word := func(t float64) float64 {
+	word := func() float64 {
 		sum := 0.0
 		for k, x := range around {
 			sum += weights[k] * x
@@ -108,14 +108,14 @@ func (b *Board) averaged(vs []float64, v view, t0, dt, width float64, cd coder) 
 		v.means(all, t0-float64(n)/2*part, part, raw, lo, hi)
 		for i := range vs {
 			copy(around, all[i*s:])
-			vs[i] = word(0)
+			vs[i] = word()
 		}
 		return
 	}
 	for i := range vs {
 		t := t0 + float64(i)*dt
 		v.means(around, t-float64(n)/2*part, part, raw, lo, hi)
-		vs[i] = word(t)
+		vs[i] = word()
 	}
 }
 
