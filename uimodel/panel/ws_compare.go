@@ -45,9 +45,19 @@ type stackState struct {
 	prevMode, prevAvg int
 	prevMask          int
 	seq0              uint64
-	frames            int // captures seen while stacking
-	got               int // captures the average holds (the frame says)
-	pending           bool
+	frames            int           // captures seen while stacking
+	got               int           // captures the average holds (the frame says)
+	starting          bool          // stackStart is setting the averaging up: no frame ends the stack yet
+	pending           bool          // the last capture is in: stackFinish has the stack, no cancel
+	ended             chan struct{} // closed once it has
+}
+
+// close ends the wait for a stack that finishes (stackCancel).
+// TRLC-LINKS: REQ-DSO-218
+func (st *stackState) close() {
+	if st.ended != nil {
+		close(st.ended)
+	}
 }
 
 // stabCols is the repeat test's resolution: screen columns compared.
@@ -328,7 +338,7 @@ func (c *Controller) stackStart() error {
 		c.mu.Unlock()
 		return nil
 	}
-	st := &stackState{n: c.stackN, src: src, prevMode: s.st.AcqMode, prevAvg: s.st.AvgCount, prevMask: s.st.MaskMode, seq0: s.st.Seq}
+	st := &stackState{n: c.stackN, src: src, prevMode: s.st.AcqMode, prevAvg: s.st.AvgCount, prevMask: s.st.MaskMode, seq0: s.st.Seq, starting: true, ended: make(chan struct{})}
 	c.stack = st
 	c.mu.Unlock()
 	if s.st.MaskMode != 0 {
@@ -338,6 +348,14 @@ func (c *Controller) stackStart() error {
 	c.eng.SetAcqMode(engine.AcqAverage)
 	if !s.st.Running {
 		_ = c.setRun(0) // cannot fail
+	}
+	c.mu.Lock()
+	st.starting = false
+	gone := c.stack != st
+	c.mu.Unlock()
+	if gone { // cancelled as it was set up: the averaging set since goes too
+		c.stackRestore(st, false)
+		return nil
 	}
 	if c.hd.Load() != nil { // its run cell says how to stop
 		c.toast(fmt.Sprintf("Averaging %d captures of CH%d", st.n, src+1), 2000*time.Millisecond)
@@ -364,7 +382,7 @@ func (c *Controller) stackProgress(f *sample.Frame) bool {
 	st := c.eng.Snapshot()
 	c.mu.Lock()
 	sk := c.stack
-	if sk == nil || sk.pending {
+	if sk == nil || sk.starting || sk.pending {
 		c.mu.Unlock()
 		return false
 	}
@@ -411,19 +429,18 @@ func (c *Controller) stackStatus() (n, of, src int, ok bool) {
 func (c *Controller) stackFinish(f *sample.Frame) {
 	c.mu.Lock()
 	st := c.stack
-	c.mu.Unlock()
 	if st == nil {
+		c.mu.Unlock()
 		return
 	}
+	st.pending = true
+	c.mu.Unlock()
+	defer st.close()
 	c.captureRefFrom(f, 0)
 	same := c.chOf(c.eng.Snapshot().TrigSource) == st.src
 	c.eng.SetAcqMode(st.prevMode)
 	c.eng.SetAvgCount(st.prevAvg)
 	c.mu.Lock()
-	if c.stack != st { // cancelled meanwhile
-		c.mu.Unlock()
-		return
-	}
 	// the stack ends with its master in place: a page reading the row sees
 	// "stacking" until it reads the master, never "none" between
 	c.stack = nil
@@ -459,17 +476,10 @@ func (c *Controller) LentAcq() (mode, avg int, ok bool) {
 	return c.stack.prevMode, c.stack.prevAvg, true
 }
 
-// stackCancel stops a stack: the acquisition is restored unless the user
-// changed it (keepAcq), the mask test mode is put back.
+// stackRestore puts back what stack st changed: the acquisition, unless the user
+// changed it (keepAcq), and the mask test mode.
 // TRLC-LINKS: REQ-DSO-218
-func (c *Controller) stackCancel(why string, keepAcq bool) {
-	c.mu.Lock()
-	st := c.stack
-	c.stack = nil
-	c.mu.Unlock()
-	if st == nil {
-		return
-	}
+func (c *Controller) stackRestore(st *stackState, keepAcq bool) {
 	if !keepAcq {
 		c.eng.SetAcqMode(st.prevMode)
 		c.eng.SetAvgCount(st.prevAvg)
@@ -479,6 +489,28 @@ func (c *Controller) stackCancel(why string, keepAcq bool) {
 	if c.eng.Snapshot().MaskMode != st.prevMask {
 		c.eng.SetMaskMode(st.prevMask)
 	}
+}
+
+// stackCancel stops a stack: the acquisition is restored unless the user
+// changed it (keepAcq), the mask test mode is put back. One whose last capture
+// is in finishes first: its master stands.
+// TRLC-LINKS: REQ-DSO-218
+func (c *Controller) stackCancel(why string, keepAcq bool) {
+	c.mu.Lock()
+	st := c.stack
+	if st != nil && st.pending {
+		c.mu.Unlock()
+		if st.ended != nil {
+			<-st.ended
+		}
+		return
+	}
+	c.stack = nil
+	c.mu.Unlock()
+	if st == nil {
+		return
+	}
+	c.stackRestore(st, keepAcq)
 	if why == "" {
 		why = "Master cancelled - acquisition restored"
 	}

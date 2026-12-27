@@ -322,13 +322,15 @@ func (c *Controller) maskCleared(gen uint64) bool {
 // TRLC-LINKS: REQ-DSO-139, REQ-DSO-218
 func (c *Controller) clearMask() {
 	c.mu.Lock()
-	c.maskGen++
-	c.maskAutoTest, c.maskAutoMode, c.maskBack = false, 0, 0
 	stacking := c.stack != nil
 	c.mu.Unlock()
-	if stacking {
+	if stacking { // first: one that ends just now starts a build
 		c.stackCancel("", false)
 	}
+	c.mu.Lock()
+	c.maskGen++
+	c.maskAutoTest, c.maskAutoMode, c.maskBack = false, 0, 0
+	c.mu.Unlock()
 	c.eng.SetMaskMode(0)
 	c.eng.SetMask(nil)
 	c.eng.ClearMaskFails()
