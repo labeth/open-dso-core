@@ -51,3 +51,45 @@ func TestAutodetectNamesNoBusOnTwoSquares(t *testing.T) {
 		}
 	}
 }
+
+// A clock that pauses is no plain square, though the record hold one burst of
+// it: SPI bytes of 0x55 or 0xAA, one, two or four to a burst, the clock still
+// before and after, are SPI's, in every mode.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func TestAutodetectNamesSPIOfAlternatingBits(t *testing.T) {
+	const half, still = 12, 400 // samples
+	for _, data := range []int{0x55, 0xaa} {
+		for _, bytes := range []int{1, 2, 4} {
+			for _, bursts := range []int{1, 3} {
+				for mode := range 4 {
+					cpol, cpha := mode>>1, mode&1
+					var clk, mosi []uint8
+					put := func(c, d, n int) {
+						for range n {
+							clk, mosi = append(clk, uint8(45+165*c)), append(mosi, uint8(45+165*d))
+						}
+					}
+					put(cpol, 0, still)
+					for range bursts {
+						for b := range 8 * bytes {
+							bit := data >> (7 - b%8) & 1
+							if cpha == 0 {
+								put(cpol, bit, half)
+								put(1-cpol, bit, half)
+							} else {
+								put(1-cpol, bit, half)
+								put(cpol, bit, half)
+							}
+						}
+						put(cpol, 0, still)
+					}
+					r := Autodetect(clk, mosi, 1e-7, "hex")
+					at := fmt.Sprintf("%#x, %d bytes, %d bursts, mode %d", data, bytes, bursts, mode)
+					if !r.OK || r.Proto != protoSPI || r.Roles.ChA != 0 {
+						t.Errorf("%s: %q %s, want SPI", at, r.Proto, r.Src)
+					}
+				}
+			}
+		}
+	}
+}

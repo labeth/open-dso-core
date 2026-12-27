@@ -805,9 +805,20 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	// two squares with nothing else to them carry no data, whatever their rates:
 	// a 50 kHz square beside a 1 MHz one frames as PDI bytes of 00
 	squares := clk[0].s.square() && clk[1].s.square()
+	// a clock of whole bytes and the bits it clocks, 0 and 1 by turns, are SPI's
+	// and nothing else's (32 clocks of one width read as a WS281x word)
+	bytesOn := -1 // the clock's channel
+	for k := range 2 {
+		if alternatingBytes(&clk[k], &clk[1-k].s) {
+			bytesOn = k
+		}
+	}
 	consider := func(r Result, src string, roles Roles) {
 		step()
 		if squares && r.Proto != protoQuad && (strings.HasPrefix(src, "CLK ") || strings.HasPrefix(src, "SCL ")) {
+			return
+		}
+		if bytesOn >= 0 && r.Proto != protoSPI {
 			return
 		}
 		if r.Proto == protoSPI && r.OK {
@@ -827,6 +838,12 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 	line := func(k int) Roles { return Roles{ChA: k, ChB: 1 - k} }
 
 	u0, u1 := clk[0].clockLike(), clk[1].clockLike()
+	switch bytesOn { // its data is as even as the clock
+	case 0:
+		u0, u1 = 1, 0
+	case 1:
+		u0, u1 = 0, 1
+	}
 	hi, lo := math.Max(u0, u1), math.Min(u0, u1)
 	clockedPair := len(active) >= 2 && hi > 0.72 && hi > lo+0.12
 	// A clock beside a line it does not clock is no clocked bus: a UART next to

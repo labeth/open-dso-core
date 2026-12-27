@@ -207,7 +207,9 @@ func i2cEmpties(r Result) int {
 }
 
 // square reports a line that is one square wave over the whole record: every run
-// between two edges as long as the others at its level.
+// between two edges as long as the others at its level, and the parts before the
+// first edge and after the last no longer. A clock that pauses is none, though it
+// pause but at the record's ends: a lone SPI byte of 0x55 is two squares between.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func (s *sliced) square() bool {
 	const least, off = 2, 0.1 // the whole runs a level must show; how far one may be off, or a sample and a half
@@ -227,5 +229,64 @@ func (s *sliced) square() bool {
 			return false
 		}
 	}
-	return min(n[0], n[1]) >= least
+	if min(n[0], n[1]) < least {
+		return false
+	}
+	within := func(level int, part float64) bool {
+		return part <= first[level]+max(1.5, off*first[level])
+	}
+	head, tail := s.edges[0], s.edges[len(s.edges)-1]
+	before, after := 1, 0
+	if head.dir > 0 {
+		before = 0
+	}
+	if tail.dir > 0 {
+		after = 1
+	}
+	return within(before, head.x) && within(after, float64(s.n-1)-tail.x)
+}
+
+// alternatingBytes reports clock c clocking bytes of 0x55 or 0xAA on line d: c
+// runs in bursts of whole bytes, still between them and at the record's ends (a
+// burst the record cuts says nothing), and in every burst d turns with each bit,
+// on the clock's edges. d is then as even a line as its clock, which no measure
+// of evenness tells apart.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func alternatingBytes(c *clockInfo, d *sliced) bool {
+	const still = 4 // half periods without an edge that end a burst
+	if !c.ok || !(c.hp > 0) || c.uniFrac <= 0.72 || !d.ok {
+		return false
+	}
+	e, gap := c.s.edges, still*c.hp
+	bursts, k := 0, 0
+	for from := 0; from < len(e); {
+		to := from + 1
+		for to < len(e) && e[to].x-e[to-1].x < gap {
+			to++
+		}
+		n, first, last := to-from, e[from].x, e[to-1].x
+		cut := from == 0 && first < gap || to == len(e) && float64(c.s.n)-last < gap
+		from = to
+		turns := 0
+		prev := -1.0
+		for ; k < len(d.edges) && d.edges[k].x <= last+gap/2; k++ {
+			x := d.edges[k].x
+			if x < first-gap/2 {
+				return false // data moving while the clock is still
+			}
+			if prev >= 0 && x > first+c.hp/2 && x < last-c.hp/2 && math.Abs(x-prev-2*c.hp) > c.hp/2 {
+				return false // a bit held, or half of one
+			}
+			prev = x
+			turns++
+		}
+		if cut {
+			continue
+		}
+		if n%16 != 0 || turns < n/2-1 || turns > n/2+1 {
+			return false
+		}
+		bursts++
+	}
+	return bursts > 0
 }
