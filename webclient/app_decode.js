@@ -253,13 +253,15 @@ async function copyText(t) {
   if (back && back.focus) back.focus({ preventScroll: true });
   return done;
 }
-// copySay copies t for button b, which says what came of it.
+// copySay copies t for button b, which says what came of it; the end of what an
+// earlier press said does not take that away.
 // TRLC-LINKS: REQ-DSO-207
 async function copySay(b, t) {
   const done = await copyText(t);
   b.textContent = done ? "Copied" : "Not copied";
   if (!done) toast("The browser did not copy the text: select it and press Ctrl+C.", "warn");
-  setTimeout(() => { b.textContent = "Copy"; }, done ? 900 : 2600);
+  clearTimeout(b.copySaid);
+  b.copySaid = setTimeout(() => { b.textContent = "Copy"; }, done ? 900 : 2600);
 }
 
 // watchFault is why a /regex/ of the watch rule can match nothing, "" when it is
