@@ -2782,7 +2782,9 @@ requirements:
   title: BUS workspace
   text: The instrument shall issue no bus detection when the BUS workspace is entered, whether decoding is on or
     off, offer in BUS an explicit Auto-detect action that warns before it runs that it may change the timebase,
-    beside a manual route to the protocol, channel roles, rate and framing, restore the timebase and name the manual
+    beside a manual route to the protocol, channel roles, rate and framing, run for it the search that AUTO runs in
+    BUS from the same timebase so that both name the same bus whatever the timebase was, name no clocked bus found on
+    a slow record whose lines change far faster on a screen of its clock, restore the timebase and name the manual
     route when a detection finds no bus, keep BUS's dedicated AUTO (REQ-DSO-223), list the packets with their
     bytes as hex and as a separate left-aligned string column in fixed columns, always the packets of the record
     that the decode lane shows, in its order and each with its start from the trigger, a packet kept from a record
