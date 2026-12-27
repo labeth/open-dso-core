@@ -514,7 +514,7 @@ func (c *Controller) soundAutoFit(stop chan struct{}) {
 				_ = c.setVdivPos(ch, idx[ch]+2)
 				continue
 			}
-			l := sound.Measure(c.snd.volts(b, ch, nil))
+			l := sound.Measure(c.snd.tipVolts(b, ch, nil))
 			p := c.fe.ProbeFactor(ch)
 			lad := c.ladder(ch)
 			want := len(lad) - 1

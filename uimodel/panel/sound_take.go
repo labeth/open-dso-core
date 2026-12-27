@@ -233,7 +233,7 @@ func (s *soundSvc) manageTakeGate(e soundEngine, set SoundSettings) {
 	if len(b.Scales) == 0 {
 		return
 	}
-	t.SetSoundTrigGate(engine.SoundMarkConfig{Ch: ch, Level: s.codeOf(b, ch, set.GateV), Hyst: 2, Rising: true}, true)
+	t.SetSoundTrigGate(s.edges(ch, s.codeOf(b, ch, set.GateV), 2, true, false), true)
 }
 
 // soundTakeWidth is the columns the LCD draws a take's window in.
