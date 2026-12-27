@@ -137,8 +137,9 @@ function sndMeasure(x) {
 // TRLC-LINKS: REQ-DSO-266
 function sndClipCodes(q) {
   if (!q.length) return false;
-  let lo = 0, hi = 0;
-  for (let i = 0; i < q.length; i++) { if (q[i] <= 512) lo++; if (q[i] >= 253 * 256) hi++; }
+  let mn = 65535, lo = 0, hi = 0;
+  for (let i = 0; i < q.length; i++) { if (q[i] < mn) mn = q[i]; if (q[i] >= 253 * 256) hi++; }
+  if (mn < 7 * 256) for (let i = 0; i < q.length; i++) if (q[i] <= mn + 512) lo++; // the low rail stands at code 6
   return lo * 200 > q.length || hi * 200 > q.length;
 }
 
