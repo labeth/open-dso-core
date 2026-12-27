@@ -148,7 +148,11 @@ func TestEdgeLineSliceMatchesSamples(t *testing.T) {
 		codes, l := codesOf(lv), edgeLineOf(lv)
 		for _, thr := range thrs {
 			for _, have := range []bool{true, false} {
-				want, got := sliceChannel(codes, thr, have), l.slice(thr, have)
+				at := thr
+				if thr <= 0 || thr >= 255 { // a middle off the screen: the bits are made already
+					at = 127.5
+				}
+				want, got := sliceChannel(codes, at, have), l.slice(thr, have)
 				fast := got.codes == nil // sliced from the edges, not the samples
 				want.codes, got.codes = nil, nil
 				if len(want.edges) == 0 {
@@ -161,7 +165,7 @@ func TestEdgeLineSliceMatchesSamples(t *testing.T) {
 					t.Fatalf("n %d thr %v %v: %+v\nwant %+v", n, thr, have, got, want)
 				}
 				if want.ok && fast {
-					w := sliceChannel(codes, thr, have)
+					w := sliceChannel(codes, at, have)
 					for range 40 {
 						x := rng.Float64()*float64(n+2) - 1
 						if a, b := logicAt(&w, x), logicAt(&got, x); a != b {
