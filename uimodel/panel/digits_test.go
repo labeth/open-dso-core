@@ -161,3 +161,18 @@ func TestLevelKnobStopsAtRoundLevels(t *testing.T) {
 		t.Fatalf("five detents up from 0.333 V: %g V (step %g)", v, step)
 	}
 }
+
+// The digits an edit offers reach as far as the row does on either side: with a
+// range that ends at 0 only the finest could be chosen.
+// TRLC-LINKS: REQ-DSO-212
+func TestDigitsReachTheLowerLimitToo(t *testing.T) {
+	for _, x := range []struct {
+		lo, hi, v float64
+		top       int
+	}{{-5e-3, 0, -3e-3, -3}, {-18e-3, 2e-3, -3e-3, -2}, {-5e-3, 5e-3, 1e-3, -3}} {
+		r := &row{kind: wsview.Number, unit: "s", lim: constLim(x.lo, x.hi), step: constStep(1e-3)}
+		if d := newDigits(&sv{}, r, x.v); d.top != x.top || d.fine >= d.top {
+			t.Errorf("%g .. %g s at %g s: digits 1e%d to 1e%d, want the largest 1e%d", x.lo, x.hi, x.v, d.fine, d.top, x.top)
+		}
+	}
+}

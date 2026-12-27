@@ -53,7 +53,7 @@ func (r *row) finestDigit(s *sv) int {
 func newDigits(s *sv, r *row, v float64) digitEdit {
 	d := digitEdit{on: true, v: v, got: v}
 	finest := r.finestDigit(s)
-	_, hi := r.lim(s)
+	lo, hi := r.lim(s)
 	lead := finest + digitsShown
 	if a := math.Abs(v); a > 0 {
 		lead = floorLog10(a * (1 + 1e-9))
@@ -62,7 +62,7 @@ func newDigits(s *sv, r *row, v float64) digitEdit {
 	} else if l := r.ladder; l != nil && len(l(s)) > 1 { // the first step off 0
 		lead = floorLog10(l(s)[1]*(1+1e-9)) + 1
 	}
-	d.top = max(finest, min(lead+1, floorLog10(max(math.Abs(hi), 1e-12)*(1+1e-9))))
+	d.top = max(finest, min(lead+1, floorLog10(max(math.Abs(lo), math.Abs(hi), 1e-12)*(1+1e-9))))
 	d.fine = min(max(finest, lead-digitsShown), d.top)
 	d.at = clampInt(lead-1, d.fine, d.top)
 	return d
