@@ -61,6 +61,8 @@ try {
 
   // Review the stacked result — a first-class view.
   await click("srShow");
+  // The scope measures the stack, a request a channel: both answers, or the checks below say which is missing.
+  await page.waitForFunction(() => frame.m1 && frame.m2, null, { timeout: 15000 }).catch(() => {});
   const rev = await page.evaluate(() => ({
     frozen, len: frame.c1.length, k: sr.st.K, n: sr.st.n,
     float: frame.c1 instanceof Float32Array,
