@@ -1025,7 +1025,7 @@ func (s *halDecoded) emit(frames []decode.StreamFrame) bool {
 			}
 		}
 		s.addEvent(decodedlines.Event{Kind: decodedlines.EventEnd, Sample: ord(f.I1)})
-		if hit {
+		if hit && s.err == nil { // in an overflow the value's own frame is not in the transcript
 			// The frame's line starts at its named start or, unnamed, at
 			// its first unit: the trigger mark goes on that line.
 			first := ord(f.I0)
