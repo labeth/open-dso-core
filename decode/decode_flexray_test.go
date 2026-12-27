@@ -100,7 +100,7 @@ func TestDecodeFlexRayRoundTrip(t *testing.T) {
 
 	// span checks: a TSS start span, data spans, and the 5-byte header note.
 	sawTSS, sawHdr := false, false
-	wantNote := headerNote(want)
+	wantNote := headerNote(want) + " CH A"
 	var kindsBuf strings.Builder
 	for _, s := range r.Spans {
 		kindsBuf.WriteString(s.Kind + " ")

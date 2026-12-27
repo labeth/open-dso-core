@@ -1,0 +1,33 @@
+// ENGMODEL-OWNER-UNIT: FU-DSO-DECODE
+
+package decode
+
+import (
+	"strings"
+	"testing"
+)
+
+// A FlexRay frame of another length than its header says is no good one.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-073
+func TestFlexRayCutFrameIsFlagged(t *testing.T) {
+	var js jsVecs
+	frame := flexFrameBytes(0x123, 5, false, false, []int{1, 2, 3, 4, 5, 6, 7, 8})
+	for _, cut := range []int{0, 1, 4} {
+		r := js.add(flexrayWave([][]int{frame[:len(frame)-cut]}, 20, 8), nil, 5e-9, map[string]any{"bitrate": 10000000},
+			FlexRay(flexrayWave([][]int{frame[:len(frame)-cut]}, 20, 8), 5e-9, FlexRayCfg{Bitrate: 10000000}))
+		if r.OK != (cut == 0) || strings.Contains(r.Text, "!LEN") != (cut > 0) {
+			t.Errorf("%d bytes short: ok %v %q", cut, r.OK, r.Text)
+		}
+	}
+	js.check(t)
+}
+
+// Digital silence on S/PDIF decodes: its subframes, all of zeros.
+// An EM4305 command reads with the field off for the data sheet's 14 clocks.
+// Two PS/2 bytes with no pause between them are two, not a host's request.
+// A SENT record that opens before a long pause pulse reads from the SYNC after it.
+// A LIN response cut after one byte is flagged also where that byte is what the
+// checksum of nothing would be.
+// An encoder's lines that jump together count nothing and are flagged; a turning
+// encoder is read as ever.
+// A PJON packet without data is whole; one whose end does not check is not good.

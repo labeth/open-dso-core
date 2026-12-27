@@ -244,7 +244,7 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 		// flags(5) frameID(11) payloadLen(7) headerCRC(11) cycle(6) = 40 bits,
 		// MSB-first. Emit a note span (kind "addr") right after the TSS.
 		crcOK := false
-		fcrcOK := true
+		fcrcOK := false
 		channel := ""             // the channel the frame CRC checks for
 		if len(frameBytes) >= 5 { //nolint:nestif // a protocol state machine kept step for step with its decode_*.js twin (parity tests)
 			var hdr uint64
@@ -259,18 +259,17 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 			startup := (hdr >> 35) & 1
 			crcOK = flexHeaderCRC11(int(sync), int(startup), frameID, payloadLen) == hdrCRC
 			// Frame CRC-24 seals header + payload; the last 3 bytes carry it.
-			// Only checkable when the capture holds exactly the LEN-implied
-			// byte count — a truncated tail already reads as untrustworthy.
-			if want := 5 + 2*payloadLen + 3; len(frameBytes) == want {
+			// Another byte count than LEN implies is a cut or damaged frame.
+			want := 5 + 2*payloadLen + 3
+			if len(frameBytes) == want {
 				got := frameBytes[want-3]<<16 | frameBytes[want-2]<<8 | frameBytes[want-1]
 				switch got { // the seed that checks tells the channel
 				case flexFrameCRC24(flexSeedA, frameBytes[:want-3]):
 					channel = " CH A"
 				case flexFrameCRC24(flexSeedB, frameBytes[:want-3]):
 					channel = " CH B"
-				default:
-					fcrcOK = false
 				}
+				fcrcOK = channel != ""
 			}
 			note := fmt.Sprintf("ID=%d LEN=%d CYC=%d", frameID, payloadLen, cycle)
 			if sync == 1 {
@@ -286,6 +285,9 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 			if !crcOK {
 				kind = kindFrameError
 				note = "!CRC " + note
+			} else if len(frameBytes) != want {
+				kind = kindFrameError
+				note = "!LEN " + note
 			} else if !fcrcOK {
 				kind = kindFrameError
 				note = "!FCRC " + note
