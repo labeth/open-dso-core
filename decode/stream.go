@@ -432,6 +432,8 @@ func (d *StreamDecoder) run() []StreamFrame { //nolint:gocyclo // one window's c
 			groups[k].from = j
 			if j < g.to {
 				groups[k].i0 = sp[j].I0
+			} else {
+				k++ // all of it: the next one is under way
 			}
 		}
 	}
