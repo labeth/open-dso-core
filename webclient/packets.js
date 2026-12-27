@@ -460,71 +460,40 @@ function pkListed(p) { return p.complete || p.bytes.length > 0 || p.hasAddr; }
 // TRLC-LINKS: REQ-DSO-214
 function pkRowKey(p) { return (p.complete ? "" : "cut ") + pkKey(p); }
 
-// PacketList keeps the rows of the packet table: the packets of a capture,
-// those the record cuts among them (not complete). A cut one is another piece
-// at every capture, so none replaces the rows, and a capture with no complete
-// packet leaves them alone. When a new capture brings only messages already listed (the same byte
-// sequences, in any number, possibly shifted), the rows are NOT replaced, so
-// the table holds still while traffic repeats; their positions follow the new
-// capture. New content replaces the rows. Rows keep an id while their content
-// stays listed, and the selection follows a packet by content. A row carries
-// its packet's time (t, seconds from the trigger) with its place: a row the
-// capture has not keeps both from the one it was seen in.
+// PacketList keeps the rows of the packet table: the packets of the capture shown,
+// those the record cuts among them (not complete), as the scope's list and the
+// decode strip have them: in its order, at its places. No row is of another
+// capture. A capture with no complete packet has no rows. While the same messages
+// come in the same order the table is not made again: only the rows' places and
+// times (t, seconds from the trigger) follow. Rows keep an id while their content
+// stays listed, and the selection follows a packet by content.
 // TRLC-LINKS: REQ-DSO-214
 class PacketList {
   // TRLC-LINKS: REQ-DSO-214
   constructor(max) { this.rows = []; this.selKey = null; this.nextId = 1; this.max = max || 200; this.version = 0; }
 
-  // update returns true when the rows were replaced.
-  // TRLC-LINKS: REQ-DSO-214
+  // update makes the rows a capture's packets and returns true when they were
+  // replaced, false when only their places moved.
+  // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
   update(ps) {
-    const done = (ps || []).filter((p) => p.complete);
-    const have = new Map();
-    for (const r of this.rows) if (!have.has(r.key)) have.set(r.key, r);
-    const keys = done.map(pkRowKey);
-    if (this.rows.length && done.length && keys.every((k) => have.has(k))) {
-      // same messages: hold still, refresh the positions of those seen now
-      const pools = new Map();
-      done.forEach((p, i) => { const k = keys[i]; if (!pools.has(k)) pools.set(k, []); pools.get(k).push(p); });
-      for (const r of this.rows) {
-        const pool = pools.get(r.key);
-        const p = pool && pool.shift();
-        r.present = !!p;
-        if (p) { r.i0 = p.i0; r.i1 = p.i1; r.t = p.t; r.note = p.note; r.noteErr = p.noteErr; }
-      }
-      return false;
-    }
-    if (!done.length) { // nothing complete in this capture: keep what is listed
-      for (const r of this.rows) r.present = false;
-      return false;
-    }
-    this.replace(ps);
-    return true;
+    let now = (ps || []).filter(pkListed).slice(0, this.max);
+    if (!(ps || []).some((p) => p.complete)) now = [];
+    if (now.length !== this.rows.length || now.some((p, i) => pkRowKey(p) !== this.rows[i].key)) { this.replace(now); return true; }
+    now.forEach((p, i) => { const r = this.rows[i]; r.i0 = p.i0; r.i1 = p.i1; r.t = p.t; r.note = p.note; r.noteErr = p.noteErr; });
+    return false;
   }
 
   // replace makes the rows these packets, in their order. A row keeps the id
   // of a listed row with its content; no two rows share one.
   // TRLC-LINKS: REQ-DSO-214
   replace(ps) {
-    const done = ps.filter(pkListed), keys = done.map(pkRowKey), ids = new Map();
+    const keys = ps.map(pkRowKey), ids = new Map();
     for (const r of this.rows) { if (!ids.has(r.key)) ids.set(r.key, []); ids.get(r.key).push(r.id); }
-    this.rows = done.slice(0, this.max).map((p, i) => {
+    this.rows = ps.map((p, i) => {
       const old = ids.get(keys[i]);
-      return Object.assign({}, p, { key: keys[i], id: old && old.length ? old.shift() : this.nextId++, present: true });
+      return Object.assign({}, p, { key: keys[i], id: old && old.length ? old.shift() : this.nextId++ });
     });
     this.version++;
-  }
-
-  // relist makes the rows the packets of one held capture in time
-  // order: rows that held still while traffic repeated carry places of several
-  // captures. It returns true when the rows changed.
-  // TRLC-LINKS: REQ-DSO-214, REQ-DSO-316
-  relist(ps) {
-    const done = (ps || []).filter(pkListed).slice(0, this.max);
-    if (!done.some((p) => p.complete)) return false;
-    if (done.length === this.rows.length && done.every((p, i) => pkRowKey(p) === this.rows[i].key && p.i0 === this.rows[i].i0 && p.t === this.rows[i].t)) return false;
-    this.replace(done);
-    return true;
   }
 
   // TRLC-LINKS: REQ-DSO-214

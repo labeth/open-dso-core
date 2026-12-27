@@ -26,7 +26,7 @@ import (
 
 // BUS (REQ-DSO-214): entering it with decode off finds the bus and decodes
 // it; the pane lists the complete packets as a fixed-column hex dump with a
-// separate string box, held still while the same messages repeat. Adjust
+// separate string box, those of the capture on screen. Adjust
 // selects a packet, its push picks bytes to trigger on; Position moves the
 // trigger, and its push switches it to jumping match to match (pushed again,
 // back to the trigger); the S/DIV push zooms onto the selected packet. BUS again shows the eye diagram (REQ-DSO-215).
@@ -121,7 +121,7 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 	c.noteSPIEye(s, f)
 	c.noteBusFound(s, &a.res)
 	touch := c.hd.Load() != nil
-	stale := staleFrame(s, f) // its rows stay as its picture does, until one of the settings now is shown
+	stale := staleFrame(s, f) // the touch layout keeps the rows before, marked as old, until one of the settings now is shown
 	if k := busListKey(s); !stale && k != a.listKey {
 		a.list.Reset()
 		a.listKey = k
@@ -130,30 +130,21 @@ func (c *Controller) decodeBus(a *anaState, s *sv, f *sample.Frame) {
 		a.live = nil
 		if touch {
 			a.oldBus(before, s)
+		} else {
+			a.list.Update(nil)
 		}
 		return
 	}
 	a.live = layerPackets(s, a.res.Proto, anaPackets(a.res, a.g.valid))
-	if stale {
-		if touch && len(a.list.Rows()) > 0 {
+	switch {
+	case touch && stale:
+		if len(a.list.Rows()) > 0 {
 			a.busKey = before
 		}
-		return
-	}
-	span := float64(f.Len()) * f.SampleS
-	if !s.st.Running {
-		a.list.Replace(a.live) // stopped: the capture on screen
-		a.listSpan = math.Inf(1)
-		return
-	}
-	if span < listShrunk*a.listSpan { // the rows of a stopped or a leased record, deeper than the picture's
-		a.list.Renew()
-		a.listSpan = 0
-	}
-	a.listSpan = max(a.listSpan, span)
-	a.list.Update(a.live) // held still while the messages repeat
-	if touch && len(a.live) == 0 {
+	case touch && len(a.live) == 0 && s.st.Running:
 		a.oldBus(before, s)
+	default:
+		a.list.Update(a.live) // the lane's packets
 	}
 }
 
@@ -249,11 +240,6 @@ func (a *anaState) covers() string {
 	}
 	return ""
 }
-
-// listShrunk is how much shorter than the listed record a capture is that
-// starts the rows over: they would stay on the fullest view, of packets that
-// are no longer captured.
-const listShrunk = .75
 
 // busHits counts the rows the match tokens hit: the rows and a frame's
 // packets are replaced whole, never changed in place, so the count holds
@@ -391,36 +377,26 @@ func (a *anaState) packetMarks(live []Packet, liveSel int, w busWant) ([]wsview.
 }
 
 // listedAt is the row each of a capture's packets is listed at (-1: none), nil
-// for an empty list. The rows hold still while captures move on: the capture's
-// first complete packet is the first one listed, and so on, those past the last
-// numbered on; a cut one is listed only of the capture the rows are of.
+// for an empty list. The rows are of the same capture, or, in the touch layout,
+// of one before, marked as old: then none of these is among them.
 // TRLC-LINKS: REQ-DSO-214
 func listedAt(rows, live []Packet) []int {
 	if len(rows) == 0 {
 		return nil
 	}
 	at := make([]int, len(live))
-	next := 0
 	for i := range live {
-		if !live[i].Complete {
-			at[i] = sameCut(rows, &live[i])
-			continue
-		}
-		for next < len(rows) && !rows[next].Complete {
-			next++
-		}
-		at[i] = next
-		next++
+		at[i] = placeIn(rows, &live[i])
 	}
 	return at
 }
 
-// sameCut is the packet of ps, which are in time order, that is the cut packet
-// p, -1 none.
+// placeIn is the place of packet p of a record in ps, which are in time order, -1
+// when it is not among them.
 // TRLC-LINKS: REQ-DSO-214
-func sameCut(ps []Packet, p *Packet) int {
+func placeIn(ps []Packet, p *Packet) int {
 	for i := sort.Search(len(ps), func(i int) bool { return ps[i].I0 >= p.I0 }); i < len(ps) && ps[i].I0 == p.I0; i++ {
-		if !ps[i].Complete && slices.Equal(ps[i].Bytes, p.Bytes) {
+		if analysis.SamePacket(&ps[i], p) {
 			return i
 		}
 	}
@@ -431,10 +407,11 @@ func sameCut(ps []Packet, p *Packet) int {
 // (-1 when the frame does not hold it), for the strip's box and the zoom.
 // TRLC-LINKS: REQ-DSO-214
 func selectedLive(a *anaState, partial bool, sel int) int {
-	if partial {
-		return sel // the rows are the frame's own fragments
+	rows := a.list.Rows()
+	if partial || sel < 0 || sel >= len(rows) {
+		return sel // the rows are the frame's own fragments, or there are none
 	}
-	return a.list.SelectedIn(a.live)
+	return placeIn(a.live, &rows[sel])
 }
 
 // tokMatch reports whether a packet holds the match tokens (55, A?, ??, ERR).

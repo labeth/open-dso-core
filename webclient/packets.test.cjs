@@ -101,22 +101,28 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   assert.ok(ps.every((p) => p.complete));
 }
 
-// ---- PacketList: holds still while the same messages repeat ----
+// ---- PacketList: of the capture shown, its order and its times ----
 {
   // TRLC-LINKS: REQ-DSO-214
-  const mk = (s, i0, complete = true) => ({ i0, i1: i0 + 50, bytes: [...Buffer.from(s, "latin1")], byteErr: [...s].map(() => false), addr: -1, hasAddr: false, read: false, complete, err: "" });
+  const mk = (s, i0, complete = true) => ({ i0, i1: i0 + 50, t: i0 * 1e-6, bytes: [...Buffer.from(s, "latin1")], byteErr: [...s].map(() => false), addr: -1, hasAddr: false, read: false, complete, err: "" });
   const L = new P.PacketList();
-  assert.equal(L.update([mk("A1", 10), mk("B2", 200), mk("C3", 400)]), true, "first content lists");
+  // Three messages take turns and each capture begins with another: the table is
+  // the capture's, in its order, every row with its own time.
+  // TRLC-LINKS: REQ-DSO-214
+  const is = (ps, why) => { L.update(ps); assert.deepEqual(L.rows.map((r) => [P.pkHex(r), r.i0, r.t]), ps.map((p) => [P.pkHex(p), p.i0, p.t]), why); };
+  is([mk("A1", 10), mk("B2", 200), mk("C3", 400)], "the first capture");
+  is([mk("B2", 30), mk("C3", 230), mk("A1", 430)], "the cycle shifted");
+  is([mk("C3", 60), mk("A1", 260)], "one fewer of them: no row of the capture before");
+  is([mk("A1", 10), mk("B2", 200, false)], "one cut by the edge");
+  assert.ok(L.update([mk("Z", 5, false)]) && !L.rows.length, "nothing complete: the cut ones are listed as such (busShownRows)");
+  is([mk("A1", 10), mk("B2", 200), mk("C3", 400)], "the first again");
   const rows = L.rows, ids = rows.map((r) => r.id);
-  assert.equal(L.update([mk("B2", 30), mk("C3", 230), mk("A1", 430)]), false, "the same messages, shifted: no change");
-  assert.equal(L.rows, rows, "the rows are the same objects");
-  assert.equal(L.rows[1].i0, 30, "positions follow the new capture");
-  assert.equal(L.update([mk("A1", 10), mk("B2", 200, false)]), false, "a subset (one cut by the edge) holds still too");
-  assert.equal(L.update([mk("Z", 5, false)]), false, "nothing complete: keep the list");
+  assert.equal(L.update([mk("A1", 15), mk("B2", 205), mk("C3", 405)]), false, "the same messages in the same order: the table is not made again");
+  assert.ok(L.rows === rows && rows[1].i0 === 205 && rows[1].t === 205e-6, "their places and times follow");
   L.select(2);
   assert.equal(L.selected().key, P.pkKey(mk("C3", 0)));
   assert.equal(L.update([mk("A1", 10), mk("D4", 99), mk("C3", 300)]), true, "a new message replaces the rows");
-  assert.deepEqual(L.rows.map((r) => r.id), [ids[0], 4, ids[2]], "rows keep their id while their content stays listed");
+  assert.deepEqual(L.rows.map((r) => ids.indexOf(r.id)), [0, -1, 2], "rows keep their id while their content stays listed");
   assert.equal(L.selected().i0, 300, "the selection follows its content");
   assert.equal(L.findMatch(["44"], -1, 1), 1, "findMatch finds a byte");
   assert.equal(L.findMatch(["4?"], 1, 1), 2, "nibble wildcard: the next row holding 4x");
@@ -171,12 +177,10 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   pl.update([pk(0x55, 100), pk(0xAA, 200), pk(0x55, 300)]);
   assert.equal(new Set(pl.rows.map((r) => r.id)).size, 3, "rows of the same content have their own ids");
   const ids = pl.rows.map((r) => r.id);
-  pl.update([pk(0xAA, 50), pk(0x55, 150)]); // shifted: the rows hold still
-  assert.deepEqual(pl.rows.map((r) => r.id), ids);
-  assert.ok(pl.relist([pk(0xAA, 50), pk(0x55, 150)]), "the held capture replaces them");
+  assert.ok(pl.update([pk(0xAA, 50), pk(0x55, 150)]), "another capture replaces them");
   assert.deepEqual(pl.rows.map((r) => r.i0), [50, 150], "in time order");
   assert.deepEqual(pl.rows.map((r) => r.id), [ids[1], ids[0]]);
-  assert.ok(!pl.relist([pk(0xAA, 50), pk(0x55, 150)]), "the same capture again changes nothing");
+  assert.ok(!pl.update([pk(0xAA, 50), pk(0x55, 150)]), "the same capture again changes nothing");
 }
 // the count beside the transcript is the packet list's: a byte cut by the
 // record's start is none of the bus's, unless there is nothing whole
@@ -192,7 +196,7 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   assert.equal(P.listedUnits({ ok: true, proto: "arinc429", bytes: [1], spans: [{ i0: 100, i1: 108, kind: "addr", text: "310", val: 200 }, { i0: 110, i1: 128, kind: "data", text: "ABCD", val: 0xABCD }] }, 400), 1, "a word is one unit");
   assert.deepEqual([P.unitWord("uart", 1), P.unitWord("uart", 2), P.unitWord("sent", 3), P.unitWord("arinc429", 1)], ["byte", "bytes", "nibbles", "word"]);
 }
-// ---- packets the record cuts stand in the list, told apart, and never replace it ----
+// ---- packets the record cuts stand in the list, told apart ----
 {
   // TRLC-LINKS: REQ-DSO-214
   const p = (i0, bytes, complete) => ({ i0, i1: i0 + 9, bytes, byteErr: bytes.map(() => false), addr: -1, hasAddr: false, read: false, complete, err: "" });
@@ -201,9 +205,7 @@ function uartRecord(msgs, spb, gap, lead, tail) {
   const rows = () => L.rows.map((r) => (r.complete ? "" : "cut ") + P.pkHex(r)).join(", ");
   L.update([p(0, [9, 8], false), p(20, [1, 2], true), p(40, [1, 2], true), p(60, [1], false)]);
   assert.equal(rows(), "cut 09 08, 01 02, 01 02, cut 01", "the cut ones are listed at the record's ends");
-  assert.ok(!L.update([p(3, [7], false), p(25, [1, 2], true), p(45, [1, 2], true)]) && rows() === "cut 09 08, 01 02, 01 02, cut 01", "another piece replaces nothing");
-  assert.ok(!L.update([p(3, [7], false)]) && L.rows.length === 4, "a capture of pieces only leaves the list");
-  assert.ok(L.relist([p(3, [7], false), p(25, [1, 2], true)]) && rows() === "cut 07, 01 02", "a held capture is listed as it is");
+  assert.ok(L.update([p(3, [7], false), p(25, [1, 2], true)]) && rows() === "cut 07, 01 02", "the next capture is listed as it is");
 }
 
 // ---- one judge of faults: the spans' (pkSpanFaults), the packets' (pkBad) and Watch's ----

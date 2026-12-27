@@ -38,22 +38,19 @@ func checkPacketInvariants(t *testing.T, ps []Packet, n int) {
 	l.Update(ps)
 	l.Update(ps)
 	l.Select(len(ps) / 2)
-	l.Replace(ps)
+	l.Update(ps)
 	if s := l.Selected(); s < -1 || s >= l.Len() || (l.Len() > 0) != (s >= 0) {
 		t.Fatalf("selected %d of %d rows", s, l.Len())
 	}
 	for _, r := range l.Rows() {
-		if !r.Complete {
-			t.Fatal("an incomplete packet listed")
+		if !listed(&r) {
+			t.Fatal("a packet with nothing to show listed")
 		}
 	}
 	if len(ps) > 0 && len(ps[0].Bytes) > 0 {
 		if m := l.FindMatch(ps[0].Bytes[:1], -1, 1); m < -1 || m >= l.Len() {
 			t.Fatalf("FindMatch %d of %d rows", m, l.Len())
 		}
-	}
-	if i := l.SelectedIn(ps); i < -1 || i >= len(ps) {
-		t.Fatalf("SelectedIn %d of %d", i, len(ps))
 	}
 }
 

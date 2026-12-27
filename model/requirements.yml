@@ -2784,8 +2784,9 @@ requirements:
     off, offer in BUS an explicit Auto-detect action that warns before it runs that it may change the timebase,
     beside a manual route to the protocol, channel roles, rate and framing, restore the timebase and name the manual
     route when a detection finds no bus, keep BUS's dedicated AUTO (REQ-DSO-223), list the packets with their
-    bytes as hex and as a separate left-aligned string column in fixed columns that hold still while the same
-    messages repeat, mark in that list a packet that the record cuts and every packet read on a clipped trace,
+    bytes as hex and as a separate left-aligned string column in fixed columns, always the packets of the record
+    that the decode lane shows, in its order and each with its start from the trigger, a packet kept from a record
+    before being marked as not in this one, mark in that list a packet that the record cuts and every packet read on a clipped trace,
     default the decode strip to hex, let the user select packets and pick bytes to trigger on, mark every packet that holds an error of the decode (a check, a framing or parity error, a missing acknowledge or
     answer), and offer the packets, an eye diagram, a decoded stream and the picture of the bus when F2 is pressed
     again.
@@ -2801,7 +2802,7 @@ requirements:
   - FU-DSO-WEBCLIENT
   verificationMethods:
   - test
-  verificationCriteria: Unit tests of packet grouping and list stability, with packets cut at the record's ends; panel
+  verificationCriteria: Unit tests of packet grouping and of a list that is the capture's own, with packets cut at the record's ends; panel
     and browser tests enter BUS with decoding off and on and see no detection request and the timebase unchanged, see the Auto-detect warning before
     its search, and see a failed search restore the timebase and name the manual route; on the device, the FPGA UART,
     SPI and I2C sources decoded after Auto-detect and after manual setup.

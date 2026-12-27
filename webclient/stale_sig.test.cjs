@@ -90,15 +90,15 @@ function bus() {
   eq(b.times(), ["0 us", "400 us", "800 us"], "a record of another sample spacing lists its own packets at its own times");
 }
 {
-  // while it runs the rows hold still, their times follow
+  // while it runs, the same messages in the same order: the rows stay, their times follow
   const b = bus();
   b.capture(10001, 1e-7, 1000, [1000, 5000]);
   const made = b.body.writes, ids = b.ids();
   b.capture(10001, 1e-7, 1000, [1500, 5500]);
   eq([b.times(), b.ids(), b.body.writes], [["50 us", "450 us"], ids, made], "repeating traffic: the rows stay, the times are the capture's");
-  // a row this capture has not keeps the time of the one it was seen in
+  // a message this capture has not is no row
   b.capture(10001, 1e-7, 2000, [2500]);
-  eq(b.times(), ["50 us", "450 us"], "a row of an earlier capture is not timed from another capture's trigger");
+  eq(b.times(), ["50 us"], "a row of an earlier capture is listed among this one's");
 }
 {
   // a list that changed under a press is written after it, though nothing more is captured

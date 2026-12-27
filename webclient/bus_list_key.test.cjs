@@ -39,7 +39,7 @@ c.busOnDecode();
 assert.equal(c.busPk.rows.filter((p) => p.complete).length, 1, 'the new bus lists its own');
 c.dcfg.result = { ok: true, proto: 'uart', spans: [], bytes: [], text: '' };
 c.busOnDecode();
-assert.equal(c.busPk.rows.filter((p) => p.complete).length, 1, 'a capture with no whole message keeps the list (same settings)');
+assert.equal(c.busPk.rows.length, 0, 'a capture without a message lists one of the capture before');
 // another timebase: the rows' sample places are another record's
 c.frame.tdiv_s = 200e-6;
 c.dcfg.result = { ok: true, proto: 'uart', spans: [], bytes: [], text: '' };

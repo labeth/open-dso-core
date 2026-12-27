@@ -624,7 +624,7 @@ func (r *hdRig) manyPackets(n int) {
 	}
 	a.res = decode.Result{OK: true, Proto: "i2c", Spans: spans, SPB: 10}
 	a.live, a.resOK, a.busKey = ps, true, a.key
-	a.list.Replace(ps)
+	a.list.Update(ps)
 }
 
 // Scrolling a list of 100 000 packets allocates nothing: neither the choice, nor

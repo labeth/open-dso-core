@@ -476,6 +476,9 @@ func (s *soundSvc) step(now time.Time) {
 	look := s.lookNow()
 	s.mu.Lock()
 	if look != s.look {
+		if look.on != s.look.on {
+			s.dropOffLocked(look.on)
+		}
 		s.look = look
 		s.cycles, s.cycleHist, s.cycleShown = nil, nil, sound.Cycle{} // as they looked before
 	}
@@ -516,8 +519,9 @@ func (s *soundSvc) step(now time.Time) {
 }
 
 // soundLook is what turns the stream's codes into the volts shown, beside the
-// scales the stream states itself.
+// scales the stream states itself, and which channels are on.
 type soundLook struct {
+	on     [2]bool
 	probe  [2]float64
 	invert [2]bool
 }
@@ -530,9 +534,30 @@ func (s *soundSvc) lookNow() soundLook {
 		if s.c.fe != nil {
 			l.probe[ch] = s.c.fe.ProbeFactor(ch)
 		}
-		l.invert[ch] = s.c.upsideDown(ch)
+		l.on[ch], l.invert[ch] = s.c.TraceOn(ch), s.c.upsideDown(ch)
 	}
 	return l
+}
+
+// dropOffLocked forgets the figures of the channels that are off: the stream that
+// starts again without one reads nothing for some seconds, and they would stand on
+// as if they were read (s.mu held).
+// TRLC-LINKS: REQ-DSO-266, REQ-DSO-267
+func (s *soundSvc) dropOffLocked(on [2]bool) {
+	tuned := s.set.Ch
+	for ch := range on {
+		if on[ch] {
+			continue
+		}
+		s.levels[ch], s.ab = SoundLevel{}, sound.AB{}
+		if ch != tuned {
+			s.cv = 0
+			continue
+		}
+		s.tuner, s.hz, s.clarity = sound.Tuner{Slow: s.set.Slow}, 0, 0
+		s.mod, s.lfo, s.sb, s.harm = sound.Modulation{}, sound.LFO{}, sound.Sidebands{}, sound.HarmonicReport{}
+	}
+	s.heavyAt, s.sbAt = time.Time{}, time.Time{} // the pages are read again with the next samples
 }
 
 // volts converts block b's channel ch to the volts shown: at the tip, an
@@ -588,9 +613,13 @@ func (s *soundSvc) tipVolts(b engine.SoundBlock, ch int, dst []float64) []float6
 	return dst
 }
 
-// latest is the newest n samples of channel ch in volts (and the block).
+// latest is the newest n samples of channel ch in volts (and the block), none of
+// a channel that is off, though the stream may still hold some.
 // TRLC-LINKS: REQ-DSO-265
 func (s *soundSvc) latest(e soundEngine, n, ch int) ([]float64, engine.SoundBlock) {
+	if ch < len(s.look.on) && !s.look.on[ch] {
+		return nil, engine.SoundBlock{}
+	}
 	if x, b, ok := s.takeLatest(n, ch); ok {
 		return x, b
 	}

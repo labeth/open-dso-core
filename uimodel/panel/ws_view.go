@@ -875,34 +875,11 @@ func listedPackets(res decode.Result, rows, live []Packet, deep bool) (count, te
 }
 
 // rowStart is the sample listed packet i starts at in the capture on
-// screen: the rows hold still while captures move on, so it is the live
-// packet at the same place in the capture with the same bytes (-1 none).
+// screen, -1 when it is not of that capture.
 // TRLC-LINKS: REQ-DSO-214
 func rowStart(rows, live []Packet, i int, partial bool) int {
-	if partial {
+	if partial || placeIn(live, &rows[i]) >= 0 {
 		return rows[i].I0
-	}
-	if !rows[i].Complete {
-		if k := sameCut(live, &rows[i]); k >= 0 {
-			return live[k].I0
-		}
-		return -1
-	}
-	n := 0
-	for k := range i {
-		n += b2ic(rows[k].Complete)
-	}
-	for k := range live {
-		if !live[k].Complete {
-			continue
-		}
-		if n == 0 {
-			if slices.Equal(live[k].Bytes, rows[i].Bytes) {
-				return live[k].I0
-			}
-			return -1
-		}
-		n--
 	}
 	return -1
 }
