@@ -275,6 +275,24 @@ function trigSummary() {
 // TRLC-LINKS: REQ-DSO-310
 function shellSay(text) { shell.say = text; shell.sayAt = performance.now(); shell.frameT = 0; if (st) shellStatus(); }
 
+// shellFaults says that a part of the scope failed and began again, or a request
+// did, when the status counts one more than before: the scope's own screen says it
+// too. One that comes again and again is said once a minute.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-303
+function shellFaults() {
+  const now = { run: st.run_id, program: st.program_faults || 0, handler: st.handler_panics || 0 }, was = shell.faults;
+  shell.faults = now;
+  if (!was) return; // those from before the page was opened
+  const same = was.run === now.run, t = performance.now(); // else the scope started again, and counts from 0
+  for (const [kind, head, what] of [["program", "Part of the scope restarted after a fault", st.last_fault], ["handler", "A request to the scope ended in a fault", st.last_panic]]) {
+    if (now[kind] <= (same ? was[kind] : 0)) continue;
+    const text = head + (what ? ": " + scopeText(what) : "");
+    if (shell.faultSaid === text && t - shell.faultT < 60000) continue;
+    shell.faultSaid = text; shell.faultT = t;
+    toast(text, "warn");
+  }
+}
+
 // shellNotes says in the ticker what a status read changed: the trigger's
 // place, a channel hidden or shown, a probe factor, a finished single shot.
 // It follows the scope, so a change made at the panel is named too.
@@ -287,6 +305,7 @@ function shellNotes() {
   now.sig = !!st.running + "|" + st.trig_volts + "|" + st.trig_source + "|" + chanNums().map((n) => st["off" + n + "_v"] + "," + st["vdiv" + n]).join();
   const was = shell.seen;
   shell.seen = now;
+  shellFaults();
   // the scope runs other software than when the page was loaded: its scripts
   // are the old ones until it is loaded again
   if (shell.version === undefined) shell.version = st.version;
