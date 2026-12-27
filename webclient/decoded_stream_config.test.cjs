@@ -21,7 +21,8 @@ const c = {
   // TRLC-LINKS: REQ-DSO-206
   frameDtS: () => 2e-9};
 c.frameLen = require('./decode.js').frameLen; vm.createContext(c);
-vm.runInContext(source, c);
+const serial = fs.readFileSync('app_serialtrig.js', 'utf8');
+vm.runInContext(serial.slice(serial.indexOf('// stUnitMask'), serial.indexOf('// TRLC-LINKS: REQ-DSO-206\nfunction stParseAddr')) + source, c);
 
 assert.throws(() => c.dsConfig(), /Set a manual decode threshold/, 'no decode: a threshold is still needed');
 
@@ -108,4 +109,32 @@ const hs = c.dsConfig().i2c;
 assert.equal(hs.samples, true); assert.equal(hs.delay, -23);
 c.dcfg.result = {ok: true, meta: {threshold: 128, colsPerClock: 1250}};
 assert.equal(c.dsConfig().i2c.samples, undefined, '400 kHz stays on the general receiver');
+
+// What the trigger's settings say goes to the receiver: an inverted line,
+const plain = (x) => JSON.parse(JSON.stringify(x));
+for (const proto of [6, 10]) {
+  // TRLC-LINKS: REQ-DSO-206
+  c.stParams = () => ({...auto, proto, threshold: 90, haveThr: true, baud: 500000, inverted: true});
+  assert.equal(c.dsConfig().packet.inverted, true, 'an inverted CAN or FlexRay line');
+}
+// words of nine bits, whole, in a sequence,
+// TRLC-LINKS: REQ-DSO-206, REQ-DSO-229
+c.stParams = () => ({...auto, threshold: 90, haveThr: true, baud: 9600, bits: 9, bytes: [0x100, 0x55]});
+const nine = c.dsConfig();
+assert.deepEqual(plain([nine.uart.length, nine.sequence.elements]), [0, [{kind: 2, value: 0x100, mask: 0x1ff}, {kind: 2, value: 0x55, mask: 0x1ff}]], 'nine data bits');
+// SENT's nibbles as the decoder found them, else a whole frame's,
+// TRLC-LINKS: REQ-DSO-206
+c.stParams = () => ({...auto, proto: 5, tickNs: 0, nibbles: 0, bytes: []});
+c.dcfg.result = {ok: true, meta: {threshold: 128, tickSamples: 1500, nibbles: 6}};
+assert.deepEqual(plain([c.dsConfig().sent.nibbles, c.dsConfig().sent.tick_ticks]), [6, 375], 'the nibbles found');
+delete c.dcfg.result.meta.nibbles;
+assert.equal(c.dsConfig().sent.nibbles, 8);
+// and the data delay set for a slow device: on a fast bus, and where 8 ns
+// around the edge is another bit.
+for (const [hz, ns, chA, want] of [[31.25e6, 4, 0, 41], [10.4e6, 45, 1, 127], [10e6, 7, 0, undefined], [31.25e6, -7, 0, -128]]) {
+  // TRLC-LINKS: REQ-DSO-206, REQ-DSO-229
+  c.stParams = () => ({...auto, proto: 3, chB: 1 - chA, chA, threshold: 90, haveThr: true, spiClockHz: hz, spiDelayNs: ns, bytes: []});
+  const spi = c.dsConfig().spi;
+  assert.equal(spi.delay, want, `the data delay of ${ns} ns at ${hz} Hz`);
+}
 console.log('ALL PASS');
