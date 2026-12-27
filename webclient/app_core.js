@@ -640,6 +640,7 @@ function updateAcqN() {
   const left = (m === 1 || m === 2) && frame && /average|ERES/.test(frame.filter || "") ? frame.bandwidth_hz : 0;
   if (left > 0) an += (an ? " " : "") + "At this time/div it keeps the signal up to " + engTrim(+left.toPrecision(2), "Hz") + ".";
   if (!an && st && st.acq_mode === 3 && st.peak_why) an = "Normal records: peak detect is " + st.peak_why;
+  if (!an && st && st.acq_mode === 3 && st.peak_note) an = "In peak detect " + st.peak_note + ".";
   if ($("avgNote").textContent !== an) { $("avgNote").textContent = an; $("avgNote").hidden = !an; }
   if ($("acqSub").textContent !== sub) $("acqSub").textContent = sub;
 }

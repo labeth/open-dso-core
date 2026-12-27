@@ -793,6 +793,10 @@ func chanSwitchRow(id, label, help string, rel func(*sv) bool, why string, on fu
 // (Stats.PeakWhy); choosing it says why.
 const noPeakHere = "Peak (not here)"
 
+// peakNoteLine is Stats.PeakNote as the help of the mode says it.
+// TRLC-LINKS: REQ-DSO-012, REQ-DSO-212
+func peakNoteLine(note string) string { return "Peak now: " + note + "." }
+
 // acqRows are the ACQ tab's rows: the acquisition, super-res and run
 // control.
 // TRLC-LINKS: REQ-DSO-212

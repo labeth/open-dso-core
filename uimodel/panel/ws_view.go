@@ -340,6 +340,11 @@ func (c *Controller) sideView(s *sv, r *row) wsview.Side {
 			}
 		}
 	}
+	if r.id == "acq.mode" && s.st.PeakNote != "" {
+		for _, l := range wrapText(peakNoteLine(s.st.PeakNote), nc) {
+			sd.Lines = append(sd.Lines, wsview.Span{Text: l, Col: wsview.Warn})
+		}
+	}
 	for _, l := range wrapText(r.help, nc) {
 		sd.Lines = append(sd.Lines, dim(l))
 	}

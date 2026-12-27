@@ -147,6 +147,16 @@ type RateNoter interface {
 	RateNote() string
 }
 
+// PeakNoter is an Acquirer whose trigger in peak detect does not see all that its
+// records show.
+type PeakNoter interface {
+	// PeakNote is what the user is to know of it, a sentence without its stop
+	// ("short glitches are drawn but do not trigger"); "" when the trigger
+	// sees it all, and for a plan of no extremes. It may be known only once
+	// a capture is armed. OWNER.
+	PeakNote() string
+}
+
 // SettledArmer is an Acquirer whose input takes a while to settle after a relay,
 // a gain or an offset moved. Arm does not wait for it, so that the picture
 // follows a knob: a record that holds samples of the settling says so
