@@ -98,6 +98,10 @@ type Options struct {
 
 	// Listen is the web server's address; "" serves none.
 	Listen string
+	// ListenAlso is a second address of the same server, as port 80, which a
+	// browser needs no number for; the screen shows it while it is served. One
+	// that cannot be had is told once in the log and left. "" or no Listen: none.
+	ListenAlso string
 	// Serve hands the web server's handler to a host that serves it
 	// itself (the browser demo's service worker), beside or instead of
 	// Listen; nil: none.
@@ -392,7 +396,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 
 	// The display: built now, so SCPI's screen dump and the web's
 	// screen.png draw it; it runs once SCPI is wired, which its HUD reads.
-	env.display = newDisplay(env, o.Display)
+	env.display = newDisplay(env, o.Display, o.Listen)
 
 	// SCPI with the scope's dialect.
 	if err := startSCPI(ctx, env, o); err != nil {
@@ -440,17 +444,8 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 	}
 	if o.Listen != "" {
 		srv = newWebServer(o.Listen, env.Web.Handler())
-		keep.Go("the web server", func() {
-			logf("web ui listening on %s", o.Listen)
-			mark("web up")
-			// Only a listening server compresses its assets ahead: a host
-			// that serves the handler itself (a service worker) forwards no
-			// Accept-Encoding, so they would never be served compressed.
-			keep.Go("the page's compression", webserver.Precompress)
-			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				logf("web server: %v", err)
-			}
-		})
+		serveWeb(keep, srv, o.ListenAlso, &env.display.also, logf)
+		mark("web up")
 	}
 
 	if o.Started != nil {

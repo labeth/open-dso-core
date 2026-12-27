@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -40,8 +41,9 @@ type Display struct {
 	// OnFrame sees each picture's frame and HUD under the fan-out's lock
 	// (a scope's zoomed view lease).
 	OnFrame func(f *sample.Frame, hud *render.HUD)
-	// URL is the address the busy indicator shows.
-	URL func() string
+	// URL is the page's address the screen shows, for the port it is served
+	// at: the second one's (Options.ListenAlso) while that is.
+	URL func(port string) string
 	// Canvas is a fresh canvas the size of the screen, for a picture drawn
 	// headless (the web's screen.png, SCPI's screen dump); nil: one at the
 	// profile's display.
@@ -174,6 +176,9 @@ type display struct {
 	chans int                 // the board's channels (a profile is built per call on some boards)
 	// web is the web server once it is built: the governor paces its frames.
 	web atomic.Pointer[webserver.Server]
+	// listen is the page's address, also the second one while it is served.
+	listen string
+	also   atomic.Pointer[string]
 	// hw feeds the board's hardware waveform renderer the UI's view; nil
 	// without one.
 	hw *hwView
@@ -195,9 +200,9 @@ type display struct {
 
 // newDisplay is the display of env with cfg.
 // TRLC-LINKS: REQ-DSO-168
-func newDisplay(env *Env, cfg Display) *display {
+func newDisplay(env *Env, cfg Display, listen string) *display {
 	d := &display{
-		env: env, cfg: cfg, eng: cfg.Engine, spect: render.NewSpectrogram(), chans: env.Board.Profile().Channels,
+		env: env, cfg: cfg, listen: listen, eng: cfg.Engine, spect: render.NewSpectrogram(), chans: env.Board.Profile().Channels,
 		hw: newHWView(env), shots: make(chan chan []byte), proofs: make(chan chan *proofPages),
 	}
 	if cfg.OnFrame == nil && env.HALScope != nil {
@@ -232,13 +237,17 @@ func (d *display) hud() render.HUD {
 	return hud
 }
 
-// url is the address on the busy indicator.
+// url is the page's address on the screen.
 // TRLC-LINKS: REQ-DSO-168
 func (d *display) url() string {
-	if d.cfg.URL != nil {
-		return d.cfg.URL()
+	if d.cfg.URL == nil {
+		return ""
 	}
-	return ""
+	at := d.listen
+	if also := d.also.Load(); also != nil {
+		at = *also
+	}
+	return d.cfg.URL(at[strings.LastIndexByte(at, ':')+1:])
 }
 
 // canvas is a fresh canvas for a headless picture.
