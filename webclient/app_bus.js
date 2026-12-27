@@ -342,6 +342,7 @@ function busSetView(v, byScope) {
   for (const el of document.querySelectorAll("#p-packets .bview")) el.hidden = el.dataset.view !== v;
   $("pkTitle").textContent = { packets: "Packets", log: "Decode log", eye: "Eye diagram", stream: "Stream", visual: "Visual" }[v];
   if (v === "eye") busEyeOn(); else busEyeOff();
+  if (v !== "visual") busAudioOff();
   busRoom(v === "eye" || v === "visual");
   if (v === "packets") { busRenderedV = -1; busRenderTable(); }
   if (v === "visual" && typeof visDraw === "function") {
@@ -402,6 +403,11 @@ function busEyeOn() {
 // TRLC-LINKS: REQ-DSO-215
 function busEyeOff() { ej.optStop = true; if (ej.armed) ejStop("eye view closed"); }
 
+// busAudioOff ends Visual's digital audio when its view is left: it has its Play
+// and Live there, and the timebase it borrowed is the scope's again.
+// TRLC-LINKS: REQ-DSO-280
+function busAudioOff() { if (typeof vis !== "undefined" && vis.audio.on) visAudioOff(); }
+
 // ---- detection -------------------------------------------------------------------
 // BUS decodes the bus the scope decodes (the page follows the scope's decoder
 // settings: decFollowScope). Entering BUS sends nothing: with decode off the
@@ -447,6 +453,7 @@ WS_HOOKS.push({
   leave(prev) {
     if (prev !== "bus") return;
     busEyeOff();
+    busAudioOff();
     // a stream this page asked for is given back while it shows another
     // workspace: the scope captures for it again (kept, SCOPE stood still)
     if ((ws.busView === "stream" || ws.busView === "visual") && pageStreamHeld) {
