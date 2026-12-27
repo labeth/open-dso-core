@@ -54,6 +54,10 @@ function sndLanes() { return Array.isArray(snd.lanes) && snd.lanes.length === 2 
 // sndLaneOf is the lane that carries channel index ch (the first when none does).
 // TRLC-LINKS: REQ-DSO-265
 function sndLaneOf(ch) { const i = sndLanes().indexOf(ch); return i < 0 ? 0 : i; }
+// sndLaneOn: lane k's channel is on. One that is off has no reading, though its last
+// samples are still held.
+// TRLC-LINKS: REQ-DSO-266, REQ-DSO-267
+function sndLaneOn(k) { return chanShown(sndLanes()[k] + 1); }
 // sndLaneName and sndLaneColor name and colour lane k by its channel.
 // TRLC-LINKS: REQ-DSO-265
 function sndLaneName(k) { return chanName(sndLanes()[k] + 1); }
@@ -216,16 +220,17 @@ function sndTick() {
   if (snd.next > 0 || snd.takeOn) {
     // a take: the meters over its window (at most four seconds of its middle)
     for (let ch = 0; ch < 2; ch++) {
-      const x = sndLevelSamples(snd, ch);
+      const x = sndLaneOn(ch) ? sndLevelSamples(snd, ch) : [];
       snd.levels[ch] = x.length ? sndMeasure(x) : null;
     }
     // the pitch in the worker (the tuner window of a bass note is tens of
     // milliseconds of work): the newest reading feeds the tuner
-    const n = sndTunerWindow(snd.hz, fs), x = sndLatest(sndLaneOf(set.ch), n);
-    sndAnalyse("pitch", { x: Float64Array.from(x), fs, range: sndPitchRange(set.range), enough: x.length >= n / 2 });
+    const n = sndTunerWindow(snd.hz, fs), lane = sndLaneOf(set.ch), x = sndLatest(lane, n), on = sndLaneOn(lane);
+    if (on) sndAnalyse("pitch", { x: Float64Array.from(x), fs, range: sndPitchRange(set.range), enough: x.length >= n / 2 });
+    else { snd.hz = snd.clarity = 0; snd.audio.hz = 0; }
     const p = snd.pitchNew;
     snd.pitchNew = null;
-    if (p) {
+    if (p && on) {
       snd.tuner.slow = !!set.slow;
       snd.hz = sndTunerAdd(snd.tuner, p);
       snd.audio.hz = snd.hz;
@@ -527,8 +532,8 @@ function sndRenderMeters() {
   for (let ch = 0; ch < 2; ch++) {
     const m = snd.levels[ch], el = $("sndMeter" + (ch + 1));
     const bar = el.querySelector(".snd-bar > i"), tick = el.querySelector(".snd-bar > b");
-    el.querySelector(".snd-clip").hidden = performance.now() - snd.clipAt[ch] > 1500;
-    if (!m) { bar.style.width = "0"; el.querySelector(".snd-mv").textContent = ""; continue; }
+    el.querySelector(".snd-clip").hidden = !m || performance.now() - snd.clipAt[ch] > 1500;
+    if (!m) { bar.style.width = "0"; el.querySelector(".snd-mv").textContent = "\u2014"; continue; }
     const db = sndDB(m.rms, ref.vrms), pk = sndDB(m.peak / Math.SQRT2, ref.vrms);
     // TRLC-LINKS: REQ-DSO-266
     const frac = (v) => Math.max(0, Math.min(1, (v + 60) / 66));
