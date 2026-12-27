@@ -31,7 +31,7 @@ func (s Signal) Means(dst []float64, t0, dt, raw, lo, hi float64) {
 			dst[i] = low + (high-low)*(after-before)/dt
 			before = after
 		}
-	case s.Freq <= 0 || s.Kind == "dc" || s.Kind == "noise":
+	case s.Freq <= 0 || s.Kind == "dc" || s.Kind == kindNoise:
 		for i := range dst {
 			dst[i] = clip(s.Offset)
 		}
@@ -45,7 +45,7 @@ func (s Signal) Means(dst []float64, t0, dt, raw, lo, hi float64) {
 		}
 	}
 	sd := s.Noise
-	if s.Kind == "noise" {
+	if s.Kind == kindNoise {
 		sd = math.Hypot(sd, s.Vpp/6)
 	}
 	if sd > 0 {
