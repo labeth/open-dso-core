@@ -27,14 +27,15 @@ function peakSrcCh(ch) {
 
 // TRLC-LINKS: REQ-DSO-070
 function peakNyq() {
+  const pair = (f) => (f.peak_detect ? 2 : 1);
   // A peak-detect record's (min, max) pairs become one midpoint per bucket.
-  if (fftUseRaw() && fftRaw.sample_s > 0) return 1 / (2 * fftRaw.sample_s * (fftRaw.peak_detect ? 2 : 1));
+  if (fftUseRaw() && fftRaw.sample_s > 0) return 1 / (2 * fftRaw.sample_s * pair(fftRaw));
   // A frame may carry NO per-sample array for a channel (channel disabled, or an
   // envelope/roll band ships env min/max instead of c1) — use whichever channel
   // array exists; 0 when neither does (callers already treat 0 as "no Nyquist").
   const sig = frame ? chanNums().map((n) => frame["c" + n]).find(Boolean) || null : null;
   const dt = sig ? frameDtS(frame, sig.length) : 0; // dt_s-aware: true Nyquist on the nominal bands
-  return dt > 0 ? 1 / (2 * dt) : 0;
+  return dt > 0 ? 1 / (2 * dt * pair(frame)) : 0;
 }
 
 // peakSpanS — the true time span of peakSrcCh's record: cycles-per-record =
@@ -65,8 +66,8 @@ function selColorCh(ch, i) {
 // TRLC-LINKS: REQ-DSO-070
 function gapFill(src) {
   if (!src) return null; // defensive: a missing channel array is "nothing to fill"
-  let a = 0, b = src.length - 1;
   src = wholeUnits(src); // also past the screen's edge: a clipped sine has harmonics
+  let a = 0, b = src.length - 1;
   while (a <= b && Number.isNaN(src[a])) a++;
   while (b >= a && Number.isNaN(src[b])) b--;
   if (b - a < 32) return null;
@@ -89,13 +90,13 @@ function gapFill(src) {
 // false spectrum rising to the top of the axis.
 // TRLC-LINKS: REQ-DSO-070
 function pairMids(src) {
-  const out = new Float64Array(src.length >> 1);
   src = wholeUnits(src);
+  const out = new Float64Array(src.length >> 1);
   for (let i = 0; i < out.length; i++) {
     out[i] = (src[2 * i] + src[2 * i + 1]) / 2;
   }
-  return out;
   WHOLE.add(out); // its gaps are NaN
+  return out;
 }
 
 // fftBandHz is the FFT source's filter bandwidth (0: none).
@@ -139,7 +140,7 @@ function spectrumFor(ch) {
   if (!src) { m.src = null; m.spec = null; return null; } // channel off / env frame: no source
   if (m.src === src && m.win === fftWin) return m.spec;
   m.src = src; m.win = fftWin;
-  const g = gapFill(fftUseRaw() && fftRaw.peak_detect ? pairMids(src) : src);
+  const g = gapFill((fftUseRaw() ? fftRaw : frame).peak_detect ? pairMids(src) : src);
   m.spec = g ? fftReduce(g, peakNyq(), fftBandHz(), FFT_MAX, fftWin, fftDroopHz()) : null;
   return m.spec;
 }
