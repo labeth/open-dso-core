@@ -290,7 +290,7 @@ function zones(st) {
       srStatus() {},
       // TRLC-LINKS: REQ-DSO-019
       sendChan(k, n, v) { q.sent.push(v); } });
-    vm.runInContext(sr.slice(sr.indexOf('// TRLC-LINKS: REQ-DSO-019\nfunction srIngest'), sr.indexOf('// The stack view is a first-class')), q.c);
+    vm.runInContext(sr.split('\n').find((l) => l.startsWith('function srScaled')) + sr.slice(sr.indexOf('// TRLC-LINKS: REQ-DSO-019\nfunction srIngest'), sr.indexOf('// The stack view is a first-class')), q.c);
     q.c.srIngest({ cols: 4, sample_s: 1 });
     return q;
   };
