@@ -778,8 +778,13 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 				return Result{Proto: "off", Error: "one MDIO frame or SWD transfers: show more of the signal"}
 			}
 		}
-		if best.Proto == protoSWD && spiScore > 0 && swdByChance(best, &clk[best.Roles.ChA&1].s) {
-			return spiBest
+		if best.Proto == protoSWD && swdByChance(best, &clk[best.Roles.ChA&1].s, &clk[1-best.Roles.ChA&1].s) {
+			if spiScore > 0 {
+				return spiBest
+			}
+			if i2cScore <= 0 {
+				return Result{Proto: "off", Error: "SWD transfers or SPI bytes: show more of the signal"}
+			}
 		}
 		if best.Proto == protoSWD && spiBytes >= 8 && swdWholeReads(best) < 2 && !swdResetRead(best) {
 			return Result{Proto: "off", Error: "one SWD transfer or SPI bytes: show more of the signal"}

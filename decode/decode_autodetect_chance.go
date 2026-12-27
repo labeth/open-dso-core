@@ -5,6 +5,7 @@ package decode
 import (
 	"math"
 	"slices"
+	"strings"
 )
 
 // chanceReading reports a reading its bus never gives, or gives no more
@@ -311,18 +312,20 @@ func alternatingBytes(c *clockInfo, d *sliced) bool {
 // read over and over: an SPI bus's message whose bits hold a request, an OK and a
 // word whose parity checks. A message sent again and again shows that one transfer
 // again and again, so their number proves nothing (one 8-byte message in twelve
-// read so); a probe that clocks SWD out in bytes sends nothing beside its transfers
-// but idle and resets. Two transfers or more, all different, are SWD's, and so is
+// read so), nor do different words: sampled where the data line moves, the message's
+// one transfer reads another word each time, half of them with a parity that checks. A
+// probe that clocks SWD out in bytes sends nothing beside its transfers but idle and
+// resets. On a clock that runs on, read clear of the data's edges, two transfers or more, all different, are SWD's, and so is
 // a transfer read twice beside a line reset, its fifty ones, on a clock that runs on.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
-func swdByChance(r Result, clk *sliced) bool {
+func swdByChance(r Result, clk, dio *sliced) bool {
 	if r.Cover >= 0.98 || swdResetRead(r) {
 		return false
 	}
-	whole, distinct := swdWholeReads(r), swdDistinctReads(r)
-	if byteBursts(clk) != nil {
-		return distinct < 2 || whole > distinct
+	if byteBursts(clk) != nil || swdParitiesFail(r) || swdReadsRace(r, clk, dio) {
+		return true
 	}
+	whole, distinct := swdWholeReads(r), swdDistinctReads(r)
 	reset := slices.ContainsFunc(r.Spans, func(s Span) bool { return s.Text == "LINERESET" })
 	return !reset && whole >= 2 && distinct < 2
 }
@@ -335,13 +338,77 @@ func (s *sliced) plain() bool {
 	return s.ok && len(s.edges) < few || s.square()
 }
 
+// swdReadsRace reports an SWD reading whose read words are taken at the edges the
+// data moves on: an SPI bus's, which launches its bits where SWD reads a target's. A
+// target launches them half a cycle before.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func swdReadsRace(r Result, clk, dio *sliced) bool {
+	at, off := 0, 0     // data edges on the falls the words are read at, and on the rises between
+	words, same := 0, 0 // read words, and those that the rises read too
+	read := false
+	for _, s := range r.Spans {
+		if s.Kind != kindData && s.Kind != kindParityError {
+			continue
+		}
+		if strings.HasPrefix(s.Text, "RDP") || strings.HasPrefix(s.Text, "RAP") {
+			read = true
+			continue
+		}
+		if len(strings.TrimPrefix(s.Text, "!")) != 8 || !read {
+			read = read && s.Text == "OK"
+			continue
+		}
+		read = false
+		word, n := 0, 0
+		j := 0
+		for k, e := range clk.edges {
+			if e.x < float64(s.I0)-1 || n == 32 {
+				continue
+			}
+			if e.dir > 0 {
+				word |= logicAt(dio, e.x) << n
+				n++
+			}
+			for j < len(dio.edges) && dio.edges[j].x < e.x-r.SPB/8 {
+				j++
+			}
+			if k > 0 && j < len(dio.edges) && dio.edges[j].x <= e.x+r.SPB/8 {
+				if e.dir > 0 {
+					off++
+				} else {
+					at++
+				}
+			}
+		}
+		words++
+		if word == s.Val {
+			same++
+		}
+	}
+	return same < words && at > 2*off // all the same: read at the rises, clear of them
+}
+
+// swdParitiesFail reports an SWD reading of which a transfer in four or more fails
+// its data's parity, as half of those read by chance do.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func swdParitiesFail(r Result) bool {
+	bad := r.count(kindParityError)[0]
+	return bad > 0 && 3*bad >= swdWholeReads(r)
+}
+
 // SWDProven reports an SWD reading that nothing but SWD gives: a line reset and
 // the identity read after it, or two whole transfers with their parities right,
-// different ones or in a clock whose every cycle they and the idle explain.
+// different ones or in a clock whose every cycle they and the idle explain, and
+// few that fail.
 // TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
 func SWDProven(r Result) bool {
-	return r.Proto == protoSWD && r.OK && (swdResetRead(r) || swdWholeReads(r) >= 2 && (r.Cover >= 0.98 || swdDistinctReads(r) >= 2))
+	return r.Proto == protoSWD && r.OK && (swdResetRead(r) || swdWholeReads(r) >= 2 && !swdParitiesFail(r) && (r.Cover >= 0.98 || swdDistinctReads(r) >= 2))
 }
+
+// SWDIdentified reports an SWD reading with a target's identity read after a line
+// reset, which no other bus's bits give.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-214
+func SWDIdentified(r Result) bool { return r.Proto == protoSWD && r.OK && swdResetRead(r) }
 
 // turnsEveryBit reports a line that reads the other level at each clock of a
 // burst, sampled on the clock's rises or on its falls.
