@@ -27,6 +27,9 @@ import (
 // the extra decoders, mask frames and tolerance, the master).
 
 // Tab indexes, in the standard order.
+// titleTrigger is the name of the trigger's sheet, drawer and row.
+const titleTrigger = "Trigger"
+
 const (
 	tabTrig = iota
 	tabCh1
@@ -215,7 +218,7 @@ var (
 // TRLC-LINKS: REQ-DSO-212
 func init() {
 	sheetTabs = [numTabs]*tab{
-		{id: tabIDTrig, name: "TRIG", title: "Trigger", key: "Trig Menu", rows: trigRows()},
+		{id: tabIDTrig, name: "TRIG", title: titleTrigger, key: "Trig Menu", rows: trigRows()},
 		{id: "ch1", name: "CH1", title: "Channel 1", key: "1", rows: chanRows(0)},
 		{id: "ch2", name: "CH2", title: "Channel 2", key: "2", rows: chanRows(1)},
 		{id: "ch3", name: "CH3", title: "Channel 3", key: "3", rows: chanRows(2)},
@@ -1801,6 +1804,44 @@ var protoRates = map[int]int{
 	framecalc.ProtoCaliper: 12500, framecalc.ProtoIRMP: 1786,
 }
 
+// i2cMatchRows are the address and the direction of the I2C transactions the
+// serial trigger takes.
+// TRLC-LINKS: REQ-DSO-214
+func i2cMatchRows(serialBus func(*sv) bool) (addr, dir *row) {
+	addr = numRow(rowI2CAddr, "I2C address", "", func(s *sv) float64 {
+		if !s.hasSerial {
+			return -1
+		}
+		return float64(s.serial.Addr)
+	}, constLim(-1, 127), constStep(1), func(c *Controller, v float64) error { return c.setI2CAddr(int(math.Round(v))) },
+		func(v float64) string {
+			if v == -1 {
+				return "Any"
+			}
+			return hexText(v)
+		})
+	addr.whole = true // written in hex
+	addr.help = "The I2C address the serial trigger requires (Any: every address)."
+	addr.rel, addr.why = func(s *sv) bool { return serialBus(s) && s.decProto == framecalc.ProtoI2C }, "Protocol = I2C"
+	addr.presets = func(*sv) []preset { return []preset{{t: "Any", v: -1}} }
+	addr.def = func(c *Controller) error { return c.setI2CAddr(-1) }
+	dir = &row{
+		id: rowI2CDir, label: "I2C direction", kind: wsview.Enum,
+		help: "The I2C transactions the serial trigger takes: writes to the device, reads from it, or either.",
+		rel:  addr.rel, why: addr.why,
+		opts: staticOpts([]opt{{2, "Either"}, {0, "Write"}, {1, "Read"}}),
+		get: func(s *sv) int {
+			if !s.hasSerial {
+				return 2
+			}
+			return s.serial.RW
+		},
+		set: func(c *Controller, v int) error { return c.setI2CDir(v) },
+		def: func(c *Controller) error { return c.setI2CDir(2) },
+	}
+	return addr, dir
+}
+
 // busTabRows are the BUS tab's rows: the decoder, its stream, the lines,
 // the serial trigger's match and the layers.
 // TRLC-LINKS: REQ-DSO-214
@@ -1980,37 +2021,7 @@ func busTabRows() []*row {
 		},
 	}
 	arm.def = func(c *Controller) error { return arm.set(c, 0) }
-	addr := numRow(rowI2CAddr, "I2C address", "", func(s *sv) float64 {
-		if !s.hasSerial {
-			return -1
-		}
-		return float64(s.serial.Addr)
-	}, constLim(-1, 127), constStep(1), func(c *Controller, v float64) error { return c.setI2CAddr(int(math.Round(v))) },
-		func(v float64) string {
-			if v == -1 {
-				return "Any"
-			}
-			return hexText(v)
-		})
-	addr.whole = true // written in hex
-	addr.help = "The I2C address the serial trigger requires (Any: every address)."
-	addr.rel, addr.why = func(s *sv) bool { return serialBus(s) && s.decProto == framecalc.ProtoI2C }, "Protocol = I2C"
-	addr.presets = func(*sv) []preset { return []preset{{t: "Any", v: -1}} }
-	addr.def = func(c *Controller) error { return c.setI2CAddr(-1) }
-	dir := &row{
-		id: rowI2CDir, label: "I2C direction", kind: wsview.Enum,
-		help: "The I2C transactions the serial trigger takes: writes to the device, reads from it, or either.",
-		rel:  addr.rel, why: addr.why,
-		opts: staticOpts([]opt{{2, "Either"}, {0, "Write"}, {1, "Read"}}),
-		get: func(s *sv) int {
-			if !s.hasSerial {
-				return 2
-			}
-			return s.serial.RW
-		},
-		set: func(c *Controller, v int) error { return c.setI2CDir(v) },
-		def: func(c *Controller) error { return c.setI2CDir(2) },
-	}
+	addr, dir := i2cMatchRows(serialBus)
 	parity := parityRow()
 	rows := append([]*row{proto, format}, streamRows()...)
 	rows = append(rows, baud, rate, dataRateRow(), oneWireRow(), parity, lineRow(), line, scl, sda, clk, data, spiMode, bitOrder)

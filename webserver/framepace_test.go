@@ -84,9 +84,11 @@ func TestAChangeIsShownSoon(t *testing.T) {
 			method, path string
 			want         time.Duration
 		}{
-			{http.MethodPost, "/api/set", 60 * time.Millisecond}, {http.MethodGet, "/api/set", 120 * time.Millisecond},
+			{http.MethodPost, "/api/set", 60 * time.Millisecond},
+			{http.MethodGet, "/api/set", 120 * time.Millisecond},
 			// what a page that hears the sound or decodes the stream sends all the time
-			{http.MethodPost, "/api/sound.bin", 120 * time.Millisecond}, {http.MethodPost, "/api/stream/frames.bin", 120 * time.Millisecond},
+			{http.MethodPost, "/api/sound.bin", 120 * time.Millisecond},
+			{http.MethodPost, "/api/stream/frames.bin", 120 * time.Millisecond},
 		} {
 			time.Sleep(time.Second)
 			s.pace.wait(t.Context(), pictureFeed, time.Second)

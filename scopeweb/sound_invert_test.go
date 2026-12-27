@@ -42,7 +42,11 @@ func TestSoundOfAnInvertedChannel(t *testing.T) {
 	if !ok {
 		t.Fatal("no stream")
 	}
-	tk := src.(webserver.SoundTakes).Take()
+	takes, ok := src.(webserver.SoundTakes)
+	if !ok {
+		t.Fatal("no takes")
+	}
+	tk := takes.Take()
 	c := tk.Scales[0]
 	if !(c.VPC[0] > 0) || c.VPC[1] != -c.VPC[0] || c.Off[1] != -c.Off[0] || c.Off[0] == 0 {
 		t.Errorf("C2 is inverted: the scales are %+v", c)

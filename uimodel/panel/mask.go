@@ -137,6 +137,21 @@ func (c *Controller) maskTakes(f *sample.Frame) bool {
 	return f.Content != sample.PeakPairs || f.Flags.Has(sample.Ordered) || st.AcqMode == engine.AcqPeak
 }
 
+// maskGivenUp says why a mask of n frames is not built further with got of them
+// taken: "" while it is. unlocked captures were not taken, the newest came at.
+// TRLC-LINKS: REQ-DSO-139
+func maskGivenUp(running bool, got, n, unlocked int, at time.Time) string {
+	switch {
+	case !running:
+		return "MASK: build failed - the scope was stopped"
+	case unlocked >= maskUnlocked && got == 0, unlocked >= maskUnlocked*n:
+		return "MASK: build failed - no locked frames: put the trigger level on the signal"
+	case time.Since(at) >= captureGap:
+		return "MASK: build failed - no captures come"
+	}
+	return ""
+}
+
 // maskBuildRun accumulates the per-column envelope over n distinct locked
 // frames (window()-consistent mapping, same as the engine test point) and
 // installs the dilated mask, unless the mask was cleared since the build
@@ -224,14 +239,7 @@ func (c *Controller) maskBuildRun(gen uint64, n, tolT, tolV, ch int, posFrac flo
 				unlocked++
 			}
 		}
-		switch {
-		case !running:
-			why = "MASK: build failed - the scope was stopped"
-		case unlocked >= maskUnlocked && got == 0, unlocked >= maskUnlocked*n:
-			why = "MASK: build failed - no locked frames: put the trigger level on the signal"
-		case time.Since(newest) >= captureGap:
-			why = "MASK: build failed - no captures come"
-		}
+		why = maskGivenUp(running, got, n, unlocked, newest)
 	}
 	switch {
 	case c.maskCleared(gen): // the mask was cleared while this one was built

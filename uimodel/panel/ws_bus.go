@@ -301,7 +301,7 @@ func (w busWant) key() string {
 func (w busWant) words() string {
 	said := ""
 	if w.addr >= 0 {
-		said = "0x" + hex2(byte(w.addr))
+		said = "0x" + hex2(byte(w.addr)) //nolint:gosec // G115: an I2C address, 0..127
 	}
 	if w.rw != 2 {
 		said = strings.TrimSpace(join(said, choose(w.rw == 1, " read", " write")))

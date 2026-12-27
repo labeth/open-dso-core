@@ -697,7 +697,7 @@ func drawShellHead(sf Canvas, f *sample.Frame, hud HUD, g shellGeo) {
 	}
 	shellSlotL.Store(int32(slotL))
 	shellSlotR.Store(int32(slotR))
-	shellSlotB.Store(int32(stateR + 10))
+	shellSlotB.Store(int32(stateR + 10)) //nolint:gosec // G115: a screen's column
 	drawShellSlot(sf, hud, stateR+10, slotL, slotR)
 }
 

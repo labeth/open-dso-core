@@ -5,6 +5,7 @@ package panel
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -26,8 +27,8 @@ func TestAStoppedRecordsFiguresFollowTheSettings(t *testing.T) {
 		change func(c *Controller, e *bodeEng)
 	}{
 		"MEASURE, Invert":     {wsview.Measure, mean, func(c *Controller, _ *bodeEng) { c.inverts().SetInverted(0, true) }},
-		"MEASURE, coupling":   {wsview.Measure, mean, func(c *Controller, _ *bodeEng) { c.fe.SetCoupling(0, dsp.CoupleGND) }},
-		"MEASURE, All values": {wsview.Measure, func(a *anaState) string { return fmt.Sprint(a.allOK[1]) }, func(c *Controller, _ *bodeEng) { c.ui.measAll = true }},
+		"MEASURE, coupling":   {wsview.Measure, mean, func(c *Controller, _ *bodeEng) { _ = c.fe.SetCoupling(0, dsp.CoupleGND) }},
+		"MEASURE, All values": {wsview.Measure, func(a *anaState) string { return strconv.FormatBool(a.allOK[1]) }, func(c *Controller, _ *bodeEng) { c.ui.measAll = true }},
 		"MEASURE, a cursor": {wsview.Measure, func(a *anaState) string { return fmt.Sprintf("%.3g V", a.curV[0][0]) }, func(c *Controller, _ *bodeEng) {
 			c.curT[0] += .25e-3 // half a period of the tone
 		}},
@@ -76,8 +77,15 @@ func TestAStoppedRecordsFiguresFollowTheSettings(t *testing.T) {
 // TRLC-LINKS: REQ-DSO-218, REQ-DSO-227
 func TestAReferencesDifferenceIsOfTheSignal(t *testing.T) {
 	place := func(c *Controller) { // and the engine's word of it
-		code := c.fe.(interface{ SetOffset(int, float64) uint16 }).SetOffset(0, -2)
-		c.eng.(*bodeEng).set(func(st *instrument.Stats) { st.OffC1 = code })
+		fe, ok := c.fe.(interface {
+			SetOffset(ch int, v float64) uint16
+		})
+		eng, isBode := c.eng.(*bodeEng)
+		if !ok || !isBode {
+			t.Fatal("no offset to set")
+		}
+		code := fe.SetOffset(0, -2)
+		eng.set(func(st *instrument.Stats) { st.OffC1 = code })
 	}
 	for name, x := range map[string]struct {
 		before func(c *Controller)
@@ -86,8 +94,8 @@ func TestAReferencesDifferenceIsOfTheSignal(t *testing.T) {
 		"as it was":        {},
 		"zoomed":           {nil, func(s *sv) { s.zoom, s.zoomOff = 5, .1 }},
 		"trigger moved":    {nil, func(s *sv) { s.st.TrigPosFrac = .2 }},
-		"AC, placed":       {func(c *Controller) { c.fe.SetCoupling(0, dsp.CoupleAC); place(c) }, nil},
-		"grounded, placed": {func(c *Controller) { c.fe.SetCoupling(0, dsp.CoupleGND); place(c) }, nil},
+		"AC, placed":       {func(c *Controller) { _ = c.fe.SetCoupling(0, dsp.CoupleAC); place(c) }, nil},
+		"grounded, placed": {func(c *Controller) { _ = c.fe.SetCoupling(0, dsp.CoupleGND); place(c) }, nil},
 		"DC, placed":       {func(c *Controller) { place(c) }, nil},
 	} {
 		r := newViewRig(t)

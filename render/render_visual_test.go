@@ -161,16 +161,14 @@ func TestDMXSlotReadWrongKeepsItsPlace(t *testing.T) {
 		sf := NewImage565(m800)
 		a := visArea{x0: 0, y0: 30, w: 770, h: 380, n: 1000, dt: 1e-5}
 		_, sub := visDrawBus(sf, a, decode.Result{OK: true, Proto: "dmx512", Spans: spans})
-		x0, got := UIWidth("481", fAxis)+8, ""
+		x0, got := UIWidth("481", fAxis)+8, []byte("......")
 		cw, ch := (a.w-x0)/32, a.h/16
 		for i := range 6 {
-			c := "."
 			if at565(sf, x0+i*cw+cw/2, a.y0+ch-2) != at565(sf, x0+i*cw+cw/2, a.y0+ch/2-4) {
-				c = "x"
+				got[i] = 'x'
 			}
-			got += c
 		}
-		return got, sub
+		return string(got), sub
 	}
 	if got, sub := lit(packet(0, 0, 40, 0, -1, 40, 0)); got != "x..x.." || !strings.Contains(sub, "5 slots, 1 read wrong") {
 		t.Errorf("slot 3 read wrong, 1 and 4 up: drawn %q, %q", got, sub)

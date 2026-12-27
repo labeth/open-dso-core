@@ -282,13 +282,14 @@ func FlexRay(codes []uint8, colTimeS float64, cfg FlexRayCfg) Result { //nolint:
 			// A bad CRC marks the frame corrupt: flag the header span and note
 			// so a consumer never treats the (still-extracted) bytes as trustworthy.
 			kind := kindAddr
-			if !crcOK {
+			switch {
+			case !crcOK:
 				kind = kindFrameError
 				note = "!CRC " + note
-			} else if len(frameBytes) != want {
+			case len(frameBytes) != want:
 				kind = kindFrameError
 				note = "!LEN " + note
-			} else if !fcrcOK {
+			case !fcrcOK:
 				kind = kindFrameError
 				note = "!FCRC " + note
 			}

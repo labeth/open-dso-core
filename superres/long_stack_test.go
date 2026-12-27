@@ -10,14 +10,14 @@ import (
 // held is the bytes the slices reached from v take.
 // TRLC-LINKS: REQ-DSO-141
 func held(v reflect.Value) (n int) {
-	switch v.Kind() {
+	switch v.Kind() { //nolint:exhaustive // the others hold nothing
 	case reflect.Pointer:
 		if !v.IsNil() {
 			n = held(v.Elem())
 		}
 	case reflect.Struct:
-		for i := range v.NumField() {
-			n += held(v.Field(i))
+		for _, f := range v.Fields() {
+			n += held(f)
 		}
 	case reflect.Array:
 		for i := range v.Len() {

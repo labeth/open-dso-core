@@ -389,9 +389,8 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 		c.curRecords.Store(math.Float64bits(float64(g) / float64(max(min(f.WinPoints, g), 1))))
 		c.curTdiv.Store(math.Float64bits(f.Snapshot.TdivS))
 	}
-	if s.ui.ws != wsview.Bus && a.rawKey+a.rawFull+a.rawNo != "" { // BUS left: opened again, its live view is tried first
-		a.rawKey, a.rawFull, a.rawNo = "", "", ""
-		c.endBusRaw()
+	if s.ui.ws != wsview.Bus {
+		c.leaveBusRaw(a)
 	}
 	switch s.ui.ws {
 	case wsview.Bus:
@@ -436,6 +435,16 @@ func (c *Controller) OnFrame(f *sample.Frame) {
 	}
 	if finish {
 		c.stackFinish(f)
+	}
+}
+
+// leaveBusRaw forgets BUS's look at the samples as BUS is left: opened again,
+// its live view is tried first.
+// TRLC-LINKS: REQ-DSO-214
+func (c *Controller) leaveBusRaw(a *anaState) {
+	if a.rawKey+a.rawFull+a.rawNo != "" {
+		a.rawKey, a.rawFull, a.rawNo = "", "", ""
+		c.endBusRaw()
 	}
 }
 

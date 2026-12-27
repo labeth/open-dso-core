@@ -108,7 +108,7 @@ const hdChosen = "chosen"
 
 // hdDrawerDefs are the drawers in no order; those of the channels follow.
 var hdDrawerDefs = map[string]*hdDrawerDef{
-	hdDrawTrigger: {title: "Trigger", colour: "trigger", pages: []string{"Type, level, mode", "Limits, holdoff"}},
+	hdDrawTrigger: {title: titleTrigger, colour: "trigger", pages: []string{"Type, level, mode", "Limits, holdoff"}},
 	hdDrawTime:    {title: "Time and delay", colour: hdChosen, pages: []string{""}},
 	hdDrawAcquire: {title: "Acquire", colour: hdChosen, pages: []string{"Mode, memory", "Super-resolution", "Gate"}},
 	hdDrawTools:   {title: "Tools", colour: hdChosen, pages: []string{""}},
@@ -231,7 +231,7 @@ var hdTriggerPlaces = []hdPlace{
 	also("trig.edge", hdDrawTrigger, 1, 3, "Slope", touchui.Choice, hdTrigSlope),
 	auto(hdRowLevel, hdDrawTrigger, 1, 4, "Trigger level"),
 	auto("trig.mode", hdDrawTrigger, 1, 5, "Mode"),
-	auto("trig.force", hdDrawTrigger, 1, 6, "Trigger"),
+	auto("trig.force", hdDrawTrigger, 1, 6, titleTrigger),
 	typed("trig.pulse_when", hdDrawTrigger, 2, 1, "When the width is"),
 	typed("trig.pulse_min", hdDrawTrigger, 2, 2, "At least").as(hdKindAuto, hdLimitName),
 	typed("trig.pulse_max", hdDrawTrigger, 2, 3, "At most").as(hdKindAuto, hdLimitName),

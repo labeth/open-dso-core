@@ -121,14 +121,7 @@ func (c *Controller) runStream(again bool) {
 	}
 	queued := time.Now()
 	c.offPanel(func() {
-		defer func() {
-			c.mu.Lock()
-			c.streamStarts--
-			if c.streamBegins == gen { // no later start, and no Stop
-				c.streamBegins = 0
-			}
-			c.mu.Unlock()
-		}()
+		defer c.streamBegun(gen)
 		t0 := time.Now()
 		if d := t0.Sub(queued); d > 50*time.Millisecond {
 			c.logf("panel: stream: waited %v to start", d.Round(time.Millisecond))
@@ -228,6 +221,17 @@ func (c *Controller) runStream(again bool) {
 			c.logf("panel: stream: %v", err)
 		}
 	})
+}
+
+// streamBegun ends start gen of the stream, begun or not.
+// TRLC-LINKS: REQ-DSO-018
+func (c *Controller) streamBegun(gen int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.streamStarts--
+	if c.streamBegins == gen { // no later start, and no Stop
+		c.streamBegins = 0
+	}
 }
 
 // RefuseStream has the next start of the stream refused with why, whoever asks for
