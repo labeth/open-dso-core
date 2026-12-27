@@ -103,23 +103,33 @@ func (fo *Fanout[F]) publish(f *F) {
 		fo.back, fo.backHolds = fresh, new(atomic.Int32)
 	}
 	fo.copyFn(&fo.back, f)
+	fo.show()
+	fo.letGo(&fo.back) // no reader is in the old snapshot any more: a long record's memory goes back now
+}
+
+// show makes the back buffer the latest snapshot and hands it to who waits for
+// one. A fault in what a reader asks for (want) lets go of the lock and forgets
+// who asked, that one among them: Run begins again.
+// TRLC-LINKS: REQ-DSO-020, REQ-DSO-1101
+func (fo *Fanout[F]) show() {
 	fo.mu.Lock()
+	defer fo.mu.Unlock()
 	fo.latest, fo.back = fo.back, fo.latest
 	fo.holds, fo.backHolds = fo.backHolds, fo.holds
 	fo.has = true
-	fo.asked = slices.DeleteFunc(fo.asked, func(a *asker[F]) bool {
+	if fo.waiters.Load() > 0 {
+		close(fo.wake)                // wake WaitNext parkers; close never blocks,
+		fo.wake = make(chan struct{}) // so a stuck waiter can't stall this tick
+	}
+	asked := fo.asked
+	fo.asked = nil
+	fo.asked = slices.DeleteFunc(asked, func(a *asker[F]) bool {
 		if !a.want(&fo.latest) {
 			return false
 		}
 		a.got <- fo.held()
 		return true
 	})
-	if fo.waiters.Load() > 0 {
-		close(fo.wake)                // wake WaitNext parkers; close never blocks,
-		fo.wake = make(chan struct{}) // so a stuck waiter can't stall this tick
-	}
-	fo.mu.Unlock()
-	fo.letGo(&fo.back) // no reader is in the old snapshot any more: a long record's memory goes back now
 }
 
 // snapshotEvery is the least time between two snapshots: a source faster
@@ -281,20 +291,25 @@ func (fo *Fanout[F]) held() heldFrame[F] {
 	}}
 }
 
+// ask gives a the latest snapshot if a wants it, else a waits for its own.
+// TRLC-LINKS: REQ-DSO-020
+func (fo *Fanout[F]) ask(a *asker[F]) {
+	fo.mu.Lock()
+	defer fo.mu.Unlock()
+	if fo.has && a.want(&fo.latest) {
+		a.got <- fo.held()
+		return
+	}
+	fo.asked = append(fo.asked, a)
+}
+
 // HoldNext is Hold of the first snapshot that want takes, the latest or one to
 // come within timeout; nil when none does. It is held as it is snapshotted, so
 // the one after it cannot take its place before the reader runs again.
 // TRLC-LINKS: REQ-DSO-020
 func (fo *Fanout[F]) HoldNext(want func(*F) bool, timeout time.Duration) (f *F, release func()) {
-	fo.mu.Lock()
-	if fo.has && want(&fo.latest) {
-		defer fo.mu.Unlock()
-		h := fo.held()
-		return h.f, h.release
-	}
 	a := &asker[F]{want: want, got: make(chan heldFrame[F], 1)}
-	fo.asked = append(fo.asked, a)
-	fo.mu.Unlock()
+	fo.ask(a)
 	t := time.NewTimer(timeout)
 	defer t.Stop()
 	select {

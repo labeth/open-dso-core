@@ -367,3 +367,30 @@ func TestAWaitedForSnapshotIsHeldAsItComes(t *testing.T) {
 		release()
 	})
 }
+
+// A fault in what a reader waits for costs that reader its frame, and nobody else:
+// the snapshots go on.
+// TRLC-LINKS: REQ-DSO-020, REQ-DSO-1101
+func TestAFaultInAReadersWishLetsTheSnapshotsGoOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fo := NewFrames()
+		faulty := func(*sample.Frame) bool { panic("a fault in the wish") }
+		kept := func(fn func()) {
+			defer func() { _ = recover() }()
+			fn()
+		}
+		go func() { _, _ = fo.HoldNext(faulty, time.Second) }()
+		synctest.Wait()
+		kept(func() { fo.publish(&sample.Frame{Seq: 1}) })
+		kept(func() { _, _ = fo.HoldNext(faulty, time.Second) })
+		if !fo.mu.TryLock() {
+			t.Fatal("the fan-out is locked for good")
+		}
+		fo.mu.Unlock()
+		fo.publish(&sample.Frame{Seq: 2})
+		if seq := fo.WaitNext(1, time.Second); seq != 2 {
+			t.Errorf("snapshot %d after the fault, want 2", seq)
+		}
+		time.Sleep(2 * time.Second)
+	})
+}
