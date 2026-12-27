@@ -249,6 +249,7 @@ type Controller struct {
 	ana anaState
 
 	// The remote's snapshot and long-poll (remote.go), guarded by rmu.
+	pubMu  sync.Mutex // one publish at a time; taken before every other lock
 	rmu    sync.Mutex
 	remote remoteState
 

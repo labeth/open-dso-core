@@ -584,6 +584,8 @@ func (c *Controller) remoteCall(row string, fn func() SetResult) SetResult {
 // TRLC-LINKS: REQ-DSO-211
 func (c *Controller) publish() {
 	s := c.snapLent()
+	c.pubMu.Lock()
+	defer c.pubMu.Unlock()
 	defer s.release()
 	st := c.status(s)
 	h := newSig()
