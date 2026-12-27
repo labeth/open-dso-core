@@ -66,6 +66,7 @@ func reachContexts() []reachContext {
 		{"manchester", setsRow("bus.protocol", "Manch")},
 		{"modbus", setsRow("bus.protocol", "Modbus")},
 		{"can", setsRow("bus.protocol", "CAN")},
+		{"1-wire", setsRow("bus.protocol", "1-Wire")},
 		{"i2c filter", func(t *testing.T, r *viewRig) {
 			t.Helper()
 			set(t, r.c, "bus.protocol", "I2C")

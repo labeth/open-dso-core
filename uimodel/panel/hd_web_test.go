@@ -309,6 +309,7 @@ func TestTouchPageHasEveryRow(t *testing.T) {
 			{"bus.protocol", "SPI"},
 			{"bus.protocol", "Manch"},
 			{"bus.protocol", "CAN"},
+			{"bus.protocol", "1-Wire"},
 		} {
 			if r := c.SheetSet(set[0], nil, set[1]); !r.OK {
 				t.Fatalf("%v: %s", set, r.Error)
