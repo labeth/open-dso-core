@@ -75,6 +75,10 @@ type Config struct {
 	// readout window (a full-rate capture memory) states that depth, and
 	// one whose memory is deeper than a browser samples bounds it.
 	RecordDepth int
+	// Decimation is how the scope's fabric reduces the samples of a record
+	// its memory does not hold at the converters' rate; nil: every nth sample
+	// stands for the rest.
+	Decimation *Decimation
 	// FrameInterval is the least time between two records (a scope's
 	// re-arm and readout time); 0: the profile's target frame rate, or a
 	// 30th of a second.
@@ -184,6 +188,9 @@ func New(cfg Config) (*Board, error) {
 	}
 	if err := p.Format.Validate(); err != nil {
 		return nil, fmt.Errorf("simboard: %w", err)
+	}
+	if err := cfg.Decimation.check(); err != nil {
+		return nil, err
 	}
 	if p.Display.DivsH == 0 {
 		p.Display.DivsH = 10

@@ -64,6 +64,9 @@ type Demo struct {
 	// RecordScreens is how many screens a live record spans where the
 	// timebase decimates (simboard.Config.RecordScreens).
 	RecordScreens float64 `json:"record_screens"`
+	// Decimation is how the scope's fabric reduces a long record's samples
+	// (simboard.Config.Decimation); none: it keeps every nth.
+	Decimation *simboard.Decimation `json:"decimation"`
 	// Signals are the inputs' signals at start, by input name ("C1").
 	Signals map[string]string `json:"signals"`
 	// Start is the instrument's power-on state.
@@ -168,7 +171,8 @@ func Board(profileYAML []byte, d Demo, o Options) (*simboard.Board, error) {
 		LevelStepsPerDiv: d.LevelStepsPerDiv, OffsetStepsPerDiv: d.OffsetStepsPerDiv, LevelStepV: d.LevelStepV,
 		EdgeOvershoot: d.EdgeOvershoot,
 		Ladder:        d.Ladder, Depth: d.Depth, RecordDepth: d.RecordDepth, RecordScreens: d.RecordScreens,
-		Stored: o.Stored, Persist: o.Persist, OnPresent: o.OnPresent, OnLamps: o.OnLamps, Turn: o.Turn,
+		Decimation: d.Decimation,
+		Stored:     o.Stored, Persist: o.Persist, OnPresent: o.OnPresent, OnLamps: o.OnLamps, Turn: o.Turn,
 		KeyTable: d.KeyTable,
 	})
 	if err != nil {
