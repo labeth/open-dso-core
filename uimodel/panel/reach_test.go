@@ -266,6 +266,10 @@ func TestEveryRowReachableThroughSheetsAPI(t *testing.T) {
 						if !m.Available || !settable(m) {
 							continue
 						}
+						// the value a row shows is one it takes
+						if res := r.c.SheetSet(m.ID, m.Value, ""); !res.OK {
+							t.Errorf("%s: %s: the value shown, %v, set again: %s", x.name, m.ID, m.Value, res.Error)
+						}
 						v, ok := otherValue(m)
 						if !ok {
 							rc.why[m.ID] = fmt.Sprintf("no other value than %v", m.Value)
