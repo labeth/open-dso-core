@@ -692,5 +692,19 @@ function frame(n, period, shift, noise, amp, harmonics) {
   check("evt long: bounded interactive work",process.cpuUsage(started).user<2e6);
 }
 
+// A stack that runs for an hour holds no more than a short one: neither the
+// frames' scores nor the hits' places pile up.
+for (const gated of [false, true]) {
+  const N = 1024, sig = new Float32Array(N);
+  for (let i = 0; i < N; i++) sig[i] = 128 + 60 * Math.sin(i * 2 * Math.PI / 64);
+  const st = srNew(N, 2);
+  if (gated) check("long stack: seed", srSeedRef(st, sig, sig, -1, { lo: 128, hi: 192 }) === true);
+  const lists = () => Object.values(st).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
+  let at = 0;
+  for (let i = 0; i < 2000; i++) { srFeed(st, sig, sig, { edgeX: 512 }); if (i === 299) at = lists(); }
+  check("long stack: gated " + gated + " stacks", st.frames > 1900, st.frames + " frames, " + st.hits + " hits");
+  check("long stack: gated " + gated + " stays its size", lists() === at, at + " entries, then " + lists());
+}
+
 if (fails) { console.log(fails + " FAILURES"); process.exit(1); }
 console.log("ALL PASS");

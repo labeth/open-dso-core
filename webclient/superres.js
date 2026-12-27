@@ -104,6 +104,10 @@ function srSeedRef(st, sig1, sig2, edgeX, gate) {
 
 
 
+// SR_SCORES is how many of the newest frames' scores the cut of the next is taken
+// from: a stack runs for an hour.
+const SR_SCORES = 256;
+
 // TRLC-LINKS: REQ-DSO-019
 function srFeed(st, sig1, sig2, opts) {
   opts = opts || {};
@@ -146,7 +150,7 @@ function srFeed(st, sig1, sig2, opts) {
       srAccumCh(st, ch, st.c[ch].ref, 0); // the reference stacks at shift 0
     }
     st.frames++;
-    st.scores.push(1); st.shifts.push(0);
+    st.scores.push(1);
     return "stacked";
   }
   // LOCKED USER REFERENCE (R3/R4/R5): match the frame against the reference's
@@ -209,7 +213,7 @@ function srFeed(st, sig1, sig2, opts) {
   }
   st.frames++;
   st.scores.push(al.score);
-  st.shifts.push(al.shift);
+  if (st.scores.length > SR_SCORES) st.scores.shift(); // a long stack's do not grow
   return "stacked";
 }
 

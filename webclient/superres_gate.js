@@ -80,7 +80,6 @@ function srGateInstall(st, gLo, gHi) {
   st.hits = 1;
   for (let ch = 0; ch < 2; ch++) if (st.c[ch].ref) srDrizzleHit(st, ch, st.c[ch].ref, gLo, true);
   st.frames = 1;
-  st.scores = [1]; st.shifts = [0];
   return !!st.gtpl;
 }
 
@@ -260,9 +259,8 @@ function srGateFeed(st, sig1, sig2, opts) {
       }
       srDrizzleHit(st, ch, s, p, odd);
     }
-    st.scores.push(h.score);
-    st.shifts.push(lag + h.delta);
   }
+  st.shifts = hits.map(h => h.loc - st.gateLo + h.delta);
   st.frames++;
   return "stacked:" + hits.length;
 }
