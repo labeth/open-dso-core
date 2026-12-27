@@ -141,14 +141,23 @@ func (s Slots) PeekSetup(n int) (Settings, bool) {
 // name is a bare file name the caller has validated.
 // TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
 func (s Slots) SaveSetupFile(name string) error {
+	return s.SetupFileWriter(name)()
+}
+
+// SetupFileWriter is SetupWriter for a named file.
+// TRLC-LINKS: REQ-DSO-072, REQ-DSO-089
+func (s Slots) SetupFileWriter(name string) func() error {
 	if s.Collect == nil || name != filepath.Base(name) {
-		return errors.New("setup file unavailable")
+		return func() error { return errors.New("setup file unavailable") }
 	}
-	err := Save(s.KV, name, s.setup())
-	if errors.Is(err, ErrNewer) {
-		return fmt.Errorf("setup file %s is kept: %w", name, err)
+	st := s.setup()
+	return func() error {
+		err := Save(s.KV, name, st)
+		if errors.Is(err, ErrNewer) {
+			return fmt.Errorf("setup file %s is kept: %w", name, err)
+		}
+		return err
 	}
-	return err
 }
 
 // RecallSetupFile applies a setup file stored by SaveSetupFile (SCPI RCPN).

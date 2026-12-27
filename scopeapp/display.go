@@ -603,6 +603,13 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 	mode := panel.ScreenOn
 	var saverT0, saverAt time.Time
 	lit := true
+	defer func() { // the loop that begins after a fault takes the light for on
+		if !lit {
+			if err := scr.SetLight(true); err != nil {
+				env.Logf("display: backlight: %v", err)
+			}
+		}
+	}()
 	idle := false     // the last tick drew nothing and saw no new frame
 	forced := true    // the last picture changes without a frame (forceRepaint)
 	var inputs uint64 // the inputs done when the last tick began
@@ -690,21 +697,21 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 		if bm := busyMode(st, pc != nil && pc.AutosetBusy(), pc != nil && pc.StreamMode()); bm != busyNone && mode == panel.ScreenOn { //nolint:nestif // the busy screen's draw, in place of the workspace's
 			if now := time.Now(); now.Sub(busyDrawAt) >= busyEvery || !wasBusy {
 				busyDrawAt, wasBusy = now, true
-				e.QuietRLock()
-				if busyDraw(bm, st, back, d.url()) {
-					scr.PresentRows(0, render.StatusSlotRows)
-				} else {
-					hud := d.hud()
-					fo.WithFrame(func(f *sample.Frame) {
-						draw(f, hud)
-						if f != nil && f.Seq != lastPresented {
-							lastSeq, lastFresh, lastPresented = f.Seq, now, f.Seq
-							e.NoteLCDFrame()
-						}
-					})
-					scr.Present()
-				}
-				e.QuietRUnlock()
+				quietly(e, func() {
+					if busyDraw(bm, st, back, d.url()) {
+						scr.PresentRows(0, render.StatusSlotRows)
+					} else {
+						hud := d.hud()
+						fo.WithFrame(func(f *sample.Frame) {
+							draw(f, hud)
+							if f != nil && f.Seq != lastPresented {
+								lastSeq, lastFresh, lastPresented = f.Seq, now, f.Seq
+								e.NoteLCDFrame()
+							}
+						})
+						scr.Present()
+					}
+				})
 			}
 			continue
 		}
@@ -717,132 +724,148 @@ func (d *display) run(stop <-chan struct{}, scr Screen) { //nolint:gocyclo // th
 		// the record adds 0.2-0.5 mV of width on CH1 (about 0.01 ADC code),
 		// for 46.4 pictures a second instead of 40.4 in Scope at 50 us/div,
 		// and 44.3 instead of 39.5 in Bus.
-		e.QuietRLock()
-		if pc != nil {
-			fo.WithFrame(pc.OnFrame) // the workspace pane's analysis, once per new frame
-			if s := pc.Screen(); s != mode {
-				mode = s
-				saverT0, saverAt = time.Now(), time.Time{}
-				haveSig = false // back on, the workspace repaints in full
-			}
-		}
-		hud := d.hud()
-		if d.hw != nil {
-			d.hw.tick(&hud, time.Now())
-		}
-		present := false
-		var fresh *render.Image565 // what a proof compares the page with
-		held := false              // the page keeps the old view till the engine shows the new one
-		fo.WithFrame(func(f *sample.Frame) {
-			// The publish rate is slower than the render tick, so "fresh"
-			// is a short window, not a per-tick flag: otherwise the
-			// liveness strip flickers on every held tick.
-			if f != nil && f.Seq != lastSeq {
-				lastSeq = f.Seq
-				lastFresh = time.Now()
-			}
-			if f != nil {
-				hud.Trigd = f.Status.Triggered // the on-screen TRIG'd indicator
-				hud.SampleS, hud.RecordHz = f.SampleS, recordHz(f)
-				d.nameMode(f, &hud)
-				if d.cfg.OnFrame != nil {
-					d.cfg.OnFrame(f, &hud)
-				} else {
-					d.zoomLease(f, &hud)
+		quietly(e, func() {
+			if pc != nil {
+				fo.WithFrame(pc.OnFrame) // the workspace pane's analysis, once per new frame
+				if s := pc.Screen(); s != mode {
+					mode = s
+					saverT0, saverAt = time.Now(), time.Time{}
+					haveSig = false // back on, the workspace repaints in full
 				}
-				// Spectrogram: each fresh per-sample frame's spectrum of the
-				// FFT source is a new waterfall row while the SPECTROGRAM
-				// view shows; a new source starts a new waterfall.
-				fall.feed(d.spect, f, &hud)
 			}
-			// The UI model's own tick keeps the lamps and the remote's
-			// snapshot in step; doing it here too doubles their cost.
-			// goes false once after the last new frame: a last picture, with the
-			// readings the frame held back while frames came
-			live := f != nil && time.Since(lastFresh) < 300*time.Millisecond
-			if proof != nil && mode == panel.ScreenOn {
-				defer func() {
-					if !held { // else the page shows another view than hud on purpose
-						fresh = freshPage(back, f, hud, &with)
+			hud := d.hud()
+			if d.hw != nil {
+				d.hw.tick(&hud, time.Now())
+			}
+			present := false
+			var fresh *render.Image565 // what a proof compares the page with
+			held := false              // the page keeps the old view till the engine shows the new one
+			fo.WithFrame(func(f *sample.Frame) {
+				// The publish rate is slower than the render tick, so "fresh"
+				// is a short window, not a per-tick flag: otherwise the
+				// liveness strip flickers on every held tick.
+				if f != nil && f.Seq != lastSeq {
+					lastSeq = f.Seq
+					lastFresh = time.Now()
+				}
+				if f != nil {
+					hud.Trigd = f.Status.Triggered // the on-screen TRIG'd indicator
+					hud.SampleS, hud.RecordHz = f.SampleS, recordHz(f)
+					d.nameMode(f, &hud)
+					if d.cfg.OnFrame != nil {
+						d.cfg.OnFrame(f, &hud)
+					} else {
+						d.zoomLease(f, &hud)
 					}
-				}()
-			}
-			// Asleep, the scope keeps acquiring and analysing; only the
-			// workspace's render stops.
-			switch mode {
-			case panel.ScreenOff: // black once, then the light goes off
-				if lit {
-					back.Fill(0)
-					present = true
+					// Spectrogram: each fresh per-sample frame's spectrum of the
+					// FFT source is a new waterfall row while the SPECTROGRAM
+					// view shows; a new source starts a new waterfall.
+					fall.feed(d.spect, f, &hud)
 				}
-				return
-			case panel.ScreenSaver:
-				if now := time.Now(); now.Sub(saverAt) >= render.SaverStep {
-					saverAt = now
-					render.DrawSaver(back, f, hud, int(now.Sub(saverT0)/render.SaverStep))
-					present = true
+				// The UI model's own tick keeps the lamps and the remote's
+				// snapshot in step; doing it here too doubles their cost.
+				// goes false once after the last new frame: a last picture, with the
+				// readings the frame held back while frames came
+				live := f != nil && time.Since(lastFresh) < 300*time.Millisecond
+				if proof != nil && mode == panel.ScreenOn {
+					defer func() {
+						if !held { // else the page shows another view than hud on purpose
+							fresh = freshPage(back, f, hud, &with)
+						}
+					}()
 				}
-				return
-			case panel.ScreenOn: // the workspace renders, below
-			}
-			// Repaint only when the picture changed.
-			force := forceRepaint(hud)
-			forced = force
-			sig := renderSigOf(f, hud, live)
-			slot := statusSlot{hud.Busy, int(hud.BusyPct), hud.BusyPhase}
-			// Stopped and the engine is re-showing the held record at the
-			// new view: drawing the old frame at the new scale first only
-			// delays it.
-			stale := haveSig && hud.ViewPending && f != nil && f.Seq == lastSig.seq
-			held = stale
-			if haveSig && (stale || !force && sig == lastSig) {
-				// Only the loading indicator moved: redraw its slot alone.
-				if slot != lastSlot {
-					lastSlot = slot
-					render.RedrawStatusSlot(back, hud)
-					present = true
+				// Asleep, the scope keeps acquiring and analysing; only the
+				// workspace's render stops.
+				switch mode {
+				case panel.ScreenOff: // black once, then the light goes off
+					if lit {
+						back.Fill(0)
+						present = true
+					}
+					return
+				case panel.ScreenSaver:
+					if now := time.Now(); now.Sub(saverAt) >= render.SaverStep {
+						saverAt = now
+						render.DrawSaver(back, f, hud, int(now.Sub(saverT0)/render.SaverStep))
+						present = true
+					}
+					return
+				case panel.ScreenOn: // the workspace renders, below
 				}
-				return // nothing else visible changed: skip the rasterize
+				// Repaint only when the picture changed.
+				force := forceRepaint(hud)
+				forced = force
+				sig := renderSigOf(f, hud, live)
+				slot := statusSlot{hud.Busy, int(hud.BusyPct), hud.BusyPhase}
+				// Stopped and the engine is re-showing the held record at the
+				// new view: drawing the old frame at the new scale first only
+				// delays it.
+				stale := haveSig && hud.ViewPending && f != nil && f.Seq == lastSig.seq
+				held = stale
+				if haveSig && (stale || !force && sig == lastSig) {
+					// Only the loading indicator moved: redraw its slot alone.
+					if slot != lastSlot {
+						lastSlot = slot
+						render.RedrawStatusSlot(back, hud)
+						present = true
+					}
+					return // nothing else visible changed: skip the rasterize
+				}
+				lastSig, haveSig, lastSlot = sig, true, slot
+				// the next picture is due a period after this one was: a start
+				// late by the poll or the engine's quiet window is not added to
+				// the next, and a long pause does not bring a burst
+				now := time.Now()
+				renderDue = renderDue.Add(panelPeriod)
+				if renderDue.Before(now) {
+					renderDue = now.Add(panelPeriod / 2)
+				}
+				if hud.StreamOn && hud.StreamList && renderDue.Before(now.Add(streamPeriod)) {
+					renderDue = now.Add(streamPeriod) // the transcript's text: a few pictures a second read it
+				}
+				pictures++
+				draw(f, hud)
+				with.Take()
+				present = true
+			})
+			if present {
+				scr.Present()
+				if mode == panel.ScreenOn && lastSeq != lastPresented {
+					e.NoteLCDFrame()
+					lastPresented = lastSeq
+				}
 			}
-			lastSig, haveSig, lastSlot = sig, true, slot
-			// the next picture is due a period after this one was: a start
-			// late by the poll or the engine's quiet window is not added to
-			// the next, and a long pause does not bring a burst
-			now := time.Now()
-			renderDue = renderDue.Add(panelPeriod)
-			if renderDue.Before(now) {
-				renderDue = now.Add(panelPeriod / 2)
+			if proof != nil && !held {
+				proof <- d.proofOf(scr, fresh, lastSeq, present)
+				proof = nil
 			}
-			if hud.StreamOn && hud.StreamList && renderDue.Before(now.Add(streamPeriod)) {
-				renderDue = now.Add(streamPeriod) // the transcript's text: a few pictures a second read it
+			// The light follows the picture: off once the black frame is up,
+			// on once the next picture is.
+			if want := mode != panel.ScreenOff; want != lit && (present || !want) {
+				if err := scr.SetLight(want); err != nil {
+					env.Logf("display: backlight: %v", err)
+				}
+				lit = want
 			}
-			pictures++
-			draw(f, hud)
-			with.Take()
-			present = true
+			idle = !present && lastSeq == seenSeq
 		})
-		if present {
-			scr.Present()
-			if mode == panel.ScreenOn && lastSeq != lastPresented {
-				e.NoteLCDFrame()
-				lastPresented = lastSeq
-			}
-		}
-		if proof != nil && !held {
-			proof <- d.proofOf(scr, fresh, lastSeq, present)
-			proof = nil
-		}
-		// The light follows the picture: off once the black frame is up,
-		// on once the next picture is.
-		if want := mode != panel.ScreenOff; want != lit && (present || !want) {
-			if err := scr.SetLight(want); err != nil {
-				env.Logf("display: backlight: %v", err)
-			}
-			lit = want
-		}
-		idle = !present && lastSeq == seenSeq
-		e.QuietRUnlock()
 	}
+}
+
+// quieter holds off the engine's record reads.
+type quieter interface {
+	QuietRLock()
+	QuietRUnlock()
+}
+
+// quietly runs fn with the engine's record reads held off, and lets them go on
+// whatever happens in fn: the display begins again after a fault, and a lock left
+// held would make every read wait its longest from then on.
+// TRLC-LINKS: REQ-DSO-168, REQ-DSO-1101
+func quietly(e quieter, fn func()) {
+	e.QuietRLock()
+	defer e.QuietRUnlock()
+	fn()
 }
 
 // soundView is the SOUND view's ViewMode (the UI model's viewSound).

@@ -123,6 +123,11 @@ func (l *Log) write() bool {
 	}
 	l.wait, l.spare, l.lost, l.busy = l.spare[:0], nil, 0, true
 	l.mu.Unlock()
+	defer func() { // after a fault too: Flush would wait for a write that has ended
+		l.mu.Lock()
+		l.spare, l.busy = b, false
+		l.mu.Unlock()
+	}()
 	if lost > 0 {
 		b = fmt.Appendf(b, "log: %d lines dropped here: the disk is slow\n", lost)
 	}
@@ -130,9 +135,6 @@ func (l *Log) write() bool {
 	if l.path != "" {
 		_ = shortenLog(l.path, l.most)
 	}
-	l.mu.Lock()
-	l.spare, l.busy = b, false
-	l.mu.Unlock()
 	return true
 }
 

@@ -571,7 +571,7 @@ func (c *Controller) changesSince(m changeMark) ([]string, string) {
 // which read of /api/sheets shows the change.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-220
 func (c *Controller) remoteCall(row string, fn func() SetResult) SetResult {
-	var res SetResult
+	res := SetResult{Row: row, Error: errFault.Error()} // unless fn returns
 	if !c.onPanel(func() {
 		m := c.markChanges()
 		res = fn()
@@ -792,8 +792,8 @@ func (c *Controller) inTurn(fn func(), queue, begin time.Duration) bool {
 	select {
 	case c.inject <- func() {
 		if taken.CompareAndSwap(false, true) {
+			defer close(done) // after a fault too: the caller has the answer it began with
 			fn()
-			close(done)
 		}
 	}:
 	case <-time.After(queue):
@@ -962,14 +962,11 @@ func (c *Controller) RemoteKey(name string, nomenu bool) SetResult {
 		if code == KeyAdjustPush && c.adjustOpensMenu() {
 			return SetResult{Row: name, Error: "Here the Adjust push opens a menu on the scope: the phone opens it on itself instead"}
 		}
-		c.mu.Lock()
-		c.apiDepth++
-		c.mu.Unlock()
-		c.button(code)
-		c.keyUp(code) // a remote press has no release: press and release
-		c.mu.Lock()
-		c.apiDepth--
-		c.mu.Unlock()
+		_ = c.runApart(func(*Controller) error {
+			c.button(code)
+			c.keyUp(code) // a remote press has no release: press and release
+			return nil
+		})
 		return SetResult{OK: true, Row: name}
 	})
 }
@@ -1083,7 +1080,7 @@ func (c *Controller) againNext(s *sv) string {
 // row, the byte picker or the match editor.
 // TRLC-LINKS: REQ-DSO-212, REQ-DSO-214
 func (c *Controller) TypeText(text string) SetResult {
-	var res SetResult
+	res := SetResult{Error: errFault.Error()} // unless typeText returns
 	if !c.onPanel(func() { res = c.typeText(text) }) {
 		return SetResult{Error: "the panel is busy"}
 	}
@@ -1225,13 +1222,7 @@ func (c *Controller) runAction(id, action string, remote bool) SetResult {
 	if a.dim {
 		return SetResult{Row: id, Error: fmt.Sprintf("%s: %s is not available now", r.label, a.t)}
 	}
-	c.mu.Lock()
-	c.apiDepth++
-	c.mu.Unlock()
-	err := a.run(c)
-	c.mu.Lock()
-	c.apiDepth--
-	c.mu.Unlock()
+	err := c.runApart(a.run)
 	defer c.afterInput()
 	if err != nil {
 		return SetResult{Row: id, Error: err.Error()}

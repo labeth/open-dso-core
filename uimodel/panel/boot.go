@@ -107,6 +107,11 @@ func (c *Controller) setBoot(t hal.BootTarget, target string) error {
 // writeBoot writes the next boot's target until it is the one last asked for.
 // TRLC-LINKS: REQ-DSO-297
 func (c *Controller) writeBoot(t hal.BootTarget) {
+	defer c.failed(func() { // or no later choice would be written
+		c.mu.Lock()
+		c.bootWant, c.bootWriting = "", false
+		c.mu.Unlock()
+	})
 	for {
 		c.mu.Lock()
 		want := c.bootWant

@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -109,6 +110,7 @@ var noted struct {
 // count counts fault what, and returns how often it came now without another.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-164
 func count(what string) int {
+	heard.Add(1)
 	noted.mu.Lock()
 	defer noted.mu.Unlock()
 	if noted.n == 0 || what != noted.last {
@@ -122,6 +124,18 @@ func count(what string) int {
 // Count counts a fault that is kept elsewhere: the owner loop's own.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-164
 func Count(name string, r any) { count(fmt.Sprintf("%s: %v", name, r)) }
+
+// heard is how many faults there were, those in a page's request too.
+var heard atomic.Uint64
+
+// Request hears of a fault in a page's request, which its server keeps and counts.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-294
+func Request() { heard.Add(1) }
+
+// Heard is how many faults there were, in the program's goroutines and in the
+// requests: whoever finds it changed knows that something was cut short.
+// TRLC-LINKS: REQ-DSO-1101, REQ-DSO-294
+func Heard() uint64 { return heard.Load() }
 
 // Seen is how many faults the program has kept, and what the last one was.
 // TRLC-LINKS: REQ-DSO-1101, REQ-DSO-164

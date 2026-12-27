@@ -118,6 +118,13 @@ func (c *Controller) StartNoted(p engine.SerialParams, trig engine.StreamTrigger
 	c.stopReq, c.discard = false, false
 	c.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
+	defer func() { // a fault fails the start: none could follow one that never ends
+		if r := recover(); r != nil {
+			cancel()
+			c.locked(func() { c.view.State, c.view.Err, c.view.Note = Failed, errFault.Error(), "" })
+			panic(r)
+		}
+	}()
 	begin, cancelBegin := context.WithTimeout(ctx, 20*time.Second)
 	id, err := c.src.BeginDecodedStream(begin, p, trig, value)
 	cancelBegin()

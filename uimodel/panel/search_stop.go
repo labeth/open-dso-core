@@ -198,7 +198,7 @@ var errPanelBusy = errors.New("the panel is busy")
 // asked for is ended too.
 // TRLC-LINKS: REQ-DSO-024, REQ-DSO-162, REQ-DSO-212, REQ-DSO-223
 func (c *Controller) SettingComes() error {
-	var err error
+	err := errFault // unless makeWay returns
 	if !c.onPanel(func() { err = c.makeWay() }) {
 		return errPanelBusy
 	}

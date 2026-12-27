@@ -286,3 +286,56 @@ func TestHALCapturesWhileSoundCannotStart(t *testing.T) {
 	}
 	until("second try", func() bool { return st.starts.Load() >= 2 })
 }
+
+// refusingStream is a stream that does not start at a slow time/div.
+type refusingStream struct {
+	fakeStream
+	refuse atomic.Bool
+	tries  atomic.Int32
+}
+
+func (s *refusingStream) Start(spec hal.StreamSpec) error {
+	s.tries.Add(1)
+	if s.refuse.Load() {
+		return errors.New("no room for the stream")
+	}
+	return s.fakeStream.Start(spec)
+}
+
+// refusingBoard streams from it.
+type refusingBoard struct {
+	*halfake.Board
+	st *refusingStream
+}
+
+func (b refusingBoard) Streamer() (hal.Streamer, bool) { return b.st, true }
+
+// SOUND that could not start at a slow time/div is tried at once with another
+// setting, not after the twenty divisions of the one that failed.
+// TRLC-LINKS: REQ-DSO-265
+func TestSoundIsTriedAgainAtANewSetting(t *testing.T) {
+	b := refusingBoard{halfake.New(halfake.Config{}), &refusingStream{}}
+	b.st.refuse.Store(true)
+	s := loopState(hal.Auto)
+	s.TimeDivS = 50
+	inst := instrument.New(s, nil)
+	l, c := NewHALLoop(HALConfig{Board: b, Instrument: inst, IdleWait: time.Millisecond, WaitSlice: time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { l.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(time.Minute); !ok(); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("no %s", what)
+			}
+			c.LeaseSound(time.Minute)
+		}
+	}
+	until("try", func() bool { return b.st.tries.Load() > 0 })
+	until("refusal", func() bool { return c.SoundInfo().State == "error" })
+	b.st.refuse.Store(false)
+	_ = inst.Change(func(s *instrument.State) error { s.TimeDivS = 1e-3; return nil })
+	until("stream at the new time/div", func() bool { return c.SoundInfo().Active })
+}

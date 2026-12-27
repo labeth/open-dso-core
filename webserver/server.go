@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/labeth/open-dso-core/faults"
 	"github.com/labeth/open-dso-core/instrument"
 )
 
@@ -183,6 +184,7 @@ func (s *Server) counted(h http.Handler) http.Handler {
 				what := fmt.Sprintf("%s: %v", r.URL.Path, p)
 				s.lastPanic.Store(&what)
 				s.panics.Add(1)
+				faults.Request()
 			}
 			panic(p)
 		}()

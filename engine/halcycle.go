@@ -469,6 +469,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	if s, _ := c.wanted(); c.keepsRecords() && c.stops(s) {
 		c.stopped.due = true // the STOP landed in this capture: it shows whole
 		c.stopped.at = c.settings(st.Record)
+		c.stopped.at.unsettled = st.Unsettled
 		f, v, ok := c.stoppedFrame(ctx)
 		c.sayTrigger(st, f == nil || f.Status.Triggered)
 		return f, v, ok
@@ -515,6 +516,7 @@ func (c *HALCycle) Frame(ctx context.Context, cp Capture, a Armed) (*sample.Fram
 	f.Status.Unsettled = st.Unsettled
 	c.stopped.due = c.keepsRecords()
 	c.stopped.at = c.settings(f.Status.Record)
+	c.stopped.at.unsettled = st.Unsettled
 	c.snd.last = f
 	c.mem.live(f)
 	// A FORCE press the wait had no time to take is this frame's: shown

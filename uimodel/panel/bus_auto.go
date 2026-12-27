@@ -111,6 +111,14 @@ func (c *Controller) runBusAuto(stop chan struct{}) {
 	entry, framed := c.autoEntryNow(), false
 	defer func() { c.offerAutoUndo(entry, framed) }()
 	defer c.autoSuspend(entry)()
+	defer c.failed(func() {
+		c.autoSearch.Store(false)
+		_ = c.takeBusFrame() // the frame-start trigger was this search's to set
+		c.mu.Lock()
+		c.ui.busDetecting = false
+		c.mu.Unlock()
+		c.restoreAuto(entry, true)
+	})
 	c.autoClearMatch(entry)
 	c.forgetBus()
 	// A bus is read from its own captures: an average of captures that do

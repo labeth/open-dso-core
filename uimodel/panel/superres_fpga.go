@@ -178,6 +178,13 @@ func (c *Controller) srFPGARun() error {
 	tdiv, posFrac := snap.TdivS, snap.TrigPosFrac
 	if !c.job(func() {
 		defer cancel()
+		defer c.failed(func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if generation == c.srFPGAGen {
+				c.srActive, c.srFPGABusy, c.srFPGACancel, c.srStatus = false, false, nil, "FPGA: "+errFault.Error()
+			}
+		})
 		res, err := fs.FPGAStack(ctx, req)
 		c.mu.Lock()
 		defer c.mu.Unlock()

@@ -387,6 +387,7 @@ func Run(ctx context.Context, b hal.Board, o Options) error {
 		keep.Loop(&loops, "the front panel's reader", stop, func() { r.Run(stop) })
 	}
 	keep.GoIn(&loops, "the panel", func() { env.UI.Run(stop, in) }) // it goes on by itself
+	keep.Loop(&loops, "the watch on the panel's locks", stop, func() { env.UI.WatchLocks(stop) })
 	mark("panel up")
 
 	// The display: built now, so SCPI's screen dump and the web's
