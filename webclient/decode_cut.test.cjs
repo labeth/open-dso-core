@@ -9,7 +9,7 @@ const src = fs.readFileSync('app_decode.js', 'utf8'), els = {};
 const clk = [], data = [];
 for (const b of "1010010100111100") for (let i = 0; i < 10; i++) { clk.push(i < 5 ? 20 : 230); data.push(b === "1" ? 230 : 20); }
 for (let i = 0; i < 100; i++) { clk.push(20); data.push(20); }
-const c = { frame: { c1: clk.slice(30), c2: data.slice(30) }, dcfg: { proto: "spi", clk: 1, data: 2, cpol: 0, cpha: 0, msb: true, fmt: "hex", auto: true, line: 1 }, asked: null,
+const c = { DEC_CLOCKED: [], frame: { c1: clk.slice(30), c2: data.slice(30) }, dcfg: { proto: "spi", clk: 1, data: 2, cpol: 0, cpha: 0, msb: true, fmt: "hex", auto: true, line: 1 }, asked: null,
   // TRLC-LINKS: REQ-DSO-207
   frameDtS: () => 1e-7,
   // TRLC-LINKS: REQ-DSO-207
