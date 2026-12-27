@@ -369,17 +369,38 @@ func (c *HALCycle) rollDrain(ctx context.Context) {
 			return
 		}
 		c.out.good()
-		r.add(b, c.rollScale, time.Now())
 		for i, ch := range r.chans {
 			if ch < len(c.cur.Channels) {
-				r.probes[i] = c.cur.Channels[ch].Probe
+				r.probeNow(b, i, c.cur.Channels[ch].Probe)
 			}
 		}
+		r.add(b, c.rollScale, time.Now())
 		r.st.Release(b)
 		if r.fresh && time.Since(r.pubAt) >= rollPublishEvery {
 			return
 		}
 	}
+}
+
+// probeNow takes block b's channel i as behind a probe of factor probe: the
+// volts kept, at the tip of the probe before, are brought to its tip. A block
+// that still states the scale of the one before was captured before the change.
+// TRLC-LINKS: REQ-DSO-010
+func (r *halRoll) probeNow(b hal.StreamBlock, i int, probe float64) {
+	was := r.probes[i]
+	if was > 0 && probe > 0 && was != probe {
+		if i < len(b.Scales) && b.Scales[i].PerCode > 0 && b.Scales[i] == r.scales[i] {
+			return
+		}
+		k := probe / was
+		for j := range r.volts[i] {
+			r.volts[i][j] *= float32(k)
+		}
+		r.scales[i].PerCode *= k
+		r.scales[i].OffsetV *= k
+		r.fresh = true
+	}
+	r.probes[i] = probe
 }
 
 // add appends a block's samples to the view in volts, keeping the newest

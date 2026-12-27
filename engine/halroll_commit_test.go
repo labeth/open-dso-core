@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -126,6 +128,43 @@ func TestHALRollCommitsWhileItRolls(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("no sample from before the change drawn at the new V/div (want code %.1f)", want)
+	}
+}
+
+// A probe factor changed while the view rolls puts no step into it: the samples
+// kept are brought to the new tip, once the board's blocks are at it, and a
+// block captured before the change is read as it was.
+// TRLC-LINKS: REQ-DSO-010
+func TestARollsProbeChangeMakesNoStep(t *testing.T) {
+	fm := sample.CodeFormat{Bits: 8, Storage: sample.U8, Max: 255, Mid: 128}
+	block := func(perCode float64) hal.StreamBlock {
+		b := hal.StreamBlock{Formats: []sample.CodeFormat{fm}, Bytes: bytes.Repeat([]byte{153}, 10)} // 25 codes: 1 V at the BNC
+		if perCode > 0 {
+			b.Scales = []sample.Scale{{Zero: 128, PerCode: perCode}}
+		}
+		return b
+	}
+	for _, tc := range []struct {
+		name  string
+		scale [3]float64 // before the change, in flight over it, after
+	}{{"blocks that state their scale", [3]float64{1. / 25, 1. / 25, 10. / 25}}, {"blocks that state none", [3]float64{}}} {
+		r := &halRoll{screen: 30}
+		r.reset([]int{0}, fm)
+		probe := 1.0
+		take := func(perCode float64) {
+			b := block(perCode)
+			r.probeNow(b, 0, probe)
+			r.add(b, func(int, sample.CodeFormat) (sample.Scale, float64) {
+				return sample.Scale{Zero: 128, PerCode: probe / 25}, 25
+			}, time.Now())
+		}
+		take(tc.scale[0])
+		probe = 10
+		take(tc.scale[1])
+		take(tc.scale[2])
+		if v := r.volts[0]; math.Abs(float64(slices.Min(v))-10) > 1e-3 || math.Abs(float64(slices.Max(v))-10) > 1e-3 || r.probes[0] != 10 {
+			t.Errorf("%s: %g to %g V behind %gx, want 10 V", tc.name, slices.Min(v), slices.Max(v), r.probes[0])
+		}
 	}
 }
 
