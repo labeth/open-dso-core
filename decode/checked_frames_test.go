@@ -40,6 +40,31 @@ func TestSPDIFSilence(t *testing.T) {
 }
 
 // An EM4305 command reads with the field off for the data sheet's 14 clocks.
+// TRLC-LINKS: REQ-DSO-018, REQ-DSO-073, REQ-DSO-252
+func TestEM4305ShortFieldStops(t *testing.T) {
+	var js jsVecs
+	for _, off := range []float64{14, 20} {
+		w := newTimeline(4e6)
+		f := rfidField{W: w, Carrier: true}
+		f.On(500 * rfidFC)
+		f.Off(55 * rfidFC)
+		for _, b := range em4305Bits(2, 5, [4]int{0xDE, 0xAD, 0xBE, 0xEF}, false) {
+			if b == 1 {
+				f.On(32 * rfidFC)
+			} else {
+				f.On(18 * rfidFC)
+				f.Off(off * rfidFC)
+			}
+		}
+		f.On(400 * rfidFC)
+		c := w.Codes()
+		if r := js.add(c, nil, 2.5e-7, nil, EM4305(c, 2.5e-7, LineCfg{})); !r.OK || !slices.Equal(r.Bytes, []int{2, 5, 0xDE, 0xAD, 0xBE, 0xEF}) {
+			t.Errorf("%g clocks off: ok %v % x %q (%s)", off, r.OK, r.Bytes, r.Text, r.Error)
+		}
+	}
+	js.check(t)
+}
+
 // Two PS/2 bytes with no pause between them are two, not a host's request.
 // A SENT record that opens before a long pause pulse reads from the SYNC after it.
 // A LIN response cut after one byte is flagged also where that byte is what the
