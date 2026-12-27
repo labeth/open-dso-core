@@ -7,19 +7,53 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 // TRLC-LINKS: REQ-DSO-265
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 // TRLC-LINKS: REQ-DSO-274
-const el = () => ({ children: [], style: {}, dataset: {}, classList: { toggle() {}, remove() {}, add() {} }, setAttribute() {}, addEventListener() {}, appendChild(x) { this.children.push(x); }, append() {}, setLabel() {}, setSub() {} });
+const el = () => ({ children: [], style: {}, dataset: {}, classList: {
+  // TRLC-LINKS: REQ-DSO-274
+  toggle() {},
+  // TRLC-LINKS: REQ-DSO-274
+  remove() {},
+  // TRLC-LINKS: REQ-DSO-274
+  add() {} },
+  // TRLC-LINKS: REQ-DSO-274
+  setAttribute() {},
+  // TRLC-LINKS: REQ-DSO-274
+  addEventListener() {},
+  // TRLC-LINKS: REQ-DSO-274
+  appendChild(x) { this.children.push(x); },
+  // TRLC-LINKS: REQ-DSO-274
+  append() {},
+  // TRLC-LINKS: REQ-DSO-274
+  setLabel() {},
+  // TRLC-LINKS: REQ-DSO-274
+  setSub() {} });
 
 // TRLC-LINKS: REQ-DSO-274
 function phone(sound, settings) {
-  const asked = [], ticks = [], c = { window: { RU: { h: el, button: el, toast() {} } }, performance: { now: () => 1e4 }, clearInterval() {}, setInterval: (f) => { ticks.push(f); return 1; }, setTimeout, TextDecoder, asked, ticks,
+  const asked = [], ticks = [], c = { window: { RU: { h: el, button: el,
     // TRLC-LINKS: REQ-DSO-274
-    ask: (url) => { asked.push(url); return url.startsWith('/api/sound.bin') ? new Promise(() => {}) : Promise.resolve({ ok: true, json: async () => url.startsWith('/api/caps') ? { features: { sound } } : { report: { settings } } }); },
-    askPost: async () => ({ json: async () => ({}) }), askOnce: (k, f) => f(), ASK_LONG_MS: 1, ASK_FILE_MS: 1 };
+    toast() {} } }, performance: {
+    // TRLC-LINKS: REQ-DSO-274
+    now: () => 1e4 },
+    // TRLC-LINKS: REQ-DSO-274
+    clearInterval() {},
+    // TRLC-LINKS: REQ-DSO-274
+    setInterval: (f) => { ticks.push(f); return 1; }, setTimeout, TextDecoder, asked, ticks,
+    // TRLC-LINKS: REQ-DSO-274
+    ask: (url) => { asked.push(url); return url.startsWith('/api/sound.bin') ? new Promise(() => {}) : Promise.resolve({ ok: true,
+      // TRLC-LINKS: REQ-DSO-274
+      json: async () => url.startsWith('/api/caps') ? { features: { sound } } : { report: { settings } } }); },
+    // TRLC-LINKS: REQ-DSO-274
+    askPost: async () => ({
+      // TRLC-LINKS: REQ-DSO-274
+      json: async () => ({}) }),
+      // TRLC-LINKS: REQ-DSO-274
+      askOnce: (k, f) => f(), ASK_LONG_MS: 1, ASK_FILE_MS: 1 };
   vm.createContext(c);
   vm.runInContext(['sound.js', 'sound_client.js', 'remote_sound.js'].map((f) => fs.readFileSync(f, 'utf8')).join('\n').replace('window.RSOUND = {', 'window.RSOUND = { E, '), c);
   return c;
 }
 (async () => {
+  // TRLC-LINKS: REQ-DSO-274
   const root = { hidden: false, append() {} };
   // ---- 22 Hz on the bass range
   let c = phone({ ok: true }, { ch: 0, range: 'bass', slow: true, a4: 440, ref: 'dbu' }), R = c.window.RSOUND;
@@ -46,7 +80,17 @@ function phone(sound, settings) {
   // TRLC-LINKS: REQ-DSO-274
   const pick = (name) => { const i = src.indexOf('function ' + name + '('); return i < 0 ? '' : src.slice(i, src.indexOf('}\n', src.indexOf(name === 'sndCyclesNew' ? '{' : '\n}', i)) + 2); };
   for (const how of ['page', 'scope']) {
-    const old = [{}], p = { snd: { settings: { ch: 0, range: '', slow: false, cycles: 8 }, cycles: old, cycleHist: old, cycleRange: { lo: 0 }, steady: { a: 1 }, strip: [1] }, sndTuner: (slow) => ({ slow }), performance, sndWait: null, sndPostSettings() {}, sndClientSync() {}, held: () => true, $: () => ({}) };
+    const old = [{}], p = { snd: { settings: { ch: 0, range: '', slow: false, cycles: 8 }, cycles: old, cycleHist: old, cycleRange: { lo: 0 }, steady: { a: 1 }, strip: [1] },
+      // TRLC-LINKS: REQ-DSO-274
+      sndTuner: (slow) => ({ slow }), performance, sndWait: null,
+      // TRLC-LINKS: REQ-DSO-274
+      sndPostSettings() {},
+      // TRLC-LINKS: REQ-DSO-274
+      sndClientSync() {},
+      // TRLC-LINKS: REQ-DSO-274
+      held: () => true,
+      // TRLC-LINKS: REQ-DSO-274
+      $: () => ({}) };
     vm.createContext(p);
     vm.runInContext(pick('sndTuned') + pick('sndCyclesNew') + pick('sndSet') + pick('sndTakeReport'), p);
     if (how === 'page') p.sndSet({ ch: 1 }); else p.sndTakeReport({ settings: { ch: 1 } });

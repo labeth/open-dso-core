@@ -8,6 +8,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), vm = requ
 const { RunStats } = require('./wsmath.js');
 const src = fs.readFileSync('app_measure.js', 'utf8');
 const code = src.slice(src.indexOf('const MEAS_UNIT'), src.indexOf('// measFmt is one'));
+// TRLC-LINKS: REQ-DSO-217, REQ-DSO-312
 const c = { RunStats, readsNow: () => c.reads, reads: true, ws: { cur: "measure" }, st: { tdiv_s: 2e-4 }, frame: null,
   MEAS_ALL: ["Vpp", "Vmax", "Vmin", "Vmean", "Vrms", "Freq", "Period", "Duty", "ACrms", "Vtop", "Vbase", "Vampl", "Rise", "Fall", "+Width", "-Width", "Overshoot", "Preshoot"] };
 vm.createContext(c);

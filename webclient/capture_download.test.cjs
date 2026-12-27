@@ -10,14 +10,30 @@ const c = {
   // TRLC-LINKS: REQ-DSO-206
   $: (id) => els[id] || (els[id] = { textContent: '', disabled: false }),
   // TRLC-LINKS: REQ-DSO-206
-  setInterval: () => 0, setTimeout: () => 0, within: () => ({}), STATUS_WAIT_MS: 1, ASK_FILE_MS: 1, ASK_WRITE_MS: 1, AbortController, URL: { createObjectURL: () => 'blob:', revokeObjectURL() {} },
-  document: { createElement: () => ({ click() {} }) },
+  setInterval: () => 0,
+    // TRLC-LINKS: REQ-DSO-206
+    setTimeout: () => 0,
+    // TRLC-LINKS: REQ-DSO-206
+    within: () => ({}), STATUS_WAIT_MS: 1, ASK_FILE_MS: 1, ASK_WRITE_MS: 1, AbortController, URL: {
+    // TRLC-LINKS: REQ-DSO-206
+    createObjectURL: () => 'blob:',
+    // TRLC-LINKS: REQ-DSO-206
+    revokeObjectURL() {} },
+  document: {
+    // TRLC-LINKS: REQ-DSO-206
+    createElement: () => ({
+    // TRLC-LINKS: REQ-DSO-206
+    click() {} }) },
   // TRLC-LINKS: REQ-DSO-206
   ask: async (url) => {
     asked.push(url.replace(/\?.*/, ''));
     if (url.includes('record.bin')) await new Promise((r) => { release = r; });
     if (url.includes('events.bin')) return new Promise(() => {});
-    return { ok: true, blob: async () => ({}), json: async () => ({ epoch: 2, record: 1, frozen: true, ready: true, words: 100, samples_per_word: 4 }) };
+    return { ok: true,
+      // TRLC-LINKS: REQ-DSO-206
+      blob: async () => ({}),
+      // TRLC-LINKS: REQ-DSO-206
+      json: async () => ({ epoch: 2, record: 1, frozen: true, ready: true, words: 100, samples_per_word: 4 }) };
   } };
 vm.createContext(c);
 vm.runInContext(fs.readFileSync('app_decoded_capture.js', 'utf8'), c);

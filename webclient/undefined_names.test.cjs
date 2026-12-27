@@ -88,9 +88,12 @@ function undefinedIn(code, known, tops) {
 
 const js = new Set([...Object.getOwnPropertyNames(globalThis), "undefined"].filter((n) => !/^(process|global|Buffer|setImmediate|clearImmediate)$/.test(n)));
 // TRLC-LINKS: REQ-DSO-180
-const known = (...sets) => ({ has: (n) => js.has(n) || BROWSER.has(n) || sets.some((s) => s.has(n)) });
+const known = (...sets) => ({
+  // TRLC-LINKS: REQ-DSO-180
+  has: (n) => js.has(n) || BROWSER.has(n) || sets.some((s) => s.has(n)) });
 
 // it finds what it is for
+// TRLC-LINKS: REQ-DSO-180
 const seen = (code) => undefinedIn(code, known()).map(([n]) => n).join();
 assert.equal(seen("function f(a) { const p = 1; return a * p; } function g(x) { return p(x); }"), "p", "a name of another function");
 assert.equal(seen("const {a: [b], ...c} = {}; for (const d of b) { var e = c.x[d] } e; try {} catch (h) { h } typeof i"), "", "every way to declare one");

@@ -111,6 +111,7 @@ c.dcfg.result = {ok: true, meta: {threshold: 128, colsPerClock: 1250}};
 assert.equal(c.dsConfig().i2c.samples, undefined, '400 kHz stays on the general receiver');
 
 // What the trigger's settings say goes to the receiver: an inverted line,
+// TRLC-LINKS: REQ-DSO-206
 const plain = (x) => JSON.parse(JSON.stringify(x));
 for (const proto of [6, 10]) {
   // TRLC-LINKS: REQ-DSO-206

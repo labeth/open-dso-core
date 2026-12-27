@@ -14,19 +14,64 @@ function page() {
   const target = () => {
     const on = {};
     return { on, style: {}, dataset: {}, isConnected: true, children: [], childNodes: [],
-      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      classList: {
+        // TRLC-LINKS: REQ-DSO-220
+        add() {},
+        // TRLC-LINKS: REQ-DSO-220
+        remove() {},
+        // TRLC-LINKS: REQ-DSO-220
+        toggle() {},
+        // TRLC-LINKS: REQ-DSO-220
+        contains: () => false },
       // TRLC-LINKS: REQ-DSO-220
       addEventListener(ev, f) { (on[ev] = on[ev] || []).push(f); },
       // TRLC-LINKS: REQ-DSO-220
-      removeEventListener() {}, setAttribute() {}, getAttribute: () => null, appendChild() {}, append() {}, insertAdjacentHTML() {}, querySelector: () => null, querySelectorAll: () => [],
+      removeEventListener() {},
+        // TRLC-LINKS: REQ-DSO-220
+        setAttribute() {},
+        // TRLC-LINKS: REQ-DSO-220
+        getAttribute: () => null,
+        // TRLC-LINKS: REQ-DSO-220
+        appendChild() {},
+        // TRLC-LINKS: REQ-DSO-220
+        append() {},
+        // TRLC-LINKS: REQ-DSO-220
+        insertAdjacentHTML() {},
+        // TRLC-LINKS: REQ-DSO-220
+        querySelector: () => null,
+        // TRLC-LINKS: REQ-DSO-220
+        querySelectorAll: () => [],
       // TRLC-LINKS: REQ-DSO-220
-      fire(ev, e) { for (const f of on[ev] || []) f(Object.assign({ type: ev, pointerType: "touch", button: 0, clientX: 0, clientY: 0, preventDefault() {}, stopPropagation() {} }, e)); } };
+      fire(ev, e) { for (const f of on[ev] || []) f(Object.assign({ type: ev, pointerType: "touch", button: 0, clientX: 0, clientY: 0,
+        // TRLC-LINKS: REQ-DSO-220
+        preventDefault() {},
+        // TRLC-LINKS: REQ-DSO-220
+        stopPropagation() {} }, e)); } };
   };
+  // TRLC-LINKS: REQ-DSO-220
   const document = Object.assign(target(), { createElement: target, createTextNode: target, body: target(), documentElement: target(), getElementById: () => target(), hidden: false });
   const window = target();
-  const c = { document, window, navigator: {}, console, performance: { now: () => now }, localStorage: { getItem: () => null, setItem() {} }, location: { search: "" }, matchMedia: () => ({ matches: false, addEventListener() {} }),
+  const c = { document, window, navigator: {}, console, performance: {
     // TRLC-LINKS: REQ-DSO-220
-    setTimeout: (f, ms) => { timers.set(++ids, { f, at: now + ms }); return ids; }, clearTimeout: (id) => timers.delete(id), setInterval: () => 0, clearInterval() {}, requestAnimationFrame: () => 0 };
+    now: () => now }, localStorage: {
+    // TRLC-LINKS: REQ-DSO-220
+    getItem: () => null,
+    // TRLC-LINKS: REQ-DSO-220
+    setItem() {} }, location: { search: "" },
+    // TRLC-LINKS: REQ-DSO-220
+    matchMedia: () => ({ matches: false,
+    // TRLC-LINKS: REQ-DSO-220
+    addEventListener() {} }),
+    // TRLC-LINKS: REQ-DSO-220
+    setTimeout: (f, ms) => { timers.set(++ids, { f, at: now + ms }); return ids; },
+      // TRLC-LINKS: REQ-DSO-220
+      clearTimeout: (id) => timers.delete(id),
+      // TRLC-LINKS: REQ-DSO-220
+      setInterval: () => 0,
+      // TRLC-LINKS: REQ-DSO-220
+      clearInterval() {},
+      // TRLC-LINKS: REQ-DSO-220
+      requestAnimationFrame: () => 0 };
   Object.assign(window, c);
   vm.createContext(c);
   vm.runInContext(fs.readFileSync("remote_ui.js", "utf8"), c);
@@ -43,10 +88,15 @@ function page() {
 
 // each way a hold ends: what the button, the window and the document hear
 const ends = {
+  // TRLC-LINKS: REQ-DSO-220
   "its finger lifted": (p, b) => { p.window.fire("pointerup", { pointerId: 1 }); b.fire("pointerup", { pointerId: 1 }); },
+  // TRLC-LINKS: REQ-DSO-220
   "a finger lifted beside it": (p) => p.window.fire("pointerup", { pointerId: 2 }),
+  // TRLC-LINKS: REQ-DSO-220
   "a touch taken away": (p) => p.window.fire("pointercancel", { pointerId: 1 }),
+  // TRLC-LINKS: REQ-DSO-220
   "the window left": (p) => p.window.fire("blur"),
+  // TRLC-LINKS: REQ-DSO-220
   "the page hidden": (p) => p.document.fire("visibilitychange"),
 };
 for (const [how, end] of Object.entries(ends))
@@ -65,6 +115,7 @@ for (const [how, end] of Object.entries(ends))
 
     const l = page(), lb = l.target();
     let long = 0;
+    // TRLC-LINKS: REQ-DSO-220
     l.RU.press(lb, { onLong: () => long++ });
     for (let id = 1; id <= fingers; id++) lb.fire("pointerdown", { pointerId: id });
     l.wait(100);
@@ -75,6 +126,7 @@ for (const [how, end] of Object.entries(ends))
 for (const how of ["the window left", "the page hidden"]) {
   const p = page();
   let fired = 0;
+  // TRLC-LINKS: REQ-DSO-220
   const b = p.RU.holdButton({ label: "Default setup", onConfirm: () => fired++ });
   b.fire("pointerdown", { pointerId: 1 });
   p.wait(500);

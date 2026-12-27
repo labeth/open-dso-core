@@ -41,13 +41,37 @@ function frameOf(volts, perCode, cpd, more = {}) {
   const h = {};
   const c = page({ st: {}, frame: f, frozen: false,
     // TRLC-LINKS: REQ-DSO-069
-    $: (id) => (h[id] = h[id] || {}), scopeName: () => 'x', chanNums: () => [1], exportInvert: () => [false], exportName: () => 'x', chanDisp: () => 1, exportFile: (n, t, d) => { out = d; }, frameLen: require('./decode.js').frameLen, toast() {} },
+    $: (id) => (h[id] = h[id] || {}),
+      // TRLC-LINKS: REQ-DSO-069
+      scopeName: () => 'x',
+      // TRLC-LINKS: REQ-DSO-069
+      chanNums: () => [1],
+      // TRLC-LINKS: REQ-DSO-069
+      exportInvert: () => [false],
+      // TRLC-LINKS: REQ-DSO-069
+      exportName: () => 'x',
+      // TRLC-LINKS: REQ-DSO-069
+      chanDisp: () => 1,
+      // TRLC-LINKS: REQ-DSO-069
+      exportFile: (n, t, d) => { out = d; }, frameLen: require('./decode.js').frameLen,
+      // TRLC-LINKS: REQ-DSO-069
+      toast() {} },
   src('binframe.js'), 'function chanVpc(f,n){return f["vpc"+n];} function chanOff(){return 0;}', func('app_controls.js', 'expCsvPlan'), between('app_controls.js', '$("eCSV").onclick', '// ---- sigrok exports'));
   c.frame = c.frameDisplay(frameOf(volts, 0.04, 5));
   h.eCSV.onclick();
   assert.deepEqual(out.trim().split('\n').slice(2, 4), ['0.000000e+0,-2.000000e+0', '1.000000e-6,2.000000e+0'], 'CSV');
   // the spectrum and math of it, too
-  const m = page({ frame: c.frame, st: {}, view: {}, mathFn: 'c1+c1', mathMemo: {}, fftCh: {}, chanVpc: (x, n) => x['vpc' + n], chanOff: () => 0, chanArr: (x, n) => x['c' + n], chanInv: () => false, frameLen: (x) => x.c1.length },
+  const m = page({ frame: c.frame, st: {}, view: {}, mathFn: 'c1+c1', mathMemo: {}, fftCh: {},
+    // TRLC-LINKS: REQ-DSO-203
+    chanVpc: (x, n) => x['vpc' + n],
+    // TRLC-LINKS: REQ-DSO-203
+    chanOff: () => 0,
+    // TRLC-LINKS: REQ-DSO-203
+    chanArr: (x, n) => x['c' + n],
+    // TRLC-LINKS: REQ-DSO-203
+    chanInv: () => false,
+    // TRLC-LINKS: REQ-DSO-203
+    frameLen: (x) => x.c1.length },
     src('binframe.js'), func('app_fft.js', 'gapFill'), func('app_draw.js', 'computeMathRaw'), 'function mathScale(){return 2;}');
   m.frame = m.frameDisplay(frameOf(volts, 0.04, 5));
   const filled = m.gapFill(m.frame.c1);
@@ -59,11 +83,37 @@ function frameOf(volts, perCode, cpd, more = {}) {
 {
   // slider is a range input as a browser keeps it: the value inside min and max.
   // TRLC-LINKS: REQ-DSO-204
-  const slider = () => { let v = 0, lo = -4, hi = 4; const lim = () => { v = Math.min(Math.max(v, lo), hi); };
-    return { get min() { return lo; }, set min(x) { lo = +x; lim(); }, get max() { return hi; }, set max(x) { hi = +x; lim(); }, get value() { return v; }, set value(x) { v = +x; lim(); } }; };
+  const slider = () => { let v = 0, lo = -4, hi = 4;
+    // TRLC-LINKS: REQ-DSO-204
+    const lim = () => { v = Math.min(Math.max(v, lo), hi); };
+    return {
+      // TRLC-LINKS: REQ-DSO-204
+      get min() { return lo; },
+      // TRLC-LINKS: REQ-DSO-204
+      set min(x) { lo = +x; lim(); },
+      // TRLC-LINKS: REQ-DSO-204
+      get max() { return hi; },
+      // TRLC-LINKS: REQ-DSO-204
+      set max(x) { hi = +x; lim(); },
+      // TRLC-LINKS: REQ-DSO-204
+      get value() { return v; },
+      // TRLC-LINKS: REQ-DSO-204
+      set value(x) { v = +x; lim(); } }; };
   const el = { lvl: slider(), lvlv: {} };
   const body = between('app_core.js', '  {\n    const src = trigChan(), vd', '  if (!offDragging) {');
-  const c = page({ $: (id) => el[id], st: { vdiv1: 1, off1_v: 6, inv1: true, trig_volts: 6 }, lvlDragging: false, trigChan: () => 1, trigProbe: () => 1, levelKnown: () => true, eng: String, chanInv: () => true, upd: (e, k, v) => { e[k] = v; } });
+  const c = page({
+    // TRLC-LINKS: REQ-DSO-204
+    $: (id) => el[id], st: { vdiv1: 1, off1_v: 6, inv1: true, trig_volts: 6 }, lvlDragging: false,
+    // TRLC-LINKS: REQ-DSO-204
+    trigChan: () => 1,
+    // TRLC-LINKS: REQ-DSO-204
+    trigProbe: () => 1,
+    // TRLC-LINKS: REQ-DSO-204
+    levelKnown: () => true, eng: String,
+    // TRLC-LINKS: REQ-DSO-204
+    chanInv: () => true,
+    // TRLC-LINKS: REQ-DSO-204
+    upd: (e, k, v) => { e[k] = v; } });
   vm.runInContext(body, c);
   assert.deepEqual([el.lvl.min, el.lvl.max, el.lvl.value].map((v) => +v.toFixed(6)), [1, 11, 6], 'inverted, 6 V of offset');
   assert.ok(!/\$\("lvl"\)\.value = st\.trig_volts/.test(between('app_core.js', 'function applyStatus', body.slice(0, 40))), 'not set before its range');
@@ -72,7 +122,17 @@ function frameOf(volts, perCode, cpd, more = {}) {
 // ---- a channel switched on the page while the scope is lost is as the scope has it
 (async () => {
   const tog = {}, seen = [];
-  const c = page({ $: (id) => tog[id] || (tog[id] = {}), view: { c1: true }, st: { on1: true }, statusAsked: 5, showChan: (n, on) => { c.view['c' + n] = on; seen.push(on); }, redraw() {}, readersFollow() {}, sendBody: async () => ({ ok: false, stale: true }) },
+  const c = page({
+    // TRLC-LINKS: REQ-DSO-204
+    $: (id) => tog[id] || (tog[id] = {}), view: { c1: true }, st: { on1: true }, statusAsked: 5,
+    // TRLC-LINKS: REQ-DSO-204
+    showChan: (n, on) => { c.view['c' + n] = on; seen.push(on); },
+    // TRLC-LINKS: REQ-DSO-204
+    redraw() {},
+    // TRLC-LINKS: REQ-DSO-204
+    readersFollow() {},
+    // TRLC-LINKS: REQ-DSO-204
+    sendBody: async () => ({ ok: false, stale: true }) },
     func('app_controls.js', 'chanOnServed'), func('app_controls.js', 'chanOnFollow'), 'const n = 1;\n' + between('app_controls.js', '  const tog = $("tC" + n);\n  // A scope', '}\n\n// chanOnServed'));
   tog.tC1.onclick();
   assert.equal(c.view.c1, false);
@@ -82,14 +142,30 @@ function frameOf(volts, perCode, cpd, more = {}) {
 
   // ---- Space on a ticked box ticks it, and stops nothing
   let ran = 0;
-  const k = page({ ws: { maxed: {} }, $: () => ({ classList: { contains: () => false } }), editableFocused: () => false, KEYMAP: [{ key: ' ', run: () => { ran++; } }] }, func('app_ws.js', 'wsKeydown').replace(/^  if \(superseded\).*\n/m, ''));
+  const k = page({ ws: { maxed: {} },
+    // TRLC-LINKS: REQ-DSO-219
+    $: () => ({ classList: {
+    // TRLC-LINKS: REQ-DSO-219
+    contains: () => false } }),
+    // TRLC-LINKS: REQ-DSO-219
+    editableFocused: () => false, KEYMAP: [{ key: ' ',
+    // TRLC-LINKS: REQ-DSO-219
+    run: () => { ran++; } }] }, func('app_ws.js', 'wsKeydown').replace(/^  if \(superseded\).*\n/m, ''));
   // TRLC-LINKS: REQ-DSO-219
-  const press = (kind) => { let kept = true; k.wsKeydown({ key: ' ', target: { closest: (q) => (kind && q.split(', ').includes(kind) ? {} : null) }, preventDefault() { kept = false; } }); return kept; };
+  const press = (kind) => { let kept = true; k.wsKeydown({ key: ' ', target: {
+    // TRLC-LINKS: REQ-DSO-219
+    closest: (q) => (kind && q.split(', ').includes(kind) ? {} : null) },
+    // TRLC-LINKS: REQ-DSO-219
+    preventDefault() { kept = false; } }); return kept; };
   assert.ok(press('input[type=checkbox]') && press('input[type=radio]') && ran === 0, 'the box keeps the key');
   assert.ok(!press('') && ran === 1, 'elsewhere it is Run/Stop');
 
   // ---- what the scope says of a trigger level sent as its code, and of the time/div set
-  const w = page({ probeOf: () => 1, trigSourceChan: (n) => n + 1 }, func('app_core.js', 'setShown'));
+  const w = page({
+    // TRLC-LINKS: REQ-DSO-204
+    probeOf: () => 1,
+    // TRLC-LINKS: REQ-DSO-204
+    trigSourceChan: (n) => n + 1 }, func('app_core.js', 'setShown'));
   const got = w.setShown({ control: 'triglevelcode', value: 31000 }, { trig_code: 31437, trig_source: 0, vdiv1: 1, trig_cpv: 911 });
   assert.ok(got && got.now === 31437 && got.want === 31000 && got.eps < 100, JSON.stringify(got));
   assert.equal(w.setShown({ control: 'tdiv', value: 1e-3 }, { tdiv_s: 1e-6, tdiv_set_s: 1e-3 }).now, 1e-3, 'the setting, not the stopped picture');
@@ -97,12 +173,30 @@ function frameOf(volts, perCode, cpd, more = {}) {
   // ---- the page's smaller figures
   const v = page({}, func('app_views.js', 'fmtTdiv'));
   assert.deepEqual([1e-9, 2.5e-9, 5e-10, 2e-6, 0.05].map(v.fmtTdiv), ['1 ns', '2.5 ns', '500 ps', '2 µs', '50 ms']);
-  const opts = { options: [], replaceChildren() { this.options = []; }, appendChild(o) { this.options.push(o); }, value: '' };
-  const a = page({ $: (id) => (id === 'precisionRate' ? opts : { value: '4', hidden: false }), document: { createElement: () => ({}) }, held: () => false, acqCounted: () => false, st: {}, caps: { timebase: { full_rate_s: 4e-9 } } }, func('app_core.js', 'updateAcqN'));
+  const opts = { options: [],
+    // TRLC-LINKS: REQ-DSO-313
+    replaceChildren() { this.options = []; },
+    // TRLC-LINKS: REQ-DSO-313
+    appendChild(o) { this.options.push(o); }, value: '' };
+  const a = page({
+    // TRLC-LINKS: REQ-DSO-313
+    $: (id) => (id === 'precisionRate' ? opts : { value: '4', hidden: false }), document: {
+    // TRLC-LINKS: REQ-DSO-313
+    createElement: () => ({}) },
+    // TRLC-LINKS: REQ-DSO-313
+    held: () => false,
+    // TRLC-LINKS: REQ-DSO-313
+    acqCounted: () => false, st: {}, caps: { timebase: { full_rate_s: 4e-9 } } }, func('app_core.js', 'updateAcqN'));
   try { a.updateAcqN(); } catch (e) { /* the rest of the row */ }
   assert.equal(Math.max(...opts.options.map((o) => o.value)), 250e6 / 16, 'the DL+ has 15.6 MS/s at most');
   assert.equal(opts.value, 250e6 / 16);
-  const peak = { value: '3' }, q = page({ $: (id) => (id === 'acq' ? { options: [peak] } : null), scopeModel: () => 'x', ACQ_MODES: ['n', 'a', 'h', 'peak'], caps: {}, recordMax: () => 0, st: {} }, func('caps.js', 'acqPeak'), func('caps.js', 'capsAcq'), 'var WS_LAYOUT = { scope: { side: ["p-acq"] } }, ws = {}; function capsIsDL() { return true; } function capsOnChipOnly() { return true; }');
+  const peak = { value: '3' }, q = page({
+    // TRLC-LINKS: REQ-DSO-313
+    $: (id) => (id === 'acq' ? { options: [peak] } : null),
+    // TRLC-LINKS: REQ-DSO-313
+    scopeModel: () => 'x', ACQ_MODES: ['n', 'a', 'h', 'peak'], caps: {},
+    // TRLC-LINKS: REQ-DSO-313
+    recordMax: () => 0, st: {} }, func('caps.js', 'acqPeak'), func('caps.js', 'capsAcq'), 'var WS_LAYOUT = { scope: { side: ["p-acq"] } }, ws = {}; function capsIsDL() { return true; } function capsOnChipOnly() { return true; }');
   Object.assign(peak, { textContent: 'Peak' });
   q.acqPeak('too fast'); q.capsAcq(); q.acqPeak('too fast');
   assert.ok(peak.disabled, 'after a reconnect Peak stays refused');

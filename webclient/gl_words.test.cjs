@@ -3,6 +3,7 @@
 // kept are bounded: an LED strip shows any of 16 million.
 "use strict";
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+// TRLC-LINKS: REQ-DSO-071
 const c = { document: { addEventListener() {} } };
 vm.createContext(c);
 vm.runInContext(fs.readFileSync('app_gl.js', 'utf8') + ';globalThis.kept = _glColCache;', c);

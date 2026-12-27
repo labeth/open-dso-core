@@ -8,8 +8,11 @@ for (const [f, want] of [[5, "5"], [20, "20"], [100, "100"], [200, "200"], [1000
   assert.equal(bodeFmtHz(f), want);
 for (const [nyq, want] of [[250e6, ["0", "62.5M", "125M", "188M", "250M"]], [400, ["0", "100", "200", "300", "400"]], [400e3, ["0", "100k", "200k", "300k", "400k"]]]) {
   const texts = [];
-  // TRLC-LINKS: REQ-DSO-068
-  sgBlit({ blit() {}, fillText: (t) => texts.push(t) }, 400, 200, { rows: 1, w: 1, h: 1, nyq });
+  sgBlit({
+    // TRLC-LINKS: REQ-DSO-068
+    blit() {},
+    // TRLC-LINKS: REQ-DSO-068
+    fillText: (t) => texts.push(t) }, 400, 200, { rows: 1, w: 1, h: 1, nyq });
   assert.deepEqual(texts, want);
 }
 console.log("frequency labels ok");

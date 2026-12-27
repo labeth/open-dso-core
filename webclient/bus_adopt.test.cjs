@@ -52,7 +52,11 @@ assert.deepEqual({ ...c.decScopeSettings({ DecProto: 3, DecChA: 2, DecChB: 3 }) 
   assert.equal(dcfg.auto, true, 'another bus: the threshold is found anew');
   follow({ DecProto: 3, DecChA: 0, DecChB: 1 });
   // the threshold reads in the volts of the traces, each line's where they differ
-  Object.assign(c, { dcfg, curScale: (ch) => (ch === 2 ? { vpc: 0.1, off: 1 } : { vpc: 0.02, off: 0 }), curVolts: (v, ch) => (ch === 3 ? -v : v) });
+  Object.assign(c, { dcfg,
+    // TRLC-LINKS: REQ-DSO-214
+    curScale: (ch) => (ch === 2 ? { vpc: 0.1, off: 1 } : { vpc: 0.02, off: 0 }),
+    // TRLC-LINKS: REQ-DSO-214
+    curVolts: (v, ch) => (ch === 3 ? -v : v) });
   vm.runInContext(dsrc.slice(dsrc.indexOf('function decThrText('), dsrc.indexOf('\n}\n', dsrc.indexOf('function decThrText(')) + 2), c);
   assert.equal(c.decThrText(178), '1 / 4 V', 'I2C on two channels of different scales');
   dcfg.proto = 'uart'; dcfg.line = 3;
@@ -67,7 +71,13 @@ const src = fs.readFileSync('app_bus.js', 'utf8');
 // The line under the trigger names the I2C transactions it takes.
 {
   const els = { stSum: {}, stBytes: { value: '' }, stAddr: { value: '50' }, stRW: { value: '2' }, decProto: { selectedOptions: [{ textContent: 'I2C' }] } };
-  const c4 = { $: (id) => els[id] || {}, stArmed: () => true, stBandInactive: () => false, stOwn: true, stScopeProto: 2, dcfg: { proto: 'i2c' }, st: null };
+  const c4 = {
+    // TRLC-LINKS: REQ-DSO-206
+    $: (id) => els[id] || {},
+    // TRLC-LINKS: REQ-DSO-206
+    stArmed: () => true,
+    // TRLC-LINKS: REQ-DSO-206
+    stBandInactive: () => false, stOwn: true, stScopeProto: 2, dcfg: { proto: 'i2c' }, st: null };
   vm.createContext(c4);
   vm.runInContext(src.slice(src.indexOf('function busSummary()'), src.indexOf('\n}\n', src.indexOf('function busSummary()')) + 2), c4);
   // TRLC-LINKS: REQ-DSO-206
