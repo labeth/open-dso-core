@@ -802,8 +802,14 @@ func autodetect(c1, c2 []uint8, colTimeS float64, format string, step func()) Re
 		}
 		return best
 	}
+	// two squares with nothing else to them carry no data, whatever their rates:
+	// a 50 kHz square beside a 1 MHz one frames as PDI bytes of 00
+	squares := clk[0].s.square() && clk[1].s.square()
 	consider := func(r Result, src string, roles Roles) {
 		step()
+		if squares && r.Proto != protoQuad && (strings.HasPrefix(src, "CLK ") || strings.HasPrefix(src, "SCL ")) {
+			return
+		}
 		if r.Proto == protoSPI && r.OK {
 			spiBytes = max(spiBytes, len(r.Bytes))
 		}
