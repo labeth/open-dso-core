@@ -227,6 +227,7 @@ function capsApply() {
   capsAcq();
   capsInvert();
   capsSound();
+  capsNeeds();
   if (typeof applyStatus === "function" && st) applyStatus();
   if (typeof redraw === "function") redraw();
 }
@@ -366,6 +367,31 @@ function capsInvert() {
   }
   const first = $("inv1") && $("inv1").parentElement;
   if (first && first.previousElementSibling) first.previousElementSibling.style.display = show; // the row's name
+}
+
+// CAPS_NEEDS are the controls that work on a part not every scope has: the first
+// of the features the scope lists says whether it is there.
+const CAPS_NEEDS = [
+  { sel: "#srFpga, #srFpgaN, #srFpgaMatch, #srFpgaPts, #srFpgaTol", needs: ["fpga_stack", "stacker"] },
+  { sel: '#rollStream > button[data-value="1"]', needs: ["streamer"], seg: "rollStream" },
+  { sel: "#zmDraw, #zmTrig", needs: ["zones"] },
+];
+
+// capsNeeds switches those controls off where the scope has no such part, with
+// the scope's reason, and on again where it has.
+// TRLC-LINKS: REQ-DSO-313
+function capsNeeds() {
+  for (const n of CAPS_NEEDS) {
+    const f = feature(n.needs.find((x) => caps.features[x]) || n.needs[0]);
+    let moved = false;
+    for (const el of document.querySelectorAll(n.sel)) {
+      if (el._title === undefined) el._title = el.title;
+      moved = moved || el.disabled === !!f.ok;
+      el.disabled = !f.ok;
+      el.title = f.ok ? el._title : "Unavailable: " + (f.why || "this scope has no such part");
+    }
+    if (moved && n.seg) mirrorRebuild($(n.seg));
+  }
 }
 
 // capsSound gives SOUND its reason when the scope has no sound: the
