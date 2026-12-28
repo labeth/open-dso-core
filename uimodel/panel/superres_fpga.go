@@ -157,6 +157,7 @@ func (c *Controller) srFPGARun() error {
 	}
 	c.srSeedGen++ // a software seed in flight is discarded
 	c.srSeeding = false
+	c.srClearStackLocked()
 	ctx, cancel := context.WithCancel(context.Background())
 	c.srFPGACancel = cancel
 	c.srFPGAGen++

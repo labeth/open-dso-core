@@ -382,7 +382,8 @@ func (c *Controller) srSeedAndStartGen(gen uint64) bool {
 	}
 	if !c.job(func() { c.srLoop(stop, st, span, seedTdiv, lanes) }) { // pass the Stack in — the loop is its sole owner, no shared read
 		c.mu.Lock()
-		c.srActive, c.srStop = false, nil
+		c.srActive, c.srFocus, c.srStop = false, 0, nil
+		c.srClearStackLocked()
 		c.mu.Unlock()
 		return fail("the scope has stopped")
 	}
@@ -398,9 +399,23 @@ func (c *Controller) srRunUntouched() bool {
 	return c.runReq.Load() == c.srRunAt
 }
 
+// srClearStackLocked drops the stack and its review, progress and gate state
+// (c.mu held). Configuration (srCh, srK, srStopMode, srStopVal) and in-flight
+// coordination (srSeedGen, srSeederOn, srFPGAGen, srRunAt) stay.
+// TRLC-LINKS: REQ-DSO-140
+func (c *Controller) srClearStackLocked() {
+	c.srStack = nil
+	c.srMean, c.srMean2 = nil, nil
+	c.srTaken = [2]sample.Trace{}
+	c.srBits, c.srFrames, c.srRejected = 0, 0, 0
+	c.srResetReq, c.srT0 = false, time.Time{}
+	c.srSpan, c.srCols = srSpan{}, 0
+	c.srWinLo, c.srWinHi, c.srPeriod = 0, 0, 0
+	c.srManLo, c.srManHi = -1, -1
+}
+
 // srCancel stops the stacker and leaves the mode (Super-res Off). The stack
-// is dropped; the last review the user wanted is already on screen if they
-// froze it.
+// and its state are dropped; why is the status shown (empty clears it).
 // TRLC-LINKS: REQ-DSO-140
 func (c *Controller) srCancel(why string) {
 	c.mu.Lock()
@@ -415,9 +430,8 @@ func (c *Controller) srCancel(why string) {
 	}
 	c.srSeedGen++ // a seed in flight is discarded
 	c.srActive, c.srFocus, c.srSeeding = false, 0, false
-	if why != "" {
-		c.srStatus = why
-	}
+	c.srClearStackLocked()
+	c.srStatus = why
 	c.mu.Unlock()
 	c.pushLEDs()
 }

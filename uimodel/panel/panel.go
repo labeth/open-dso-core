@@ -451,8 +451,8 @@ func New(eng Engine, fe Analog, lv Levels, hw Hardware, tdivs []float64, startTd
 		decLayerAddr: -1,
 		decChA:       0, decChB: 1, // UART on C1; I2C/SPI clk on C1, data on C2
 		// Super-res defaults: fine-grid ×32, stop on +4 bits (the user's example),
-		// stacking C1. Menu stop-mode order is bit→stacks→time (0/1/2).
-		srK: 32, srStopMode: 0, srStopVal: 4, srCh: 0,
+		// stacking C1, auto gate. Menu stop-mode order is bit→stacks→time (0/1/2).
+		srK: 32, srStopMode: 0, srStopVal: 4, srCh: 0, srManLo: -1, srManHi: -1,
 		// Mask defaults: 32 build frames, tolerance preset ±5 samp / ±8 codes
 		// (covers trigger-point jitter + 3σ noise — docs/zonemask-plan.md §1.4).
 		maskN: 32, maskTol: 1,
