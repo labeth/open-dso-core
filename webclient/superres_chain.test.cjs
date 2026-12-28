@@ -9,6 +9,7 @@
 "use strict";
 const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
 
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
 const read = (f) => fs.readFileSync(path.join(__dirname, f), "utf8");
 const compLib = require("./superres_comp.js");
 const measLib = require("./superres_measure.js");
@@ -72,7 +73,11 @@ function buildHarness(fetchImpl) {
     srCompRemeasure: mkEl("srCompRemeasure", { title: "Measure again" }),
     srMeasBox: mkEl("srMeasBox", { hidden: true }),
     srMeasGuide: mkEl("srMeasGuide"),
-    srMeasCh: mkEl("srMeasCh", { value: "1", querySelectorAll: () => segBtns }),
+    srMeasCh: mkEl("srMeasCh", {
+      value: "1",
+      // TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+      querySelectorAll: () => segBtns,
+    }),
     srMeasStart: mkEl("srMeasStart"),
     srMeasCancel: mkEl("srMeasCancel"),
     srMeasStat: mkEl("srMeasStat", { hidden: true }),
@@ -166,7 +171,16 @@ function buildHarness(fetchImpl) {
   vm.runInContext(compCode, c);
   vm.runInContext(fpgaViewCode, c);
   vm.runInContext("srMeasPollMs = 5; function setCaps(v) { caps = capsNormalize(v); capsApply(); }", c);
-  return { c, els, segBtns, getKicked: () => kicked, getRedrawn: () => redrawn, getMirrorsKicked: () => mirrorsKicked, revealed, statuses, srStopped, ejStopped };
+  return {
+    c, els, segBtns,
+    // TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+    getKicked: () => kicked,
+    // TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+    getRedrawn: () => redrawn,
+    // TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+    getMirrorsKicked: () => mirrorsKicked,
+    revealed, statuses, srStopped, ejStopped,
+  };
 }
 
 // Alternate table for CH2: 5 MHz grid, 0..100 MHz, 40 MHz single-pole rolloff.
@@ -726,8 +740,20 @@ const CH2_WIRE = { ch: 2, probe: 1, df_hz: 5e6, h: CH2_H, f3_hz: 40e6 };
     const allGoFn = /function allGo\(id\)\s*\{[^]*?\n}\n/.exec(allSrc)[0];
     const pane = mkEl("p-sr");
     const hint = mkEl("srCompHint", { hidden: true });
-    const measBtn = mkEl("srCompMeasure", { hidden: false, getClientRects: () => [], closest: () => pane });
-    const remeasBtn = mkEl("srCompRemeasure", { hidden: false, getClientRects: () => [{}], closest: () => pane });
+    const measBtn = mkEl("srCompMeasure", {
+      hidden: false,
+      // TRLC-LINKS: REQ-DSO-219
+      getClientRects: () => [],
+      // TRLC-LINKS: REQ-DSO-219
+      closest: () => pane,
+    });
+    const remeasBtn = mkEl("srCompRemeasure", {
+      hidden: false,
+      // TRLC-LINKS: REQ-DSO-219
+      getClientRects: () => [{}],
+      // TRLC-LINKS: REQ-DSO-219
+      closest: () => pane,
+    });
     const toasts = [];
     const goCtx = {
       // TRLC-LINKS: REQ-DSO-219

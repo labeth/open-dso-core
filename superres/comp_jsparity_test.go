@@ -72,7 +72,8 @@ func TestCompParityJS(t *testing.T) {
 	altH := make([]float64, 21)
 	for i := range altH {
 		f := float64(i) * 5e6
-		altH[i] = (1 + 0.15*math.Exp(-math.Pow((f-35e6)/12e6, 2))) / math.Hypot(1, f/55e6)
+		u := (f - 35e6) / 12e6
+		altH[i] = (1 + 0.15*math.Exp(-u*u)) / math.Hypot(1, f/55e6)
 	}
 	altH[0] = 1
 	probe1xH := make([]float64, 31)
@@ -176,9 +177,9 @@ func TestCompParityJS(t *testing.T) {
 		{Table: 0, Mean: mkTone(256, fine16, nil), DtFine: fine16, Opts: &jsOpts{Fbw: 200e6}},
 		{Table: 1, Mean: mkTone(256, fine16, [][2]int{{10, 15}}), DtFine: fine16, Auto: &autoCase{1, 3.0, 250e6, 0.8}},
 		{Table: 2, Mean: mkTone(64, fine16, nil), DtFine: fine16}, // empty table → input unchanged
-		{Table: 0, Mean: allGap, DtFine: fine16},                 // all-gap → input unchanged
-		{Table: 0, Mean: mkTone(7, fine16, nil), DtFine: fine16}, // <8 bins → input unchanged
-		{Table: 0, Mean: mkTone(64, fine16, nil), DtFine: 0},     // dt gate → input unchanged
+		{Table: 0, Mean: allGap, DtFine: fine16},                  // all-gap → input unchanged
+		{Table: 0, Mean: mkTone(7, fine16, nil), DtFine: fine16},  // <8 bins → input unchanged
+		{Table: 0, Mean: mkTone(64, fine16, nil), DtFine: 0},      // dt gate → input unchanged
 	}
 
 	payload, err := json.Marshal(map[string]any{

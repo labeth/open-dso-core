@@ -96,6 +96,7 @@ function check(name, ok, detail) {
   const custom = { df: 5e6, h }; // 0..100 MHz, no explicit f3
   check("custom table end matches h[last]", Math.abs(C.srCompCalH(100e6, custom) - h[20]) < 1e-12);
   const tail150 = C.srCompCalH(150e6, custom);
+  // TRLC-LINKS: REQ-DSO-142, REQ-DSO-181
   const tp = (ff) => 1 / Math.sqrt((1 + (ff / 120e6) ** 2) * (1 + (ff / 120e6) ** 2));
   const want150 = h[20] * tp(150e6) / tp(100e6);
   check("custom table tail uses 120 MHz 2-pole matched at end", Math.abs(tail150 - want150) < 1e-12);

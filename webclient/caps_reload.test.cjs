@@ -37,6 +37,7 @@ function makeCtx(fetchImpl) {
       const n = ++fetchCount;
       if (n === 1) {
         return new Promise((res) => {
+          // TRLC-LINKS: REQ-DSO-204
           releaseFirst = () => res({
             ok: true, status: 200,
             // TRLC-LINKS: REQ-DSO-204
