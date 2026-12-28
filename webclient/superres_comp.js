@@ -1,64 +1,74 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // superres_comp.js — analog-falloff compensation (DSP bandwidth enhancement)
-// for the super-res stack. De-embeds the MEASURED channel magnitude response
-// (scope front-end + probe) by reshaping the crunched spectrum toward a flat
-// target, flattening probe peaking and recovering resolution the analog rolloff
-// cost. It runs on the STACK — whose extra ENOB (≈+2..4 bits) is the SNR
-// headroom the high-frequency boost spends, so amplified noise stays below the
-// single-shot floor. A plain single frame has no headroom to give; the stack
-// does.
+// for the super-res stack. De-embeds a channel's MEASURED magnitude response
+// (scope front-end + probe, supplied per channel by the scope's capabilities)
+// by reshaping the crunched spectrum toward a flat target, flattening probe
+// peaking and recovering resolution the analog rolloff cost. It runs on the
+// STACK — whose extra ENOB (≈+2..4 bits) is the SNR headroom the high-frequency
+// boost spends, so amplified noise stays below the single-shot floor. A plain
+// single frame has no headroom to give; the stack does.
 //
-// MEASURED on this bench by the square-wave HARMONIC-COMB method (a 50%-duty
-// square has energy only at odd harmonics ∝ 1/m, so each capture samples the
-// chain response self-normalised against the known 1/m envelope — no
-// per-frequency V/div ambiguity): a ×10 passive probe with its ground lead,
-// one channel at 1 GS/s, from 1, 2.5, 5, 10, 25 and 31.25 MHz square waves
-// (60 records of 51,024 samples each; the sources agree within about 1 dB).
+// Each probe, ground lead and channel has its own response, measured on the
+// scope by the square-wave HARMONIC-COMB method (POST /api/usercal/response)
+// and published in GET /api/caps (vertical.chain). The functions here take the
+// channel's table {df, h[, f3]} as an argument or option and NEVER fall back to
+// a fixed default table; a channel without a table is left uncompensated.
 //
-// THIS CALIBRATION TABLE BELONGS TO THIS PROBE, ITS GROUND LEAD AND ONE
-// CHANNEL AT 1 GS/S. Another probe, ground connection or channel/rate setup
-// has a different response and needs its own measurement.
-//
-// Measured response (0..200 MHz, 4 MHz grid) is not monotone:
-//   • +3.5 dB peak at 52 MHz (|H| = 1.5014, the probe's ground lead resonating);
-//   • first −3 dB crossing at 72.8 MHz;
-//   • −6.5 dB dip at 84 MHz (|H| = 0.4751) and −14.0 dB dip at 168 MHz (0.2001).
-// Gain is therefore allowed below 1 where |H| > 1 so the 52 MHz peak is cut
-// back to flat. With SRCOMP_DEFAULT (order=3, eps=0.06, gmax=6):
-//   • fbw = 100 MHz → recovered −3 dB 88.5 MHz, peak boost +4.4 dB;
-//   • fbw = 150 MHz → recovered −3 dB 132.7 MHz (1.8×), peak boost +6.1 dB;
-//   • fbw = 200 MHz → recovered −3 dB 170.2 MHz (2.3×), peak boost +11.1 dB.
+// Beyond the end of a table, srCompCalH continues a matched 2-pole rolloff tail
+// (SRCOMP_FCA = SRCOMP_FCB = 120 MHz) so the response decays smoothly above the
+// calibrated band. Gain is allowed below 1 where |H| > 1 so probe peaking is
+// cut back to flat.
 
 "use strict";
 
-// Measured chain magnitude response |H_chain(f)|, normalised to 1 at DC,
-// sampled every SRCOMP_DF Hz from 0 to 200 MHz (51 points; ×10 passive probe
-// with ground lead, one channel at 1 GS/s, combined 1/2.5/5/10/25/31.25 MHz combs).
-const SRCOMP_DF = 4e6;
-const SRCOMP_HCAL = [
-  1.0, 1.0006, 1.0084, 1.0235, 1.0445, 1.0714, 1.1116, 1.126,
-  1.1494, 1.2175, 1.3028, 1.3874, 1.4392, 1.5014, 1.455, 1.3723,
-  1.0834, 0.8443, 0.7242, 0.6335, 0.4958, 0.4751, 0.5132, 0.6027,
-  0.653, 0.6657, 0.6394, 0.7407, 0.7915, 0.7105, 0.6419, 0.6025,
-  0.5802, 0.5367, 0.4755, 0.464, 0.4228, 0.4187, 0.4187, 0.3818,
-  0.293, 0.2148, 0.2001, 0.21, 0.2543, 0.284, 0.2623, 0.2282,
-  0.2065, 0.2034, 0.2513,
-];
-const SRCOMP_MEAS_F3_HZ = 72.8e6;   // measured chain first −3 dB crossing (reported in the UI)
-const SRCOMP_FCA = 120e6;           // 2-pole rolloff tail beyond the 200 MHz measured table
+// Named example response table kept ONLY for unit and parity tests (never used
+// as a default by the page): 51 points, 0..200 MHz on a 4 MHz grid, measured
+// on a ×10 passive probe with its ground lead on one channel at 1 GS/s
+// (combined 1/2.5/5/10/25/31.25 MHz square-wave harmonic combs; +3.5 dB peak
+// at 52 MHz, first −3 dB crossing at 72.8 MHz, −6.5 dB dip at 84 MHz).
+const SRCOMP_EXAMPLE = Object.freeze({
+  df: 4e6,
+  h: Object.freeze([
+    1.0, 1.0006, 1.0084, 1.0235, 1.0445, 1.0714, 1.1116, 1.126,
+    1.1494, 1.2175, 1.3028, 1.3874, 1.4392, 1.5014, 1.455, 1.3723,
+    1.0834, 0.8443, 0.7242, 0.6335, 0.4958, 0.4751, 0.5132, 0.6027,
+    0.653, 0.6657, 0.6394, 0.7407, 0.7915, 0.7105, 0.6419, 0.6025,
+    0.5802, 0.5367, 0.4755, 0.464, 0.4228, 0.4187, 0.4187, 0.3818,
+    0.293, 0.2148, 0.2001, 0.21, 0.2543, 0.284, 0.2623, 0.2282,
+    0.2065, 0.2034, 0.2513,
+  ]),
+  f3: 72.8e6,
+});
+
+const SRCOMP_FCA = 120e6; // 2-pole rolloff tail beyond the end of a measured table
 const SRCOMP_FCB = 120e6;
 
 const SRCOMP_DEFAULT = { fbw: 150e6, order: 3, eps: 0.06, gmax: 6 };
 
-// srCompCalH(f): measured chain response at |f|, linearly interpolated over
-// 0..200 MHz. Beyond the 200 MHz end of the measured table, continue a matched
-// 2-pole rolloff tail (SRCOMP_FCA = SRCOMP_FCB = 120 MHz) so the response
-// decays smoothly above the calibrated band.
+// srCompTable(tab): normalise a channel response table {df, h[, f3]} (also
+// accepts wire keys {df_hz, h[, f3_hz]}). Returns null when missing or unusable
+// (< 2 points or non-positive df). Never falls back to SRCOMP_EXAMPLE.
 // TRLC-LINKS: REQ-DSO-142
-function srCompCalH(f) {
+function srCompTable(tab) {
+  if (!tab || typeof tab !== "object") return null;
+  const df = +(tab.df > 0 ? tab.df : tab.df_hz);
+  const h = tab.h;
+  if (!(df > 0) || !(Array.isArray(h) || ArrayBuffer.isView(h)) || h.length < 2) return null;
+  const f3 = +(tab.f3 > 0 ? tab.f3 : tab.f3_hz) || 0;
+  return { df, h, f3 };
+}
+
+// srCompCalH(f, table): measured chain response at |f|, linearly interpolated
+// over table {df, h}. Beyond the end of the table, continue a matched 2-pole
+// rolloff tail (SRCOMP_FCA = SRCOMP_FCB = 120 MHz) so the response decays
+// smoothly above the calibrated band. Returns 1 (flat) when table is missing.
+// TRLC-LINKS: REQ-DSO-142
+function srCompCalH(f, table) {
+  const t = srCompTable(table);
+  if (!t) return 1;
   f = Math.abs(f);
-  const df = SRCOMP_DF, tab = SRCOMP_HCAL, last = (tab.length - 1) * df;
-  if (f <= 0) return 1;
+  const df = t.df, tab = t.h, last = (tab.length - 1) * df;
+  if (f <= 0) return tab[0];
   if (f >= last) {
     // TRLC-LINKS: REQ-DSO-142
     const tp = ff => 1 / Math.sqrt((1 + (ff / SRCOMP_FCA) ** 2) * (1 + (ff / SRCOMP_FCB) ** 2));
@@ -69,6 +79,33 @@ function srCompCalH(f) {
   return tab[i] * (1 - w) + tab[i + 1] * w;
 }
 
+// srCompMeasF3(table): first −3 dB crossing of table's magnitude response.
+// Uses table.f3 when supplied (> 0); otherwise linearly interpolates in dB
+// across table.h (matching usercal's responseF3Hz), falling back to the matched
+// 2-pole tail if table.h stays above −3 dB. Returns 0 when table is missing.
+// TRLC-LINKS: REQ-DSO-142
+function srCompMeasF3(table) {
+  const t = srCompTable(table);
+  if (!t) return 0;
+  if (t.f3 > 0) return t.f3;
+  let prevDb = 20 * Math.log10(Math.max(1e-9, t.h[0]));
+  for (let i = 1; i < t.h.length; i++) {
+    const db = 20 * Math.log10(Math.max(1e-9, t.h[i]));
+    if (prevDb > -3 && db <= -3) {
+      return ((i - 1) + (-3 - prevDb) / (db - prevDb)) * t.df;
+    }
+    prevDb = db;
+  }
+  let pDb = prevDb, pF = (t.h.length - 1) * t.df;
+  const maxF = Math.max(400e6, pF * 4);
+  for (let f = pF + 0.5e6; f <= maxF; f += 0.5e6) {
+    const db = 20 * Math.log10(Math.max(1e-9, srCompCalH(f, t)));
+    if (pDb > -3 && db <= -3) return pF + (f - pF) * (-3 - pDb) / (db - pDb);
+    pDb = db; pF = f;
+  }
+  return 0;
+}
+
 // srCompTargetH(f): flat-top target response, −3 dB at fbw, order-`order`
 // super-Gaussian (flat through ~0.75·fbw then a clean roll that bounds the
 // high-frequency noise gain).
@@ -77,65 +114,80 @@ function srCompTargetH(f, fbw, order) {
   return Math.exp(-0.6931471805599453 * Math.pow(Math.abs(f) / fbw, 2 * order));
 }
 
-// srCompGain(f, o): the real, zero-phase de-embed gain G(f). Wiener inverse of
-// H_chain (eps regularises the division) reshaped to the target; capped at
-// gmax and allowed below 1 where H_chain > 1 (cutting the probe resonance back
-// to flat). Zero-phase (real, even) — corrects magnitude only, so edges sharpen
-// symmetrically with no added group delay.
+// srCompGain(f, o, table): the real, zero-phase de-embed gain G(f) for table
+// (passed as the 3rd argument or o.table). Wiener inverse of H_chain (eps
+// regularises the division) reshaped to the target; capped at gmax and allowed
+// below 1 where H_chain > 1 (cutting probe resonance back to flat). Zero-phase
+// (real, even) — corrects magnitude only, so edges sharpen symmetrically with
+// no added group delay. Returns 1 (no-op) when no table is provided.
 // TRLC-LINKS: REQ-DSO-142
-function srCompGain(f, o) {
-  const hc = srCompCalH(f), ht = srCompTargetH(f, o.fbw, o.order);
-  const g = (ht * hc) / (hc * hc + o.eps * o.eps);
-  return g > o.gmax ? o.gmax : g;
+function srCompGain(f, o, table) {
+  const opts = o || SRCOMP_DEFAULT;
+  const t = srCompTable(table || opts.table);
+  if (!t) return 1;
+  const fbw = opts.fbw || SRCOMP_DEFAULT.fbw;
+  const order = opts.order || SRCOMP_DEFAULT.order;
+  const eps = opts.eps || SRCOMP_DEFAULT.eps;
+  const gmax = opts.gmax || SRCOMP_DEFAULT.gmax;
+  const hc = srCompCalH(f, t), ht = srCompTargetH(f, fbw, order);
+  const g = (ht * hc) / (hc * hc + eps * eps);
+  return g > gmax ? gmax : g;
 }
 
-// srCompInfo(o): filter figures independent of the data — peak boost (dB, >= 0
-// since DC is held at unity in srCompensate) and the first −3 dB crossing of
-// the compensated response (Hc·G). Cheap scan covering targets up to 200 MHz
-// and their rolloff tail.
+// srCompInfo(opts, table): filter figures independent of the data — peak boost
+// (dB, >= 0 since DC is held at unity in srCompensate), the first −3 dB
+// crossing of the compensated response (Hc·G), and measF3 of the table (passed
+// as 2nd argument or opts.table). Returns zeros when no table is provided.
 // TRLC-LINKS: REQ-DSO-142
-function srCompInfo(opts) {
+function srCompInfo(opts, table) {
   const o = Object.assign({}, SRCOMP_DEFAULT, opts || {});
+  const t = srCompTable(table || o.table);
+  if (!t) return { peakBoostDb: 0, recoveredF3: 0, fbw: o.fbw, measF3: 0 };
+  const last = (t.h.length - 1) * t.df;
+  const scanMax = Math.max(400e6, last * 2, o.fbw * 2);
   let peak = 1, f3 = 0, prevDb = 0, prevF = 0;
-  for (let f = 0; f <= 400e6; f += 0.5e6) {
-    const g = srCompGain(f, o);
+  for (let f = 0; f <= scanMax; f += 0.5e6) {
+    const g = srCompGain(f, o, t);
     if (g > peak) peak = g;
-    const respDb = 20 * Math.log10(Math.max(1e-9, srCompCalH(f) * g));
+    const respDb = 20 * Math.log10(Math.max(1e-9, srCompCalH(f, t) * g));
     if (f3 === 0 && f > 0 && respDb <= -3 && prevDb > -3) {
       f3 = prevF + (f - prevF) * (-3 - prevDb) / (respDb - prevDb); // linear interp
     }
     prevDb = respDb; prevF = f;
   }
-  return { peakBoostDb: 20 * Math.log10(peak), recoveredF3: f3, fbw: o.fbw, measF3: SRCOMP_MEAS_F3_HZ };
+  return { peakBoostDb: 20 * Math.log10(peak), recoveredF3: f3, fbw: o.fbw, measF3: srCompMeasF3(t) };
 }
 
-// srCompAuto(bitsGained, rawNyqHz, spend): choose the compensation to spend the
-// stack's MEASURED noise reduction as high-frequency boost. The boost G(f)
-// amplifies the stack noise at f by G(f); the stack is quieter than one raw
-// frame by 2^bitsGained, so the largest boost that keeps the compensated trace
-// no noisier than a single acquisition is 2^bitsGained (= bitsGained·6.02 dB).
-// We spend a fraction `spend` of that budget and pick the HIGHEST recovered
-// bandwidth whose peak boost fits — so a longer stack (more bits) automatically
-// recovers a higher −3 dB. Ceilings: 0.8·raw ADC Nyquist (no real signal beyond
-// Nyquist) and 200 MHz (the end of the measured calibration table).
+// srCompAuto(bitsGained, rawNyqHz, spend, table): choose the compensation to
+// spend the stack's MEASURED noise reduction as high-frequency boost. The boost
+// G(f) amplifies the stack noise at f by G(f); the stack is quieter than one
+// raw frame by 2^bitsGained, so the largest boost that keeps the compensated
+// trace no noisier than a single acquisition is 2^bitsGained (= bitsGained·6.02
+// dB). We spend a fraction `spend` of that budget and pick the HIGHEST
+// recovered bandwidth whose peak boost fits — so a longer stack (more bits)
+// automatically recovers a higher −3 dB. Ceilings: 0.8·raw ADC Nyquist (no real
+// signal beyond Nyquist) and the end of the measured table (so auto never
+// targets the extrapolated tail). Attaches `table` to the returned opts object.
 // TRLC-LINKS: REQ-DSO-142
-function srCompAuto(bitsGained, rawNyqHz, spend) {
+function srCompAuto(bitsGained, rawNyqHz, spend, table) {
+  const t = srCompTable(table);
   const s = spend > 0 ? spend : 0.8;
   const budgetDb = Math.max(4, (bitsGained || 0) * 6.0206 * s);
   const budgetLin = Math.pow(10, budgetDb / 20);
   const eps = Math.min(0.12, 0.5 / budgetLin); // Wiener floor admits up to `budgetLin` boost
   const gmax = budgetLin * 1.25;               // hard cap just above the budget
   const order = 3;
-  // Ceiling = min(200 MHz, 0.8·raw Nyquist): 200 MHz is the end of the measured
-  // table, so auto never targets the extrapolated tail beyond 200 MHz and never
-  // pushes past 0.8·Nyquist. The endpoint detrend in srCompensate prevents wrap
-  // ringing on gated steps even at high boost.
-  const ceil = Math.min(200e6, 0.8 * (rawNyqHz > 0 ? rawNyqHz : 250e6));
+  // Ceiling = min(table end, 0.8·raw Nyquist): auto never targets the
+  // extrapolated tail beyond the measured table and never pushes past
+  // 0.8·Nyquist. The endpoint detrend in srCompensate prevents wrap ringing on
+  // gated steps even at high boost.
+  const tabEnd = t ? (t.h.length - 1) * t.df : 200e6;
+  const ceil = Math.min(tabEnd, 0.8 * (rawNyqHz > 0 ? rawNyqHz : 250e6));
   const floor = Math.min(40e6, ceil); // a slow record ends below 40 MHz
   // TRLC-LINKS: REQ-DSO-142
-  const peak = fbw => srCompInfo({ fbw, eps, gmax, order }).peakBoostDb;
+  const peak = fbw => srCompInfo({ fbw, eps, gmax, order }, t).peakBoostDb;
   // TRLC-LINKS: REQ-DSO-142
-  const mk = fbw => ({ fbw, eps, gmax, order, budgetDb, bitsGained: bitsGained || 0, auto: true });
+  const mk = fbw => ({ fbw, eps, gmax, order, budgetDb, bitsGained: bitsGained || 0, auto: true, table: t });
   if (peak(floor) >= budgetDb) return mk(floor);
   if (peak(ceil) <= budgetDb) return mk(ceil);
   let lo = floor, hi = ceil;
@@ -189,17 +241,20 @@ function srCompResample(src, M, Ndst) {
   return dst;
 }
 
-// srCompensate(mean, dtFine, opts): de-embed a code-space fine-grid stack.
+// srCompensate(mean, dtFine, opts, table): de-embed a code-space fine-grid
+// stack using table (passed as 4th argument or opts.table).
 //   mean   : Float32Array (code space), −1 = unfilled (gap) sentinel.
 //   dtFine : seconds per fine bin (sampleS / K).
 // Returns { comp: Float32Array (same length; gaps preserved as −1, filled
 //           samples floored at 0), peakBoostDb, recoveredF3, fbw, measF3 }.
+// When no valid table is supplied, returns mean untouched (uncompensated).
 // TRLC-LINKS: REQ-DSO-142
-function srCompensate(mean, dtFine, opts) {
+function srCompensate(mean, dtFine, opts, table) {
   const o = Object.assign({}, SRCOMP_DEFAULT, opts || {});
+  const t = srCompTable(table || o.table);
   const M = mean.length;
-  const info = srCompInfo(o);
-  if (!(dtFine > 0) || M < 8) return Object.assign({ comp: mean }, info);
+  const info = srCompInfo(o, t);
+  if (!t || !(dtFine > 0) || M < 8) return Object.assign({ comp: mean }, info);
 
   // 1. Fill −1 gaps by circular linear interpolation into a work buffer.
   const x = new Float64Array(M);
@@ -242,7 +297,7 @@ function srCompensate(mean, dtFine, opts) {
   srCompFFT(re, im, false);
   const T = M * dtFine;
   for (let k = 0; k <= (N >> 1); k++) {
-    const g = k === 0 ? 1 : srCompGain(k / T, o);
+    const g = k === 0 ? 1 : srCompGain(k / T, o, t);
     re[k] *= g; im[k] *= g;
     const kk = (N - k) % N;
     if (kk !== k) { re[kk] *= g; im[kk] *= g; }
@@ -260,7 +315,8 @@ function srCompensate(mean, dtFine, opts) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    srCompensate, srCompGain, srCompCalH, srCompTargetH, srCompInfo, srCompAuto, srCompFFT, srCompResample,
-    SRCOMP_HCAL, SRCOMP_DF, SRCOMP_DEFAULT, SRCOMP_MEAS_F3_HZ,
+    srCompensate, srCompGain, srCompCalH, srCompMeasF3, srCompTable, srCompTargetH,
+    srCompInfo, srCompAuto, srCompFFT, srCompResample,
+    SRCOMP_EXAMPLE, SRCOMP_FCA, SRCOMP_FCB, SRCOMP_DEFAULT,
   };
 }

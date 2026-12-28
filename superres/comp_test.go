@@ -9,74 +9,123 @@ import (
 
 // Node-free sanity for the compensation port (the cross-engine truth lives in
 // comp_jsparity_test.go): the curve's anchor points, the auto sizing's caps,
-// and Compensate's contract (gap preservation, DC preservation, in-band
-// restoration, and the return-input-unchanged gates).
+// custom tables, missing-table no-op, and Compensate's contract (gap
+// preservation, DC preservation, in-band restoration, and the
+// return-input-unchanged gates).
 // TRLC-LINKS: REQ-DSO-142
 func TestCompCurveBasics(t *testing.T) {
-	if h := CompCalH(0); h != 1 {
+	tab := compExampleTable
+	if h := CompCalH(0, tab); h != 1 {
 		t.Errorf("CalH(0) = %g, want 1", h)
 	}
-	if h := CompCalH(52e6); h < 1.45 || h > 1.55 { // +3.5 dB probe ground-lead peak
+	if h := CompCalH(52e6, tab); h < 1.45 || h > 1.55 { // +3.5 dB probe ground-lead peak
 		t.Errorf("CalH(52 MHz) = %g, want ≈ 1.50", h)
 	}
-	if h := CompCalH(72.8e6); h > 0.73 || h < 0.68 { // ≈ −3 dB first crossing
+	if h := CompCalH(72.8e6, tab); h > 0.73 || h < 0.68 { // ≈ −3 dB first crossing
 		t.Errorf("CalH(72.8 MHz) = %g, want ≈ 0.707", h)
 	}
-	if h := CompCalH(84e6); h < 0.45 || h > 0.50 { // −6.5 dB dip
+	if h := CompCalH(84e6, tab); h < 0.45 || h > 0.50 { // −6.5 dB dip
 		t.Errorf("CalH(84 MHz) = %g, want ≈ 0.475", h)
 	}
-	if h := CompCalH(1e9); h < 1e-4-1e-12 {
+	if h := CompCalH(1e9, tab); h < 1e-4-1e-12 {
 		t.Errorf("CalH tail floor broken: %g", h)
 	}
 	o := CompOpts{} // defaults: fbw 150e6, order 3, eps 0.06, gmax 6
 	for f := 0.0; f <= 400e6; f += 1e6 {
-		if g := CompGain(f, o); g > 6+1e-12 {
+		if g := CompGain(f, o, tab); g > 6+1e-12 {
 			t.Fatalf("gain %g at %g Hz exceeds gmax", g, f)
 		}
 	}
 	// Gain must be allowed below 1 where |H| > 1 (52 MHz resonance peak).
-	if g := CompGain(52e6, o); g >= 1 || g <= 0.5 {
+	if g := CompGain(52e6, o, tab); g >= 1 || g <= 0.5 {
 		t.Errorf("CompGain(52 MHz) = %g, want in (0.5, 1)", g)
 	}
 	// Hc*G within 1 dB of target from 4 MHz to 0.7*fbw for fbw 100e6 and 150e6.
 	for _, fbw := range []float64{100e6, 150e6} {
 		opt := CompOpts{Fbw: fbw}
 		for f := 4e6; f <= 0.7*fbw; f += 0.5e6 {
-			hg := CompCalH(f) * CompGain(f, opt)
+			hg := CompCalH(f, tab) * CompGain(f, opt, tab)
 			ht := CompTargetH(f, fbw, 3)
 			if errDb := math.Abs(20 * math.Log10(hg/ht)); errDb >= 1.0 {
 				t.Errorf("fbw=%g f=%g: |Hc*G/Ht| err = %.3f dB, want < 1 dB", fbw, f, errDb)
 			}
 		}
 	}
-	info := CompFigures(o)
+	info := CompFigures(o, tab)
+	if info.MeasF3 != 72.8e6 {
+		t.Errorf("MeasF3 = %g, want 72.8e6", info.MeasF3)
+	}
 	if info.RecoveredF3 < 125e6 || info.RecoveredF3 > 140e6 {
 		t.Errorf("default recovered −3 dB %g Hz, want ~132.7 MHz", info.RecoveredF3)
 	}
 	if info.PeakBoostDb < 5 || info.PeakBoostDb > 8 {
 		t.Errorf("default peak boost %g dB, want ~6.1 dB", info.PeakBoostDb)
 	}
-	info200 := CompFigures(CompOpts{Fbw: 200e6})
+	info200 := CompFigures(CompOpts{Fbw: 200e6}, tab)
 	if info200.RecoveredF3 < 160e6 || info200.RecoveredF3 > 180e6 {
 		t.Errorf("200 MHz recovered −3 dB %g Hz, want ~170.2 MHz", info200.RecoveredF3)
 	}
 	if info200.PeakBoostDb < 10 || info200.PeakBoostDb > 12.5 {
 		t.Errorf("200 MHz peak boost %g dB, want ~11.1 dB", info200.PeakBoostDb)
 	}
-	if info80 := CompFigures(CompOpts{Fbw: 80e6}); info80.PeakBoostDb < 0 || info80.PeakBoostDb > 0.5 {
+	if info80 := CompFigures(CompOpts{Fbw: 80e6}, tab); info80.PeakBoostDb < 0 || info80.PeakBoostDb > 0.5 {
 		t.Errorf("80 MHz peak boost %g dB, want 0 dB (cut-only)", info80.PeakBoostDb)
+	}
+}
+
+// TestCompCustomAndEmptyTable checks a shorter custom table (tail matched at
+// its end, computed F3, auto capped at table end) and an empty table (no-op).
+// TRLC-LINKS: REQ-DSO-142
+func TestCompCustomAndEmptyTable(t *testing.T) {
+	// Single-pole 40 MHz response on a 5 MHz grid up to 100 MHz (21 points),
+	// without F3 set so compMeasF3 derives it from H.
+	h := make([]float64, 21)
+	for i := range h {
+		f := float64(i) * 5e6
+		h[i] = 1 / math.Hypot(1, f/40e6)
+	}
+	custom := CompTable{Df: 5e6, H: h}
+	if got := CompCalH(100e6, custom); math.Abs(got-h[20]) > 1e-12 {
+		t.Errorf("CalH at table end = %g, want %g", got, h[20])
+	}
+	if got := CompCalH(150e6, custom); got >= h[20] || got <= 1e-4 {
+		t.Errorf("CalH in tail = %g, want decay below %g", got, h[20])
+	}
+	info := CompFigures(CompOpts{Fbw: 80e6}, custom)
+	if math.Abs(info.MeasF3-40e6) > 1e6 {
+		t.Errorf("derived MeasF3 = %g Hz, want ~40 MHz", info.MeasF3)
+	}
+	// Auto ceiling must stop at the 100 MHz end of custom, not 200 MHz.
+	if o := CompAuto(10, 500e6, 0.9, custom); o.Fbw > 100e6+1 {
+		t.Errorf("auto fbw = %g Hz, exceeds 100 MHz table end", o.Fbw)
+	}
+	// Missing/empty table must be a no-op (never falls back to compExampleTable).
+	var empty CompTable
+	if got := CompCalH(52e6, empty); got != 1 {
+		t.Errorf("CompCalH on empty table = %g, want 1", got)
+	}
+	if got := CompGain(52e6, CompOpts{}, empty); got != 1 {
+		t.Errorf("CompGain on empty table = %g, want 1", got)
+	}
+	if fig := CompFigures(CompOpts{}, empty); fig != (CompInfo{}) {
+		t.Errorf("CompFigures on empty table = %+v, want zeros", fig)
+	}
+	sig := []float32{100, 120, 140, 160, 180, 160, 140, 120, 100, 120, 140, 160, 180, 160, 140, 120}
+	if got := Compensate(sig, 1e-9, CompOpts{}, empty); &got[0] != &sig[0] {
+		t.Error("Compensate on empty table should return input unchanged")
 	}
 }
 
 // TRLC-LINKS: REQ-DSO-142
 func TestCompAutoCaps(t *testing.T) {
+	tab := compExampleTable
 	// More bits → monotonically higher RECOVERED −3 dB (fbw itself saturates at
 	// the 200 MHz end of the measured table; the shrinking eps keeps buying
 	// bandwidth).
 	prev := 0.0
 	for _, bits := range []float64{1.0, 1.5, 2.3, 3.3, 5} {
-		o := CompAuto(bits, 250e6, 0.8)
-		info := CompFigures(o)
+		o := CompAuto(bits, 250e6, 0.8, tab)
+		info := CompFigures(o, tab)
 		if info.RecoveredF3 <= prev {
 			t.Errorf("auto recovered −3 dB not monotone: bits=%g f3=%g (prev %g)", bits, info.RecoveredF3, prev)
 		}
@@ -86,31 +135,32 @@ func TestCompAutoCaps(t *testing.T) {
 		prev = info.RecoveredF3
 	}
 	// The raw-Nyquist ceiling: a 62.5 MHz Nyquist caps fbw at 50 MHz.
-	if o := CompAuto(7, 62.5e6, 0.8); o.Fbw > 0.8*62.5e6+1 {
+	if o := CompAuto(7, 62.5e6, 0.8, tab); o.Fbw > 0.8*62.5e6+1 {
 		t.Errorf("fbw %g exceeds the 0.8·Nyquist cap", o.Fbw)
 	}
 	// The 200 MHz measured-table ceiling at 1 GS/s (500 MHz Nyquist).
-	if o := CompAuto(7, 500e6, 0.8); o.Fbw > 200e6+1 {
+	if o := CompAuto(7, 500e6, 0.8, tab); o.Fbw > 200e6+1 {
 		t.Errorf("fbw %g exceeds the 200 MHz table cap", o.Fbw)
 	}
 	// The 40 MHz floor (when ceil >= 40 MHz).
-	if o := CompAuto(0.1, 250e6, 0.8); o.Fbw < 40e6-1 {
+	if o := CompAuto(0.1, 250e6, 0.8, tab); o.Fbw < 40e6-1 {
 		t.Errorf("fbw %g under the 40 MHz floor", o.Fbw)
 	}
 	// Slow record whose 0.8·Nyquist lies below 40 MHz.
-	if o := CompAuto(0, 10e6, 0.8); o.Fbw > 8e6+1 || CompFigures(o).PeakBoostDb < 0 {
-		t.Errorf("slow-record auto fbw=%g peak=%g", o.Fbw, CompFigures(o).PeakBoostDb)
+	if o := CompAuto(0, 10e6, 0.8, tab); o.Fbw > 8e6+1 || CompFigures(o, tab).PeakBoostDb < 0 {
+		t.Errorf("slow-record auto fbw=%g peak=%g", o.Fbw, CompFigures(o, tab).PeakBoostDb)
 	}
 }
 
 // TRLC-LINKS: REQ-DSO-142
 func TestCompensateContract(t *testing.T) {
+	tab := compExampleTable
 	const m = 512
 	// 84 MHz tone (4 exact cycles across 512 bins) attenuated by the −6.5 dB dip
 	// (CalH ≈ 0.48), riding a DC offset, with a gap band.
 	const fDip = 84e6
 	dt := 4 / (fDip * float64(m))
-	att := CompCalH(fDip)
+	att := CompCalH(fDip, tab)
 	mean := make([]float32, m)
 	for i := range mean {
 		mean[i] = float32(128 + 60*att*math.Sin(2*math.Pi*fDip*float64(i)*dt))
@@ -118,7 +168,7 @@ func TestCompensateContract(t *testing.T) {
 	for i := 200; i < 230; i++ {
 		mean[i] = -1
 	}
-	comp := Compensate(mean, dt, CompOpts{})
+	comp := Compensate(mean, dt, CompOpts{}, tab)
 	if len(comp) != m {
 		t.Fatalf("length changed: %d", len(comp))
 	}
@@ -142,9 +192,9 @@ func TestCompensateContract(t *testing.T) {
 	dtP := 4 / (fPeak * float64(m))
 	peaked := make([]float32, m)
 	for i := range peaked {
-		peaked[i] = float32(128 + 60*CompCalH(fPeak)*math.Sin(2*math.Pi*fPeak*float64(i)*dtP))
+		peaked[i] = float32(128 + 60*CompCalH(fPeak, tab)*math.Sin(2*math.Pi*fPeak*float64(i)*dtP))
 	}
-	if got := amp(Compensate(peaked, dtP, CompOpts{})); got < 0.9*60 || got > 1.1*60 {
+	if got := amp(Compensate(peaked, dtP, CompOpts{}, tab)); got < 0.9*60 || got > 1.1*60 {
 		t.Errorf("52 MHz peaked tone amplitude after comp = %.1f codes, want ≈ 60", got)
 	}
 	// Gap pattern preserved exactly.
@@ -162,7 +212,7 @@ func TestCompensateContract(t *testing.T) {
 	for i := 60; i < 80; i++ {
 		flat[i] = -1
 	}
-	fc := Compensate(flat, dt, CompOpts{})
+	fc := Compensate(flat, dt, CompOpts{}, tab)
 	for i, v := range fc {
 		if flat[i] < 0 {
 			continue
@@ -174,20 +224,21 @@ func TestCompensateContract(t *testing.T) {
 
 	// The unchanged gates return the input slice itself.
 	short := []float32{1, 2, 3}
-	if got := Compensate(short, dt, CompOpts{}); &got[0] != &short[0] {
+	if got := Compensate(short, dt, CompOpts{}, tab); &got[0] != &short[0] {
 		t.Error("short input should be returned unchanged")
 	}
-	if got := Compensate(mean, 0, CompOpts{}); &got[0] != &mean[0] {
+	if got := Compensate(mean, 0, CompOpts{}, tab); &got[0] != &mean[0] {
 		t.Error("dt=0 input should be returned unchanged")
 	}
 }
 
 // TestCompSquare10MHz passes an ideal 10 MHz square (odd harmonics up to the
-// 500 MHz 1 GS/s Nyquist) through the measured table's magnitude response and
+// 500 MHz 1 GS/s Nyquist) through the example table's magnitude response and
 // compensates at fbw=150 MHz: peak-to-peak must stay within 10% of the ideal
 // square's and overshoot no worse than uncompensated plus 10% of the step.
 // TRLC-LINKS: REQ-DSO-142
 func TestCompSquare10MHz(t *testing.T) {
+	tab := compExampleTable
 	const (
 		m    = 4096
 		cyc  = 8
@@ -209,12 +260,12 @@ func TestCompSquare10MHz(t *testing.T) {
 			a := (4 * amp / math.Pi) / float64(h)
 			s := math.Sin(float64(h) * ph)
 			vi += a * s
-			vu += a * CompCalH(float64(h)*f0) * s
+			vu += a * CompCalH(float64(h)*f0, tab) * s
 		}
 		ideal[i] = float32(vi)
 		uncomp[i] = float32(vu)
 	}
-	comp := Compensate(uncomp, dt, CompOpts{Fbw: 150e6})
+	comp := Compensate(uncomp, dt, CompOpts{Fbw: 150e6}, tab)
 	stats := func(a []float32) (pp, ov float64) {
 		mn, mx := math.Inf(1), math.Inf(-1)
 		for _, v := range a {

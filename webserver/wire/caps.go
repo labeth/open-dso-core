@@ -88,9 +88,23 @@ type CapsVertical struct {
 	BWLimits     []string     `json:"bw_limits,omitempty"`
 	Impedances   []string     `json:"impedances,omitempty"`
 	OffsetRangeV [][3]float64 `json:"offset_range_v,omitempty"`
-	// ChainF3Hz is where the input chain was MEASURED 3 dB down, on this kind
-	// of scope: 0 when it was not, and then no page compensates for it.
+	// ChainF3Hz is the lowest measured -3 dB frequency of the channels in
+	// Chain, 0/omitted when none is measured.
 	ChainF3Hz float64 `json:"chain_f3_hz,omitempty"`
+	// Chain is each measured channel's magnitude response (front end and
+	// probe together), omitted when empty.
+	Chain []ChainResponse `json:"chain,omitempty"`
+}
+
+// ChainResponse is one channel's measured magnitude response (front end and
+// probe together) on a uniform frequency grid from 0 Hz in DfHz steps: H[0]
+// is 1 at DC and H[k] is |H(k·DfHz)| relative to the fundamental.
+type ChainResponse struct {
+	Ch    int       `json:"ch"` // 1 or 2
+	Probe float64   `json:"probe"`
+	DfHz  float64   `json:"df_hz"`
+	H     []float64 `json:"h"`
+	F3Hz  float64   `json:"f3_hz"`
 }
 
 // CapsTrigger is what the trigger can be set to.

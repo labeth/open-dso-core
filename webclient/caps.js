@@ -200,6 +200,25 @@ async function capsFollow() {
   capsApply();
 }
 
+// capsReload fetches /api/caps now and applies it (for example after a user
+// calibration updates a channel's measured probe response).
+// TRLC-LINKS: REQ-DSO-204
+async function capsReload() {
+  if (capsBusy) { capsGenSeen = undefined; return false; }
+  capsBusy = true;
+  let got = null;
+  try {
+    const r = await fetch("/api/caps", within(STATUS_WAIT_MS));
+    if (r.ok) got = await r.json();
+  } catch (e) { /* the next status poll tries again */ } finally { capsBusy = false; }
+  if (!got) { capsGenSeen = undefined; return false; }
+  caps = capsNormalize(got);
+  capsServed = true;
+  capsGenSeen = got.caps_gen !== undefined ? got.caps_gen : (st && st.caps_gen);
+  capsApply();
+  return true;
+}
+
 // CAPS_HOOKS are the page parts that follow the caps' channels themselves
 // (math's operands, X-Y's pair, All settings, SOUND…): each is called after
 // the channel controls are made or removed.

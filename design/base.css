@@ -549,6 +549,7 @@ table.ejt td.bnd { color: var(--pend); }
 .ejbig-inner .subtle { text-align: center; }
 
 /* MEASURE / COMPARE bits */
+#srMeasStat { white-space: pre-line; }
 .meter { font: 600 12px/1.5 var(--mono); color: var(--fg); }
 .gallery { display: flex; flex-wrap: wrap; gap: 4px; }
 .gallery button, #zmZoneList button { height: 22px; font-size: 11px; padding: 0 6px; }

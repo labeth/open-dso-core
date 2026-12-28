@@ -371,12 +371,12 @@ function drawFFT() {
   }
   fftSayNone(ctx);
   // Physics markers on a superres stack: the fine grid extends the axis K×
-  // past the RAW Nyquist (no real signal beyond it), and the MEASURED analog
-  // rolloff (chain −3 dB ≈ 72.8 MHz on this bench — see superres_comp.js) bounds
-  // trustworthy amplitude. With BW compensation on, the recovered −3 dB is
-  // marked too, so the extended axis + boost can't mislead.
+  // past the RAW Nyquist (no real signal beyond it), and the aligned channel's
+  // MEASURED analog rolloff (from caps.vertical.chain) bounds trustworthy
+  // amplitude. With BW compensation on, the recovered −3 dB is marked too, so
+  // the extended axis + boost can't mislead.
   if (sr.showing && sr.st && sr.st.sampleS > 0) {
-    const measF3 = srChainF3(); // 0: not measured on this scope
+    const measF3 = srChainF3(sr.lanes[sr.st.align]); // 0: not measured on this channel
     const marks = [
       { f: 1 / (2 * sr.st.sampleS), label: "raw Nyquist — no real content beyond", col: hexA(ink("dec-bad"), .8) },
       ...(measF3 ? [{ f: measF3, label: "chain −3 dB (measured analog rolloff)", col: hexA(ink("dec-warn"), .7) }] : []),

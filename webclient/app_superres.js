@@ -97,7 +97,7 @@ function srCpls() { return sr.lanes.map((n) => (typeof st !== "undefined" && st 
 // srShows puts a view frame's two stacks on it as their channels show them
 // (coupled; the page draws a channel's invert), and what the scope is asked to
 // measure of them: raw the stacks as they were read, comp whether shown is
-// compensated.
+// compensated (a boolean, or one boolean per lane).
 // TRLC-LINKS: REQ-DSO-019, REQ-DSO-096
 function srShows(f, raw, shown, cpl, dt, rail, comp, lanes = sr.lanes) {
   f.sr = [];
@@ -105,7 +105,8 @@ function srShows(f, raw, shown, cpl, dt, rail, comp, lanes = sr.lanes) {
     const n = k + 1, c = cpl[k] || 0;
     f["m" + n] = null;
     if (!codes) return;
-    f.sr.push({ n: lanes[k], codes, vpc: f["vpc" + n], off: f["off" + n + "_v"], cpl: c, dt, rail, cut: comp ? srCut(raw[k], rail) : 0, comp });
+    const isComp = Array.isArray(comp) ? !!comp[k] : !!comp;
+    f.sr.push({ n: lanes[k], codes, vpc: f["vpc" + n], off: f["off" + n + "_v"], cpl: c, dt, rail, cut: isComp ? srCut(raw[k], rail) : 0, comp: isComp });
     f["c" + n] = srCouple(codes, c);
     f["clip" + n] = srCut(raw[k], rail) > 0;
     if (c) f["off" + n + "_v"] = 0;
@@ -602,6 +603,96 @@ function srNum(id) { return numTyped(id, SR_NUMS[id][0], undefined, SR_NUMS[id][
 // TRLC-LINKS: REQ-DSO-019, REQ-DSO-301
 for (const id in SR_NUMS) $(id).onchange = () => { srNum(id); };
 
+// srChainList returns the valid per-channel magnitude response entries
+// published by GET /api/caps (vertical.chain), or [] when none is measured.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srChainList() {
+  const list = caps && caps.vertical && caps.vertical.chain;
+  if (!Array.isArray(list)) return [];
+  return list.filter((e) => e && e.ch >= 1 && e.df_hz > 0 && Array.isArray(e.h) && e.h.length >= 2);
+}
+
+// srChainTable returns channel ch's (1-based) compensation table {ch, probe,
+// df, h, f3} from capabilities, or null when that channel has not been
+// measured. Never falls back to any built-in example table.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srChainTable(ch) {
+  const e = srChainList().find((x) => x.ch === ch);
+  return e ? { ch: e.ch, probe: e.probe || 0, df: e.df_hz, h: e.h, f3: e.f3_hz || 0 } : null;
+}
+
+// srHasChain reports whether at least one channel has a measured response table.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srHasChain() { return srChainList().length > 0; }
+
+// srChainF3 is the measured −3 dB frequency of channel ch (1-based), or the
+// lowest across measured channels when ch is omitted; 0 when unmeasured.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srChainF3(ch) {
+  if (ch) {
+    const t = srChainTable(ch);
+    return t ? (t.f3 || (typeof srCompMeasF3 === "function" ? srCompMeasF3(t) : 0)) : 0;
+  }
+  if (!srHasChain()) return 0;
+  const v = caps && caps.vertical && caps.vertical.chain_f3_hz;
+  if (v > 0) return v;
+  const f3s = srChainList().map((e) => e.f3_hz || (typeof srCompMeasF3 === "function" ? srCompMeasF3(e) : 0)).filter((x) => x > 0);
+  return f3s.length ? Math.min(...f3s) : 0;
+}
+
+// srAlignChan is the 1-based physical channel currently aligned on (the active
+// stack's align channel when viewing, else the panel selection / trigger source).
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srAlignChan() {
+  if (sr.showing) {
+    if (sr.fpgaView && sr.fpga) return sr.fpga.align === 1 ? 2 : 1;
+    if (sr.ets && sr.etsSt) return sr.lanes[sr.etsSt.align];
+    if (sr.st) return sr.lanes[sr.st.align];
+  }
+  const sel = +($("srCh") && $("srCh").value) || 0;
+  return sel || (typeof trigChan === "function" ? trigChan() : 1);
+}
+
+// srCompTraces compensates each lane's trace with its own channel's table from
+// capabilities (C1 with channel 1's table, C2 with channel 2's); any lane
+// whose channel has no table is left uncompensated. Sets sr.compInfo to the
+// aligned channel's figures (or {ch, missing: true} when unmeasured) and
+// returns { traces: [t0, t1], comp: [bool, bool] }.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srCompTraces(traces, lanes, alignIdx, dt, bitsGained, rawNyq) {
+  sr.compInfo = null;
+  if (!sr.comp || typeof srCompensate !== "function" || !(dt > 0)) {
+    return { traces: traces.slice(), comp: [false, false] };
+  }
+  const out = traces.slice(), comp = [false, false], infos = [null, null];
+  for (let k = 0; k < traces.length; k++) {
+    const ch = lanes[k], tab = srChainTable(ch);
+    if (!traces[k] || !tab) continue;
+    const opts = sr.compFbw === "auto"
+      ? srCompAuto(bitsGained, rawNyq, sr.compSpend, tab)
+      : { fbw: +sr.compFbw, table: tab };
+    const r = srCompensate(traces[k], dt, opts, tab);
+    out[k] = r.comp;
+    comp[k] = true;
+    infos[k] = Object.assign({}, r, { ch, auto: !!opts.auto, budgetDb: opts.budgetDb, bitsGained: opts.bitsGained });
+  }
+  const alignCh = lanes[alignIdx];
+  if (infos[alignIdx]) {
+    sr.compInfo = infos[alignIdx];
+  } else {
+    const alignTab = srChainTable(alignCh);
+    if (alignTab) {
+      const opts = sr.compFbw === "auto"
+        ? srCompAuto(bitsGained, rawNyq, sr.compSpend, alignTab)
+        : { fbw: +sr.compFbw, table: alignTab };
+      sr.compInfo = Object.assign({}, srCompInfo(opts, alignTab), { ch: alignCh, auto: !!opts.auto, budgetDb: opts.budgetDb, bitsGained: opts.bitsGained });
+    } else {
+      sr.compInfo = { ch: alignCh, missing: true };
+    }
+  }
+  return { traces: out, comp };
+}
+
 // Build the synthetic review frame from the current stack into the global
 // `frame`, optionally analog-falloff compensated. Factored out so the BW-comp
 // toggle can re-render the already-showing view in place.
@@ -618,23 +709,13 @@ function srMakeViewFrame() {
   let c1m = sr.st.align === 0 ? res.mean : res.mean2;
   let c2m = sr.st.align === 0 ? res.mean2 : res.mean;
   const raw = [c1m, c2m];
-  // Analog-falloff compensation: de-embed the measured chain rolloff on the
-  // crunched fine grid so EVERY downstream view (Y-T/FFT/X-Y/measure) shows the
-  // recovered signal. The stack's extra ENOB is the SNR headroom the boost
-  // spends. Applied per channel; the filter figures are the same for both.
-  sr.compInfo = null;
-  if (sr.comp && typeof srCompensate === "function" && dt > 0) {
-    // auto: pick the target from the stack's MEASURED bit budget (a longer,
-    // quieter stack recovers a higher −3 dB). Fixed: force the target.
-    const rawNyq = sr.st.sampleS > 0 ? 1 / (2 * sr.st.sampleS) : 250e6;
-    const opts = sr.compFbw === "auto"
-      ? srCompAuto(res.bitsGained, rawNyq, sr.compSpend)
-      : { fbw: +sr.compFbw };
-    if (c1m) c1m = srCompensate(c1m, dt, opts).comp;
-    if (c2m) { const r = srCompensate(c2m, dt, opts); c2m = r.comp; sr.compInfo = r; }
-    if (!sr.compInfo) sr.compInfo = srCompInfo(opts);
-    sr.compInfo.auto = !!opts.auto; sr.compInfo.budgetDb = opts.budgetDb; sr.compInfo.bitsGained = opts.bitsGained;
-  }
+  // Analog-falloff compensation: de-embed each channel's measured response table
+  // from capabilities on the crunched fine grid so EVERY downstream view
+  // (Y-T/FFT/X-Y/measure) shows the recovered signal; a channel without a table
+  // is left uncompensated.
+  const rawNyq = sr.st.sampleS > 0 ? 1 / (2 * sr.st.sampleS) : 250e6;
+  const cd = srCompTraces(raw, sr.lanes, sr.st.align, dt, res.bitsGained, rawNyq);
+  [c1m, c2m] = cd.traces;
   srUpdateCompInfo();
   // A gated stack's mean spans only the gate (gridL raw samples), not the whole
   // record — size the time axis and edge anchor to the grid actually served.
@@ -656,7 +737,7 @@ function srMakeViewFrame() {
     win_frac: 1, depth: 0,
     trigd: true, interp: false, coherent: true, ptp: 0,
   };
-  srShows(frame, raw, [c1m, c2m], sr.cpl, dt, sr.st.rail, !!sr.compInfo);
+  srShows(frame, raw, [c1m, c2m], sr.cpl, dt, sr.st.rail, cd.comp);
   srRelabel(frame);
 }
 
@@ -671,15 +752,9 @@ function srMakeEtsViewFrame() {
   let c1m = r.c1 ? r.c1.mean : null;
   let c2m = r.c2 && r.c2.mean ? r.c2.mean : null;
   const raw = [c1m, c2m];
-  sr.compInfo = null;
-  if (sr.comp && typeof srCompensate === "function" && dtFine > 0) {
-    const rawNyq = 0.5 / dtFine; // fine-grid Nyquist (huge); comp cal caps itself
-    const opts = sr.compFbw === "auto" ? srCompAuto(r.bitsGained, rawNyq, sr.compSpend) : { fbw: +sr.compFbw };
-    if (c1m) c1m = srCompensate(c1m, dtFine, opts).comp;
-    if (c2m) { const cr = srCompensate(c2m, dtFine, opts); c2m = cr.comp; sr.compInfo = cr; }
-    if (!sr.compInfo) sr.compInfo = srCompInfo(opts);
-    sr.compInfo.auto = !!opts.auto; sr.compInfo.budgetDb = opts.budgetDb; sr.compInfo.bitsGained = opts.bitsGained;
-  }
+  const rawNyq = dtFine > 0 ? 0.5 / dtFine : 250e6; // fine-grid Nyquist (huge); comp cal caps itself at table end
+  const cd = srCompTraces(raw, sr.lanes, st.align, dtFine, r.bitsGained, rawNyq);
+  [c1m, c2m] = cd.traces;
   srUpdateCompInfo();
   // tile two periods so a whole cycle reads clearly
   // TRLC-LINKS: REQ-DSO-019
@@ -694,32 +769,215 @@ function srMakeEtsViewFrame() {
     edge_frac: -1, win_frac: 1, depth: 0,
     trigd: true, interp: false, coherent: true, ptp: 0,
   };
-  srShows(frame, raw, [c1t, c2t], sr.cpl, dtFine, st.rail, !!sr.compInfo);
+  srShows(frame, raw, [c1t, c2t], sr.cpl, dtFine, st.rail, cd.comp);
   srRelabel(frame);
 }
 
-// srChainF3 is where this scope's input chain was measured 3 dB down (its
-// caps), 0 when it was not: superres_comp.js's curve is of that scope's, so
-// without one there is nothing to compensate and the row goes.
-// TRLC-LINKS: REQ-DSO-019
-function srChainF3() { return (caps && caps.vertical && caps.vertical.chain_f3_hz) || 0; }
-CAPS_HOOKS.push(() => {
-  const has = srChainF3() > 0;
-  $("srComp").closest(".r").hidden = !has;
-  if (!has && sr.comp) { sr.comp = false; $("srComp").checked = false; srUpdateCompInfo(); }
-});
+// ---- probe response measurement (POST /api/usercal/response) ----
+let srMeasPollMs = 250; // progress poll cadence (ms)
+
+// srMeasStatus shows the measurement progress, result summary or refusal text.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srMeasStatus(text, warn) {
+  const el = $("srMeasStat");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = "sub" + (warn ? " warn" : "");
+  el.hidden = !text;
+}
+
+// srMeasGuideUpdate updates the one-sentence connection guide for the chosen
+// channel in the inline measurement box.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srMeasGuideUpdate() {
+  const el = $("srMeasGuide");
+  if (!el) return;
+  const ch = +($("srMeasCh") && $("srMeasCh").value) === 2 ? 2 : 1;
+  el.textContent = "Connect a fast-edged square wave of about 1 MHz (50% duty, unclipped) to " + chanName(ch) + ".";
+}
+
+// srMeasControls keeps the measurement buttons' disabled state in step with an
+// in-flight measurement and the scope's user_cal capability.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srMeasControls() {
+  const uc = caps && caps.features && caps.features.user_cal;
+  const noCal = !!(uc && uc.ok === false);
+  const busy = !!sr.measBusy;
+  for (const id of ["srCompMeasure", "srCompRemeasure"]) {
+    const b = $(id);
+    if (!b) continue;
+    if (b._title === undefined) b._title = b.title;
+    b.disabled = busy || noCal;
+    b.title = noCal ? "Unavailable: " + (uc.why || "user calibration is not available on this scope") : b._title;
+  }
+  const start = $("srMeasStart");
+  if (start) start.disabled = busy || noCal;
+  const seg = $("srMeasCh");
+  if (seg && seg.querySelectorAll) for (const b of seg.querySelectorAll("button")) b.disabled = busy || noCal;
+}
+
+// srMeasOpen opens the inline channel chooser and connection guide.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srMeasOpen(opener) {
+  if (sr.measBusy) return;
+  sr.measOpener = opener || null;
+  if (typeof revealControl === "function" && $("srMeasBox")) revealControl($("srMeasBox"));
+  const pref = srAlignChan();
+  if ($("srMeasCh")) $("srMeasCh").value = pref === 2 ? "2" : "1";
+  srMeasGuideUpdate();
+  srMeasControls();
+  if ($("srMeasBox")) $("srMeasBox").hidden = false;
+  if ($("srMeasStart")) try { $("srMeasStart").focus({ preventScroll: true }); } catch (e) { /* hidden */ }
+}
+
+// srMeasClose cancels an in-flight measurement or hides the prompt.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srMeasClose(refocus) {
+  if (sr.measBusy && sr.measAbort) {
+    sr.measAbort.abort();
+    return;
+  }
+  if ($("srMeasBox")) $("srMeasBox").hidden = true;
+  const back = sr.measOpener;
+  sr.measOpener = null;
+  if (refocus && back && back.isConnected && !back.hidden && back.getClientRects && back.getClientRects().length) {
+    try { back.focus({ preventScroll: true }); } catch (e) { /* hidden */ }
+  }
+}
+
+// srMeasRun POSTs /api/usercal/response for the chosen channel, follows
+// /api/usercal/progress until it ends, shows the result text or refusal
+// reason, and re-fetches /api/caps on success.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+async function srMeasRun() {
+  if (sr.measBusy) return;
+  const ch = +($("srMeasCh") && $("srMeasCh").value) === 2 ? 2 : 1;
+  const abort = new AbortController();
+  sr.measBusy = true;
+  sr.measAbort = abort;
+  srMeasControls();
+  srMeasStatus("Measuring " + chanName(ch) + " probe response…");
+  let postDone = false, sawRunning = false, endedProgress = null, sleepT = 0, wake = null;
+  // TRLC-LINKS: REQ-DSO-019
+  const waitTick = () => new Promise((res) => {
+    wake = res;
+    sleepT = setTimeout(() => { wake = null; res(); }, srMeasPollMs);
+  });
+  // TRLC-LINKS: REQ-DSO-019
+  const stopPoll = () => {
+    postDone = true;
+    clearTimeout(sleepT);
+    if (wake) { const w = wake; wake = null; w(); }
+  };
+  // TRLC-LINKS: REQ-DSO-019
+  const readProg = async () => {
+    try {
+      const pr = await ask("/api/usercal/progress", {}, STATUS_WAIT_MS);
+      if (!pr.ok) return null;
+      return await pr.json().catch(() => null);
+    } catch (e) { return null; }
+  };
+  const pollP = (async () => {
+    while (!postDone && !abort.signal.aborted) {
+      await waitTick();
+      if (postDone || abort.signal.aborted) break;
+      const p = await readProg();
+      if (!p || postDone || abort.signal.aborted) continue;
+      if (p.running) {
+        sawRunning = true;
+        if (p.text) srMeasStatus(scopeText(p.text));
+      } else if (sawRunning) {
+        endedProgress = p;
+        if (p.text) srMeasStatus(scopeText(p.text));
+        break;
+      }
+    }
+  })();
+  try {
+    const r = await ask("/api/usercal/response?ch=" + ch, { method: "POST", signal: abort.signal }, ASK_FILE_MS);
+    stopPoll();
+    await pollP;
+    const j = await r.json().catch(() => null);
+    if (!r.ok) {
+      const why = (j && (j.error || j.err)) || (r.status === 404 ? "probe response measurement is not available on this scope" : "the scope answered HTTP " + r.status);
+      srMeasStatus("Response measurement refused: " + scopeText(why), true);
+      return;
+    }
+    // Follow /api/usercal/progress until running is false (immediate on the
+    // synchronous device handler, and also covers an asynchronous server).
+    while (!endedProgress && !abort.signal.aborted) {
+      const p = await readProg();
+      if (!p) break;
+      if (!p.running) { endedProgress = p; break; }
+      if (p.text) srMeasStatus(scopeText(p.text));
+      await waitTick();
+    }
+    const summary = (j && j.summary) || (endedProgress && endedProgress.text) || ("Response calibration done: " + chanName(ch));
+    srMeasStatus(scopeText(summary));
+    if ($("srMeasBox")) $("srMeasBox").hidden = true;
+    if (typeof capsReload === "function") await capsReload();
+    if (typeof kickStatus === "function") kickStatus();
+  } catch (e) {
+    stopPoll();
+    await pollP;
+    if (abort.signal.aborted) {
+      if ($("srMeasBox")) $("srMeasBox").hidden = true;
+      srMeasStatus("Response measurement cancelled.");
+    } else {
+      srMeasStatus("Response measurement failed: " + (e && e.message || e), true);
+    }
+  } finally {
+    stopPoll();
+    sr.measBusy = false;
+    sr.measAbort = null;
+    srMeasControls();
+  }
+}
+
+// srApplyChainCaps keeps the BW-comp row and the "not measured" hint in step
+// with caps.vertical.chain: without any channel table the row is hidden and
+// compensation is off; once tables arrive, the row shows (and an active
+// compensated stack view re-renders with the new tables).
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+function srApplyChainCaps() {
+  const has = srHasChain();
+  if ($("srCompRow")) $("srCompRow").hidden = !has;
+  if ($("srCompHint")) $("srCompHint").hidden = has;
+  if ($("srComp")) $("srComp").disabled = !has;
+  if ($("srCompBw")) $("srCompBw").disabled = !has;
+  if (!has && sr.comp) { sr.comp = false; if ($("srComp")) $("srComp").checked = false; }
+  srMeasControls();
+  if (has && sr.showing && sr.comp) { srMakeViewFrame(); computeDecode(); redraw(); updateMeas(); updateCursors(); }
+  else srUpdateCompInfo();
+}
+CAPS_HOOKS.push(srApplyChainCaps);
 
 // srUpdateCompInfo writes the compensation readout (measured → recovered −3 dB
-// and the peak boost) into the panel.
-// TRLC-LINKS: REQ-DSO-019
+// and the peak boost of the aligned channel's table) into the panel.
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
 function srUpdateCompInfo() {
   const el = $("srCompInfo");
   if (!el) return;
-  if (!sr.comp) { el.textContent = ""; return; }
-  const info = sr.compInfo;
-  if (!info) { el.textContent = sr.compFbw === "auto" ? "auto — view the stack to size the boost" : ""; return; }
+  if (!srHasChain()) { el.textContent = ""; return; }
+  if (!sr.comp) {
+    el.textContent = srChainList().map((e) => {
+      const f3 = e.f3_hz || (typeof srCompMeasF3 === "function" ? srCompMeasF3(e) : 0);
+      return chanName(e.ch) + (f3 > 0 ? " " + eng(f3, "Hz", 2) : " measured");
+    }).join(" · ");
+    return;
+  }
+  let info = sr.compInfo;
+  if (!info) {
+    const ch = srAlignChan(), tab = srChainTable(ch);
+    if (!tab) { el.textContent = chanName(ch) + " not measured — left uncompensated"; return; }
+    if (sr.compFbw === "auto") { el.textContent = chanName(ch) + " · auto — view the stack to size the boost"; return; }
+    if (typeof srCompInfo === "function") info = Object.assign({}, srCompInfo({ fbw: +sr.compFbw, table: tab }, tab), { ch });
+    else { el.textContent = ""; return; }
+  }
+  if (info.missing) { el.textContent = chanName(info.ch) + " not measured — left uncompensated"; return; }
+  const chLbl = info.ch ? chanName(info.ch) + " · " : "";
   const body = `−3 dB ${eng(info.measF3, "Hz", 2)} → ${eng(info.recoveredF3, "Hz", 2)} · +${info.peakBoostDb.toFixed(1)} dB boost`;
-  el.textContent = info.auto ? `auto (+${(info.bitsGained || 0).toFixed(1)} bit budget) · ${body}` : body;
+  el.textContent = info.auto ? `${chLbl}auto (+${(info.bitsGained || 0).toFixed(1)} bit budget) · ${body}` : `${chLbl}${body}`;
 }
 
 // Goal presets — configure EVERY optimization knob (grid/kernel/stop/dither/
@@ -743,10 +1001,10 @@ function srApplyPreset(name) {
   if ($("srStopMode").onchange) $("srStopMode").onchange();
   numPut("srStopVal", p.stopVal);
   $("srDither").checked = p.dither;
-  $("srComp").checked = sr.comp = p.comp && srChainF3() > 0;
+  $("srComp").checked = sr.comp = p.comp && srHasChain();
   $("srCompBw").value = p.fbw; sr.compFbw = p.fbw; sr.compSpend = p.spend;
   if (sr.showing) { srMakeViewFrame(); computeDecode(); redraw(); updateMeas(); updateCursors(); }
-  else srUpdateCompInfo();
+  else { sr.compInfo = null; srUpdateCompInfo(); }
 }
 
 // TRLC-LINKS: REQ-DSO-019
@@ -774,17 +1032,33 @@ $("srShow").onclick = () => {
 // already showing (a pure post-process of the crunched grid, no re-stacking).
 // TRLC-LINKS: REQ-DSO-019
 $("srComp").onchange = () => {
-  sr.comp = $("srComp").checked;
+  sr.comp = $("srComp").checked && srHasChain();
+  $("srComp").checked = sr.comp;
   if (sr.showing) { srMakeViewFrame(); computeDecode(); redraw(); updateMeas(); updateCursors(); }
-  else srUpdateCompInfo();
+  else { sr.compInfo = null; srUpdateCompInfo(); }
 };
 // TRLC-LINKS: REQ-DSO-019
 $("srCompBw").onchange = () => {
   const v = $("srCompBw").value;
   sr.compFbw = v === "auto" ? "auto" : (+v || 150e6);
   if (sr.comp && sr.showing) { srMakeViewFrame(); computeDecode(); redraw(); updateMeas(); updateCursors(); }
-  else if (sr.comp) srUpdateCompInfo();
+  else if (sr.comp) { sr.compInfo = null; srUpdateCompInfo(); }
 };
+// TRLC-LINKS: REQ-DSO-019
+$("srCh").onchange = () => { if (!sr.showing) { sr.compInfo = null; srUpdateCompInfo(); } };
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+$("srCompMeasure").onclick = () => srMeasOpen($("srCompMeasure"));
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+$("srCompRemeasure").onclick = () => srMeasOpen($("srCompRemeasure"));
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+$("srMeasCh").onchange = srMeasGuideUpdate;
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+$("srMeasStart").onclick = () => { srMeasRun(); };
+// TRLC-LINKS: REQ-DSO-019, REQ-DSO-142
+$("srMeasCancel").onclick = () => srMeasClose(true);
+$("srMeasBox").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); srMeasClose(true); }
+});
 // TRLC-LINKS: REQ-DSO-019
 $("srPreset").onchange = () => {
   srApplyPreset($("srPreset").value);
@@ -835,17 +1109,9 @@ function srMakeFpgaViewFrame() {
   // Mean is the align channel's stack, Mean2 the other: map to physical channels.
   let c1m = f.align === 0 ? r.Mean : r.Mean2, c2m = f.align === 0 ? r.Mean2 : r.Mean;
   const raw = [c1m, c2m];
-  sr.compInfo = null;
-  if (sr.comp && typeof srCompensate === "function" && dt > 0) {
-    const rawNyq = f.res.sample_s > 0 ? 1 / (2 * f.res.sample_s) : 250e6;
-    const opts = sr.compFbw === "auto"
-      ? srCompAuto(r.BitsGained, rawNyq, sr.compSpend)
-      : { fbw: +sr.compFbw };
-    if (c1m) c1m = srCompensate(c1m, dt, opts).comp;
-    if (c2m) { const cr = srCompensate(c2m, dt, opts); c2m = cr.comp; sr.compInfo = cr; }
-    if (!sr.compInfo) sr.compInfo = srCompInfo(opts);
-    sr.compInfo.auto = !!opts.auto; sr.compInfo.budgetDb = opts.budgetDb; sr.compInfo.bitsGained = opts.bitsGained;
-  }
+  const rawNyq = f.res.sample_s > 0 ? 1 / (2 * f.res.sample_s) : 250e6;
+  const cd = srCompTraces(raw, [1, 2], f.align, dt, r.BitsGained, rawNyq);
+  [c1m, c2m] = cd.traces;
   srUpdateCompInfo();
   frame = {
     seq: frame ? frame.seq : 0, unchanged: false, sr_view: true,
@@ -856,7 +1122,7 @@ function srMakeFpgaViewFrame() {
     edge_frac: 0.5, win_frac: 1, depth: 0,
     trigd: true, interp: false, coherent: true, ptp: 0,
   };
-  srShows(frame, raw, [c1m, c2m], f.cpl, dt, f.rail, !!sr.compInfo, [1, 2]); // the FPGA stacks these two
+  srShows(frame, raw, [c1m, c2m], f.cpl, dt, f.rail, cd.comp, [1, 2]); // the FPGA stacks these two
 }
 // TRLC-LINKS: REQ-DSO-141
 function srFpgaShow() {

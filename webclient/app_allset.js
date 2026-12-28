@@ -58,7 +58,7 @@ const ALL_GROUPS = [
     ["srFit", "Fit model (to REF B)", ""], ["srReset", "Reset the stack", ""], ["srPreset", "Super-res preset", "bandwidth enob"], ["srCh", "Super-res channel", "align"],
     ["srK", "Super-res grid", "factor"], ["srStopMode", "Stop on", "bits stacks time"], ["srStopVal", "Stop target", ""], ["srKernel", "Kernel", "interp cubic drizzle"],
     ["srDither", "Dither", ""], ["srEts", "Clock ETS", "free-run clock"], ["srEtsFreq", "ETS clock frequency", "mhz"], ["srEvt", "Decode-triggered stack", "uart byte"],
-    ["srEvtByte", "Decode-trigger byte", ""], ["srComp", "BW compensation", "bandwidth"], ["srCompBw", "BW target", ""], ["srFpga", "FPGA stack", "stacking image"],
+    ["srEvtByte", "Decode-trigger byte", ""], ["srComp", "BW compensation", "bandwidth"], ["srCompBw", "BW target", ""], ["srCompMeasure", "Measure probe response", "bandwidth cal chain"], ["srFpga", "FPGA stack", "stacking image"],
     ["srFpgaN", "FPGA records", ""], ["srFpgaMatch", "FPGA shape match", ""], ["srFpgaPts", "FPGA match points", ""], ["srFpgaTol", "FPGA match tolerance", ""]]],
   ["Precision", [["precisionModel", "Fit model", "sine triangle periodic"], ["precisionChannel", "Fit channel", ""], ["precisionFit", "Fit current view", "residual"]]],
   ["Sound", [["sndListen", "Listen", "audio play headphones probe tracer"], ["sndSrc", "Listen source", "c1 c2 stereo a-b difference"],
@@ -86,6 +86,8 @@ const ALL_EXCLUDE = new Set(["decodeText", "tab-scope", "tab-bus", "tab-spectrum
   // Export, a master's and a reference's reviews): navigation and dialogs
   "trigSum", "posBtn", "resetZoom", "maxBtn", "cmpA", "cmpB", "cmpMath", "slotSave", "slotRecall", "slotConfirmNo", "slotConfirmYes",
   "expCancel", "expGo", "ePNG", "eCSV", "mrCancel", "mrStart", "refConfirmNo", "refConfirmYes",
+  // the probe-response measurement prompt and its duplicate "Measure again" button
+  "srCompRemeasure", "srMeasCh", "srMeasStart", "srMeasCancel",
   // the toolbar's REF A / REF B / Math copy Show REF A, Show REF B and Math
   // the typed copies of a listed setting (the trigger level's fields) and the
   // offsets' hidden ranges behind the offset fields
@@ -146,6 +148,7 @@ const ALL_WHEN = [
   [".dec-single", "with a one-line protocol"], [".dec-polarity", "with UART, I²C, SPI, SENT, MIL-1553, CAN or FlexRay decoding"],
   ["#decRoles", "once a decode protocol is chosen"], ["#acqnRow", "in Average, ERes or Precision acquisition"],
   ["#precisionRateLabel", "in Precision acquisition"], ["#capLive", "while a captured window is reviewed"],
+  ["#srCompRow", "once a probe response is measured"], ["#srCompHint", "when no probe response is measured"],
 ];
 
 // allGo shows where a control lives: its workspace, pane and view (or its

@@ -3,13 +3,13 @@
 // device LCD review and the web show the SAME de-embedded stack (see
 // comp_jsparity_test.go).
 //
-// It de-embeds the MEASURED channel magnitude response (scope front end + ×10
-// passive probe with its ground lead, one channel at 1 GS/s; another probe
-// needs its own measurement) from a crunched super-res stack by reshaping its
-// spectrum toward a flat target: G(f) = Htarget·Hcal/(Hcal²+ε²),
-// Wiener-regularised, zero-phase, capped at gmax and allowed below 1 where
-// |Hcal| > 1. The stack's extra ENOB is the SNR headroom the high-frequency
-// boost spends — a single frame has no headroom to give.
+// It de-embeds a channel's MEASURED magnitude response (CompTable: front end +
+// probe) from a crunched super-res stack by reshaping its spectrum toward a
+// flat target: G(f) = Htarget·Hcal/(Hcal²+ε²), Wiener-regularised, zero-phase,
+// capped at gmax and allowed below 1 where |Hcal| > 1. The stack's extra ENOB
+// is the SNR headroom the high-frequency boost spends — a single frame has no
+// headroom to give. Every entry point takes the table explicitly; an empty or
+// invalid table leaves the stack uncompensated.
 //
 // Numeric parity notes (same discipline as superres.go): products that feed
 // sums are materialized into named float64 locals so Go's FMA fusion on
@@ -20,27 +20,47 @@ package superres
 
 import "math"
 
-// Measured chain magnitude response |H_chain(f)|, normalised to 1 at DC,
-// sampled every compDF Hz from 0 to 200 MHz (51 points; JS SRCOMP_HCAL —
-// combined 1/2.5/5/10/25/31.25 MHz square-wave harmonic combs on a ×10 passive
-// probe with ground lead, one channel at 1 GS/s).
-const compDF = 4e6
+// CompTable is one channel's measured magnitude response on a uniform
+// frequency grid from 0 Hz in Df Hz steps: H[0] is 1 at DC and H[k] is
+// |H(k·Df)|. Beyond the end of H, CompCalH continues a matched 2-pole rolloff
+// tail (compFCA = compFCB = 120 MHz). F3 is optional; when 0, compMeasF3
+// computes the first −3 dB crossing from H.
+// TRLC-LINKS: REQ-DSO-142
+type CompTable struct {
+	Df float64   `json:"df"`
+	H  []float64 `json:"h"`
+	F3 float64   `json:"f3,omitempty"`
+}
 
-var compHCal = [...]float64{
-	1.0, 1.0006, 1.0084, 1.0235, 1.0445, 1.0714, 1.1116, 1.126,
-	1.1494, 1.2175, 1.3028, 1.3874, 1.4392, 1.5014, 1.455, 1.3723,
-	1.0834, 0.8443, 0.7242, 0.6335, 0.4958, 0.4751, 0.5132, 0.6027,
-	0.653, 0.6657, 0.6394, 0.7407, 0.7915, 0.7105, 0.6419, 0.6025,
-	0.5802, 0.5367, 0.4755, 0.464, 0.4228, 0.4187, 0.4187, 0.3818,
-	0.293, 0.2148, 0.2001, 0.21, 0.2543, 0.284, 0.2623, 0.2282,
-	0.2065, 0.2034, 0.2513,
+// valid reports whether t holds a usable response table.
+// TRLC-LINKS: REQ-DSO-142
+func (t CompTable) valid() bool { return t.Df > 0 && len(t.H) >= 2 }
+
+// endHz is the highest grid frequency inside t.
+// TRLC-LINKS: REQ-DSO-142
+func (t CompTable) endHz() float64 { return float64(len(t.H)-1) * t.Df }
+
+// compExampleTable is the present bench's measured 51-point table (JS
+// SRCOMP_EXAMPLE — combined 1/2.5/5/10/25/31.25 MHz square-wave harmonic combs
+// on a ×10 passive probe with ground lead, one channel at 1 GS/s). Kept ONLY
+// as a named example for tests.
+var compExampleTable = CompTable{
+	Df: 4e6,
+	H: []float64{
+		1.0, 1.0006, 1.0084, 1.0235, 1.0445, 1.0714, 1.1116, 1.126,
+		1.1494, 1.2175, 1.3028, 1.3874, 1.4392, 1.5014, 1.455, 1.3723,
+		1.0834, 0.8443, 0.7242, 0.6335, 0.4958, 0.4751, 0.5132, 0.6027,
+		0.653, 0.6657, 0.6394, 0.7407, 0.7915, 0.7105, 0.6419, 0.6025,
+		0.5802, 0.5367, 0.4755, 0.464, 0.4228, 0.4187, 0.4187, 0.3818,
+		0.293, 0.2148, 0.2001, 0.21, 0.2543, 0.284, 0.2623, 0.2282,
+		0.2065, 0.2034, 0.2513,
+	},
+	F3: 72.8e6,
 }
 
 const (
-	// CompMeasF3Hz is the measured chain first −3 dB crossing (reported, not tuned).
-	CompMeasF3Hz = 72.8e6
-	compFCA      = 120e6 // 2-pole rolloff tail beyond the 200 MHz measured table
-	compFCB      = 120e6
+	compFCA = 120e6 // 2-pole rolloff tail beyond the end of a measured table
+	compFCB = 120e6
 )
 
 // CompOpts mirrors the JS options object. Zero fields take the JS
@@ -76,14 +96,17 @@ func (o CompOpts) withDefaults() CompOpts {
 }
 
 // CompCalH is the measured chain response at |f|, linearly interpolated over
-// the 0..200 MHz cal table; beyond 200 MHz, a matched 2-pole rolloff tail
-// (JS srCompCalH).
+// tab; beyond tab's end, a matched 2-pole rolloff tail (JS srCompCalH). Returns
+// 1 when tab is not valid.
 // TRLC-LINKS: REQ-DSO-142
-func CompCalH(f float64) float64 {
-	f = math.Abs(f)
-	last := float64(len(compHCal)-1) * compDF
-	if f <= 0 {
+func CompCalH(f float64, tab CompTable) float64 {
+	if !tab.valid() {
 		return 1
+	}
+	f = math.Abs(f)
+	last := tab.endHz()
+	if f <= 0 {
+		return tab.H[0]
 	}
 	if f >= last {
 		tp := func(ff float64) float64 {
@@ -93,18 +116,66 @@ func CompCalH(f float64) float64 {
 			pb := rb * rb
 			return 1 / math.Sqrt((1+pa)*(1+pb))
 		}
-		k := compHCal[len(compHCal)-1] / tp(last)
+		k := tab.H[len(tab.H)-1] / tp(last)
 		v := k * tp(f)
 		if v < 1e-4 {
 			v = 1e-4
 		}
 		return v
 	}
-	i := int(math.Floor(f / compDF))
-	w := f/compDF - float64(i)
-	p1 := compHCal[i] * (1 - w)
-	p2 := compHCal[i+1] * w
+	i := int(math.Floor(f / tab.Df))
+	w := f/tab.Df - float64(i)
+	p1 := tab.H[i] * (1 - w)
+	p2 := tab.H[i+1] * w
 	return p1 + p2
+}
+
+// compMeasF3 is the first −3 dB crossing of tab (JS srCompMeasF3).
+// TRLC-LINKS: REQ-DSO-142
+func compMeasF3(tab CompTable) float64 {
+	if !tab.valid() {
+		return 0
+	}
+	if tab.F3 > 0 {
+		return tab.F3
+	}
+	h0 := tab.H[0]
+	if h0 < 1e-9 {
+		h0 = 1e-9
+	}
+	prevDb := 20 * math.Log10(h0)
+	for i := 1; i < len(tab.H); i++ {
+		hi := tab.H[i]
+		if hi < 1e-9 {
+			hi = 1e-9
+		}
+		db := 20 * math.Log10(hi)
+		if prevDb > -3 && db <= -3 {
+			frac := (-3 - prevDb) / (db - prevDb)
+			return (float64(i-1) + frac) * tab.Df
+		}
+		prevDb = db
+	}
+	pDb, pF := prevDb, tab.endHz()
+	maxF := max(400e6, pF*4)
+	for step := 1; ; step++ {
+		f := pF + float64(step)*0.5e6
+		if f > maxF {
+			break
+		}
+		v := CompCalH(f, tab)
+		if v < 1e-9 {
+			v = 1e-9
+		}
+		db := 20 * math.Log10(v)
+		prevF := pF + float64(step-1)*0.5e6
+		if pDb > -3 && db <= -3 {
+			num := (f - prevF) * (-3 - pDb)
+			return prevF + num/(db-pDb)
+		}
+		pDb = db
+	}
+	return 0
 }
 
 // CompTargetH is the flat-top target response: −3 dB at fbw, order-`order`
@@ -115,13 +186,16 @@ func CompTargetH(f, fbw float64, order int) float64 {
 	return math.Exp(-0.6931471805599453 * math.Pow(r, float64(2*order)))
 }
 
-// CompGain is the real, zero-phase de-embed gain G(f): Wiener inverse of the
-// cal reshaped to the target, capped at Gmax and allowed below 1 where
-// |Hcal| > 1 (JS srCompGain).
+// CompGain is the real, zero-phase de-embed gain G(f): Wiener inverse of tab
+// reshaped to the target, capped at Gmax and allowed below 1 where |Hcal| > 1
+// (JS srCompGain). Returns 1 when tab is not valid.
 // TRLC-LINKS: REQ-DSO-142
-func CompGain(f float64, o CompOpts) float64 {
+func CompGain(f float64, o CompOpts, tab CompTable) float64 {
+	if !tab.valid() {
+		return 1
+	}
 	o = o.withDefaults()
-	hc := CompCalH(f)
+	hc := CompCalH(f, tab)
 	ht := CompTargetH(f, o.Fbw, o.Order)
 	num := ht * hc
 	d1 := hc * hc
@@ -138,21 +212,28 @@ func CompGain(f float64, o CompOpts) float64 {
 type CompInfo struct {
 	PeakBoostDb float64 // peak of G(f) in dB (>= 0 since DC is held at unity)
 	RecoveredF3 float64 // first −3 dB crossing of the compensated response Hcal·G (Hz)
+	MeasF3      float64 // first −3 dB crossing of the measured table (Hz)
 }
 
-// CompFigures scans G and Hcal·G on the JS 0..400 MHz / 0.5 MHz grid.
+// CompFigures scans G and Hcal·G on the JS 0..scanMax / 0.5 MHz grid.
+// Returns zeros when tab is not valid.
 // TRLC-LINKS: REQ-DSO-142
-func CompFigures(o CompOpts) CompInfo {
+func CompFigures(o CompOpts, tab CompTable) CompInfo {
+	if !tab.valid() {
+		return CompInfo{}
+	}
 	o = o.withDefaults()
+	scanMax := max(400e6, tab.endHz()*2, o.Fbw*2)
+	steps := int(math.Floor(scanMax/0.5e6)) + 1
 	peak := 1.0
 	var f3, prevDb, prevF float64
-	for i := range 801 { // f = 0, 0.5e6, …, 400e6 — the exact JS grid
+	for i := range steps {
 		f := float64(i) * 0.5e6
-		g := CompGain(f, o)
+		g := CompGain(f, o, tab)
 		if g > peak {
 			peak = g
 		}
-		hg := CompCalH(f) * g
+		hg := CompCalH(f, tab) * g
 		if hg < 1e-9 {
 			hg = 1e-9
 		}
@@ -163,16 +244,20 @@ func CompFigures(o CompOpts) CompInfo {
 		}
 		prevDb, prevF = respDb, f
 	}
-	return CompInfo{PeakBoostDb: 20 * math.Log10(peak), RecoveredF3: f3}
+	return CompInfo{
+		PeakBoostDb: 20 * math.Log10(peak),
+		RecoveredF3: f3,
+		MeasF3:      compMeasF3(tab),
+	}
 }
 
 // CompAuto sizes the compensation to spend the stack's MEASURED noise
 // reduction as high-frequency boost (JS srCompAuto): budget = bits·6.02·spend
 // dB (min 4), then the HIGHEST recovered bandwidth whose peak boost fits.
-// Ceilings: 0.8×raw Nyquist and the 200 MHz end of the measured table; floor
+// Ceilings: 0.8×raw Nyquist and the end of the measured table; floor
 // min(40 MHz, ceil).
 // TRLC-LINKS: REQ-DSO-142
-func CompAuto(bitsGained, rawNyqHz, spend float64) CompOpts {
+func CompAuto(bitsGained, rawNyqHz, spend float64, tab CompTable) CompOpts {
 	s := spend
 	if !(s > 0) {
 		s = 0.8
@@ -196,13 +281,14 @@ func CompAuto(bitsGained, rawNyqHz, spend float64) CompOpts {
 	if !(nyq > 0) {
 		nyq = 250e6
 	}
-	ceil := 0.8 * nyq
-	if ceil > 200e6 {
-		ceil = 200e6
+	tabEnd := 200e6
+	if tab.valid() {
+		tabEnd = tab.endHz()
 	}
+	ceil := min(tabEnd, 0.8*nyq)
 	floor := min(40e6, ceil)
 	peak := func(fbw float64) float64 {
-		return CompFigures(CompOpts{Fbw: fbw, Eps: eps, Gmax: gmax, Order: 3}).PeakBoostDb
+		return CompFigures(CompOpts{Fbw: fbw, Eps: eps, Gmax: gmax, Order: 3}, tab).PeakBoostDb
 	}
 	mk := func(fbw float64) CompOpts {
 		return CompOpts{
@@ -319,19 +405,20 @@ func compResample(src []float64, m, nDst int) []float64 {
 	return dst
 }
 
-// Compensate de-embeds a code-space fine-grid stack (JS srCompensate):
-// mean is the crunched trace (−1 = unfilled-gap sentinel), dtFine the seconds
-// per fine bin (SampleS/K). Gaps are interpolation-filled for the transform
-// and RESTORED after (never fabricate a stacked sample); an endpoint detrend
-// keeps the circular FFT from ringing a gated step across the record; DC is
-// held at unity so the vertical offset is preserved; filled samples floor at
-// 0. Returns the input slice untouched when inapplicable (dtFine ≤ 0, fewer
-// than 8 bins, or an all-gap grid) — the same gating as the JS.
+// Compensate de-embeds a code-space fine-grid stack using tab (JS
+// srCompensate): mean is the crunched trace (−1 = unfilled-gap sentinel),
+// dtFine the seconds per fine bin (SampleS/K). Gaps are interpolation-filled
+// for the transform and RESTORED after (never fabricate a stacked sample); an
+// endpoint detrend keeps the circular FFT from ringing a gated step across the
+// record; DC is held at unity so the vertical offset is preserved; filled
+// samples floor at 0. Returns the input slice untouched when inapplicable
+// (invalid tab, dtFine ≤ 0, fewer than 8 bins, or an all-gap grid) — the same
+// gating as the JS.
 // TRLC-LINKS: REQ-DSO-142
-func Compensate(mean []float32, dtFine float64, o CompOpts) []float32 {
+func Compensate(mean []float32, dtFine float64, o CompOpts, tab CompTable) []float32 {
 	o = o.withDefaults()
 	m := len(mean)
-	if !(dtFine > 0) || m < 8 {
+	if !tab.valid() || !(dtFine > 0) || m < 8 {
 		return mean
 	}
 
@@ -397,7 +484,7 @@ func Compensate(mean []float32, dtFine float64, o CompOpts) []float32 {
 	for k := 0; k <= n>>1; k++ {
 		g := 1.0
 		if k != 0 {
-			g = CompGain(float64(k)/T, o)
+			g = CompGain(float64(k)/T, o, tab)
 		}
 		re[k] *= g
 		im[k] *= g

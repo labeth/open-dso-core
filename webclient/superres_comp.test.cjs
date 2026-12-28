@@ -1,17 +1,37 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // Node tests for superres_comp.js: the analog-falloff compensation math. A
-// synthetic multi-tone in code space is ATTENUATED by the measured cal H(f)
+// synthetic multi-tone in code space is ATTENUATED by the supplied table H(f)
 // (simulating the scope rolloff), then srCompensate must RESTORE the in-band
 // tones toward flat — much closer to unity than the attenuated input — while
-// preserving DC/offset and the gap sentinel. Run by superres_comp_node_test.go.
+// preserving DC/offset and the gap sentinel. Also checks a second custom table,
+// wire-key normalisation, and that missing tables never fall back to the
+// example table. Run by TestNodeJS (node_test.go).
 "use strict";
 const C = require("./superres_comp.js");
+const TAB = C.SRCOMP_EXAMPLE;
 
 let fails = 0;
 // TRLC-LINKS: REQ-DSO-142, REQ-DSO-181
 function check(name, ok, detail) {
   console.log((ok ? "ok   " : "FAIL ") + name + (detail ? "  [" + detail + "]" : ""));
   if (!ok) fails++;
+}
+
+// ---- no implicit default table ----
+{
+  check("SRCOMP_HCAL global constant removed", C.SRCOMP_HCAL === undefined);
+  check("srCompCalH without table is flat 1", C.srCompCalH(52e6) === 1 && C.srCompCalH(84e6, null) === 1);
+  check("srCompGain without table is flat 1", C.srCompGain(52e6, C.SRCOMP_DEFAULT) === 1 && C.srCompGain(84e6, C.SRCOMP_DEFAULT, null) === 1);
+  const info0 = C.srCompInfo();
+  check("srCompInfo without table returns zeros", info0.peakBoostDb === 0 && info0.recoveredF3 === 0 && info0.measF3 === 0);
+  const sig = Float32Array.from({ length: 64 }, (_, i) => 128 + 30 * Math.sin(i * 0.4));
+  const uncomp = C.srCompensate(sig, 1e-9);
+  check("srCompensate without table returns input unchanged", uncomp.comp === sig && uncomp.measF3 === 0);
+  // Wire-format keys ({df_hz, h, f3_hz}) are accepted directly too.
+  const wireTab = { df_hz: TAB.df, h: Array.from(TAB.h), f3_hz: TAB.f3 };
+  check("wire keys {df_hz, h, f3_hz} match {df, h, f3}",
+    Math.abs(C.srCompCalH(52e6, wireTab) - C.srCompCalH(52e6, TAB)) < 1e-12 &&
+    C.srCompInfo({}, wireTab).measF3 === TAB.f3);
 }
 
 // ---- FFT/IFFT round-trip ----
@@ -27,30 +47,32 @@ function check(name, ok, detail) {
   check("FFT/IFFT round-trips", maxErr < 1e-9, "maxErr=" + maxErr.toExponential(1));
 }
 
-// ---- filter figures ----
+// ---- filter figures on example table ----
 {
-  const info = C.srCompInfo();
+  const info = C.srCompInfo({}, TAB);
   check("measF3 is 72.8 MHz", info.measF3 === 72.8e6, (info.measF3 / 1e6).toFixed(1) + " MHz");
+  check("opts.table works identically to table arg",
+    Math.abs(C.srCompInfo({ table: TAB }).recoveredF3 - info.recoveredF3) < 1e-9);
   check("default (150 MHz) recovered -3dB ~133 MHz", info.recoveredF3 > 125e6 && info.recoveredF3 < 140e6,
     (info.recoveredF3 / 1e6).toFixed(1) + " MHz");
   check("default (150 MHz) peak boost ~6.1 dB", info.peakBoostDb > 5 && info.peakBoostDb < 8,
     info.peakBoostDb.toFixed(2) + " dB");
-  const info100 = C.srCompInfo({ fbw: 100e6 });
+  const info100 = C.srCompInfo({ fbw: 100e6 }, TAB);
   check("100 MHz target recovered -3dB ~88.5 MHz", info100.recoveredF3 > 82e6 && info100.recoveredF3 < 94e6,
     (info100.recoveredF3 / 1e6).toFixed(1) + " MHz");
   check("100 MHz target peak boost ~4.4 dB", info100.peakBoostDb > 3.5 && info100.peakBoostDb < 5.5,
     info100.peakBoostDb.toFixed(2) + " dB");
-  const info200 = C.srCompInfo({ fbw: 200e6 });
+  const info200 = C.srCompInfo({ fbw: 200e6 }, TAB);
   check("200 MHz target recovered -3dB ~170 MHz", info200.recoveredF3 > 160e6 && info200.recoveredF3 < 180e6,
     (info200.recoveredF3 / 1e6).toFixed(1) + " MHz");
   check("200 MHz target peak boost ~11.1 dB", info200.peakBoostDb > 10 && info200.peakBoostDb < 12.5,
     info200.peakBoostDb.toFixed(2) + " dB");
-  const info80 = C.srCompInfo({ fbw: 80e6 });
+  const info80 = C.srCompInfo({ fbw: 80e6 }, TAB);
   check("80 MHz target peak boost non-negative (cut-only)", info80.peakBoostDb >= 0 && info80.peakBoostDb < 0.5,
     info80.peakBoostDb.toFixed(2) + " dB");
 
   // (b) Gain must be allowed below 1 where |H| > 1 (+3.5 dB probe resonance at 52 MHz).
-  const g52 = C.srCompGain(52e6, C.SRCOMP_DEFAULT);
+  const g52 = C.srCompGain(52e6, C.SRCOMP_DEFAULT, TAB);
   check("gain at 52 MHz peak is below 1", g52 > 0.5 && g52 < 1, "g(52M)=" + g52.toFixed(4));
 
   // (a) Hc*G within 1 dB of target from 4 MHz to 0.7*fbw for fbw 100e6 and 150e6.
@@ -58,7 +80,7 @@ function check(name, ok, detail) {
     const o = Object.assign({}, C.SRCOMP_DEFAULT, { fbw });
     let maxErrDb = 0, worstF = 0;
     for (let f = 4e6; f <= 0.7 * fbw; f += 0.5e6) {
-      const hg = C.srCompCalH(f) * C.srCompGain(f, o);
+      const hg = C.srCompCalH(f, TAB) * C.srCompGain(f, o, TAB);
       const ht = C.srCompTargetH(f, fbw, o.order);
       const errDb = Math.abs(20 * Math.log10(hg / ht));
       if (errDb > maxErrDb) { maxErrDb = errDb; worstF = f; }
@@ -66,6 +88,21 @@ function check(name, ok, detail) {
     check(`Hc*G within 1 dB of target (4..${(0.7 * fbw / 1e6).toFixed(0)} MHz, fbw=${fbw / 1e6} MHz)`,
       maxErrDb < 1.0, `maxErr=${maxErrDb.toFixed(3)} dB at ${(worstF / 1e6).toFixed(1)} MHz`);
   }
+}
+
+// ---- custom shorter table: tail matched at table end, derived measF3, auto capped at end ----
+{
+  const h = Array.from({ length: 21 }, (_, i) => 1 / Math.hypot(1, (i * 5e6) / 40e6));
+  const custom = { df: 5e6, h }; // 0..100 MHz, no explicit f3
+  check("custom table end matches h[last]", Math.abs(C.srCompCalH(100e6, custom) - h[20]) < 1e-12);
+  const tail150 = C.srCompCalH(150e6, custom);
+  const tp = (ff) => 1 / Math.sqrt((1 + (ff / 120e6) ** 2) * (1 + (ff / 120e6) ** 2));
+  const want150 = h[20] * tp(150e6) / tp(100e6);
+  check("custom table tail uses 120 MHz 2-pole matched at end", Math.abs(tail150 - want150) < 1e-12);
+  const infoC = C.srCompInfo({ fbw: 80e6 }, custom);
+  check("custom table derives measF3 ~40 MHz", Math.abs(infoC.measF3 - 40e6) < 1e6, (infoC.measF3 / 1e6).toFixed(1) + " MHz");
+  const autoC = C.srCompAuto(10, 500e6, 0.9, custom);
+  check("custom table auto caps at 100 MHz table end", autoC.fbw <= 100e6 + 1, (autoC.fbw / 1e6).toFixed(1) + " MHz");
 }
 
 // ---- amplitude at a bin-exact tone via single-bin DFT ----
@@ -97,11 +134,11 @@ function toneAmp(x, M, cyclesPerRecord) {
     for (const t of tones) {
       const ph = 2 * Math.PI * t.m * i / M;
       c += A * Math.cos(ph);
-      s += A * C.srCompCalH(t.f) * Math.cos(ph); // chain response (peak & dip)
+      s += A * C.srCompCalH(t.f, TAB) * Math.cos(ph); // chain response (peak & dip)
     }
     clean[i] = c; shaped[i] = s;
   }
-  const r = C.srCompensate(shaped, dtFine);
+  const r = C.srCompensate(shaped, dtFine, {}, TAB);
   const comp = r.comp;
 
   // DC preserved.
@@ -116,7 +153,7 @@ function toneAmp(x, M, cyclesPerRecord) {
   // and lift vs raw.
   for (const t of tones) {
     const rc = toneAmp(comp, M, t.m) / A;   // compensated / clean
-    const ra = C.srCompCalH(t.f);           // uncompensated / clean
+    const ra = C.srCompCalH(t.f, TAB);      // uncompensated / clean
     const ht = C.srCompTargetH(t.f, C.SRCOMP_DEFAULT.fbw, C.SRCOMP_DEFAULT.order);
     const flat = t.f <= 105e6;
     const ok = flat
@@ -146,11 +183,11 @@ function toneAmp(x, M, cyclesPerRecord) {
       const a = (4 * amp / Math.PI) / m;
       const s = Math.sin(m * ph);
       vi += a * s;
-      vu += a * C.srCompCalH(m * f0) * s;
+      vu += a * C.srCompCalH(m * f0, TAB) * s;
     }
     ideal[i] = vi; uncomp[i] = vu;
   }
-  const comp = C.srCompensate(uncomp, dtFine, { fbw: 150e6 }).comp;
+  const comp = C.srCompensate(uncomp, dtFine, { fbw: 150e6 }, TAB).comp;
   // TRLC-LINKS: REQ-DSO-142, REQ-DSO-181
   const stats = (a) => {
     let mn = Infinity, mx = -Infinity;
@@ -171,7 +208,7 @@ function toneAmp(x, M, cyclesPerRecord) {
   const x = new Float32Array(M);
   for (let i = 0; i < M; i++) x[i] = 128 + 20 * Math.cos(2 * Math.PI * 20 * i / M);
   x[100] = -1; x[101] = -1; x[500] = -1; // gaps
-  const r = C.srCompensate(x, dtFine);
+  const r = C.srCompensate(x, dtFine, {}, TAB);
   check("gaps preserved as -1", r.comp[100] === -1 && r.comp[101] === -1 && r.comp[500] === -1);
   check("non-gap samples finite & >=0", r.comp[200] >= 0 && isFinite(r.comp[200]));
 }
@@ -181,8 +218,8 @@ function toneAmp(x, M, cyclesPerRecord) {
   const M = 3000, dtFine = 0.5e-9, T = M * dtFine;
   const cyc = 126, f = cyc / T;  // 126 cycles / 1500 ns = 84 MHz (the -6.5 dB dip), bin-exact
   const atten = new Float32Array(M);
-  for (let i = 0; i < M; i++) atten[i] = 128 + 12 * C.srCompCalH(f) * Math.cos(2 * Math.PI * cyc * i / M);
-  const r = C.srCompensate(atten, dtFine);
+  for (let i = 0; i < M; i++) atten[i] = 128 + 12 * C.srCompCalH(f, TAB) * Math.cos(2 * Math.PI * cyc * i / M);
+  const r = C.srCompensate(atten, dtFine, {}, TAB);
   const rc = toneAmp(r.comp, M, cyc) / 12;
   check(`resample path restores ${(f / 1e6).toFixed(0)}MHz tone`, rc > 0.88 && rc < 1.15, "comp=" + rc.toFixed(2));
 }
@@ -193,7 +230,7 @@ function toneAmp(x, M, cyclesPerRecord) {
   let prev = 0, mono = true;
   const rows = [];
   for (const bits of [1.0, 1.5, 2.3, 3.3, 4, 5, 6]) {
-    const o = C.srCompAuto(bits, nyq, 0.8);
+    const o = C.srCompAuto(bits, nyq, 0.8, TAB);
     const info = C.srCompInfo(o);
     rows.push({ bits, f3: info.recoveredF3, peak: info.peakBoostDb, budget: o.budgetDb });
     if (info.recoveredF3 < prev - 1e6) mono = false;
@@ -208,9 +245,9 @@ function toneAmp(x, M, cyclesPerRecord) {
   check("auto: +5 bit recovers > 170 MHz", at5.f3 > 170e6, (at5.f3 / 1e6).toFixed(0) + " MHz");
   check("auto: peak boost tracks the spent budget", rows.every(r => r.peak <= r.budget + 0.05),
     rows.map(r => `+${r.peak.toFixed(1)}/${r.budget.toFixed(1)}`).join(" "));
-  const huge = C.srCompAuto(12, 500e6, 0.95);
+  const huge = C.srCompAuto(12, 500e6, 0.95, TAB);
   check("auto: fbw capped at 200 MHz table end", huge.fbw <= 200e6 + 1, (huge.fbw / 1e6).toFixed(0) + " MHz");
-  const nyqCap = C.srCompAuto(12, 125e6, 0.95);
+  const nyqCap = C.srCompAuto(12, 125e6, 0.95, TAB);
   check("auto: fbw capped at 0.8·Nyquist", nyqCap.fbw <= 0.8 * 125e6 + 1, (nyqCap.fbw / 1e6).toFixed(0) + " MHz");
 }
 
@@ -221,7 +258,7 @@ function toneAmp(x, M, cyclesPerRecord) {
   const clean = new Float32Array(M); // chain-limited edge (~22 ns rise — the real signal can't be sharper)
   for (let i = 0; i < M; i++) clean[i] = (lo + hi) / 2 + (hi - lo) / 2 * Math.tanh((i - M / 2) / 160);
   // aggressive auto budget (deep stack) — the exact case that rang before
-  const opts = C.srCompAuto(9.6, 250e6, 0.8);
+  const opts = C.srCompAuto(9.6, 250e6, 0.8, TAB);
   const comp = C.srCompensate(clean, dtFine, opts).comp;
   let mn = 1e9, mx = -1e9, wrap = 0;
   for (let i = 0; i < M; i++) { if (comp[i] < mn) mn = comp[i]; if (comp[i] > mx) mx = comp[i]; }
@@ -233,7 +270,7 @@ function toneAmp(x, M, cyclesPerRecord) {
 
 // a slow record ends below 40 MHz: the bandwidth aimed at stays inside it
 {
-  const o = C.srCompAuto(0, 10e6, 0.8);
+  const o = C.srCompAuto(0, 10e6, 0.8, TAB);
   const info = C.srCompInfo(o);
   check("auto: within a 10 MHz record", o.fbw <= 8e6 && info.peakBoostDb >= 0, `fbw=${o.fbw} peak=${info.peakBoostDb.toFixed(2)}dB`);
 }

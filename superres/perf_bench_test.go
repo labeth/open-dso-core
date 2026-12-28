@@ -131,6 +131,6 @@ func BenchmarkCompensate(b *testing.B) {
 		}
 	}
 	for b.Loop() {
-		Compensate(m, 125e-12, CompOpts{})
+		Compensate(m, 125e-12, CompOpts{}, compExampleTable)
 	}
 }
