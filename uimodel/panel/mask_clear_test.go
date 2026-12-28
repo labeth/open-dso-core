@@ -138,6 +138,39 @@ func TestDefaultSetupClearsMatchAndMask(t *testing.T) {
 	}
 }
 
+// DEFAULT SETUP clears the installed zones as well as turning the zone trigger
+// off, so no old zone rectangles stay on the display or in the status; undoing
+// the key within the offer puts both back.
+// TRLC-LINKS: REQ-DSO-136, REQ-DSO-014
+func TestDefaultSetupClearsZones(t *testing.T) {
+	c, m, _ := halRig(t, 2)
+	withClock(c)
+	want := []instrument.Zone{
+		{DtLoS: -1e-6, DtHiS: 1e-6, VLo: -0.5, VHi: 0.5, Ch: 0},
+		{DtLoS: 2e-6, DtHiS: 4e-6, VLo: 0.2, VHi: 0.8, Avoid: true, Ch: 1},
+	}
+	m.SetZones(want)
+	m.SetZoneMode(instrument.ZoneTrigger)
+	if len(c.HUD(2).Zones) != len(want) {
+		t.Fatalf("before default setup: HUD shows %d zones, want %d", len(c.HUD(2).Zones), len(want))
+	}
+	c.DefaultSetup()
+	if st := m.Snapshot(); st.ZoneMode != instrument.ZoneOff || st.ZoneCount != 0 || len(m.Zones()) != 0 || len(c.HUD(2).Zones) != 0 {
+		t.Fatalf("after default setup: mode %d count %d zones %d hud %d", st.ZoneMode, st.ZoneCount, len(m.Zones()), len(c.HUD(2).Zones))
+	}
+	// KeyDefaultSetup clears them too, and pressing again within the offer puts them back
+	m.SetZones(want)
+	m.SetZoneMode(instrument.ZoneTrigger)
+	tapKey(c, KeyDefaultSetup)
+	if st := m.Snapshot(); st.ZoneMode != instrument.ZoneOff || st.ZoneCount != 0 || len(m.Zones()) != 0 || len(c.HUD(2).Zones) != 0 {
+		t.Fatalf("after Default Setup key: mode %d count %d zones %d hud %d", st.ZoneMode, st.ZoneCount, len(m.Zones()), len(c.HUD(2).Zones))
+	}
+	tapKey(c, KeyDefaultSetup)
+	if st := m.Snapshot(); st.ZoneMode != instrument.ZoneTrigger || st.ZoneCount != len(want) || len(m.Zones()) != len(want) || len(c.HUD(2).Zones) != len(want) {
+		t.Fatalf("after Default Setup undo: mode %d count %d zones %d hud %d", st.ZoneMode, st.ZoneCount, len(m.Zones()), len(c.HUD(2).Zones))
+	}
+}
+
 // A master's mask is built from the live raw captures after it, in their
 // geometry, as the MASK row builds one: on the SRAM images the averaged master
 // is a filtered record at 256 ns while the live captures are peak-detect

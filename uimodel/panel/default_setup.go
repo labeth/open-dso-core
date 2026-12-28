@@ -17,8 +17,8 @@ import (
 // full bandwidth and not inverted, and every overlay off (math, cursors, zoom, measurements, persistence,
 // X-Y/FFT views, super-res, protocol decode with its bus settings and its
 // stream, reference display, mask/zone/serial triggering, the frequency
-// response on C1 / C2 with its points forgotten). The mask is cleared and the
-// serial trigger's match bytes and I2C address with it; no measurement stays
+// response on C1 / C2 with its points forgotten). The mask and zones are
+// cleared and the serial trigger's match bytes and I2C address with them; no measurement stays
 // chosen, the FFT analyses C1 and a master stacks 64 captures. Saved references
 // and setups are kept, and the instrument's own preferences (screen saver,
 // remote notices). The workspace UI is reset by the key's handler
@@ -49,6 +49,9 @@ func (c *Controller) DefaultSetup() {
 	c.snd.update(func(s *SoundSettings) { *s = defaultSoundSettings() }) // SOUND's settings; its V/oct table and drift log stay
 	if e, ok := c.eng.(interface{ SetZoneMode(int) }); ok {
 		e.SetZoneMode(0)
+	}
+	if e, ok := c.eng.(interface{ SetZones([]instrument.Zone) }); ok {
+		e.SetZones(nil)
 	}
 	if e, ok := c.eng.(interface{ SetSerialMode(int) }); ok {
 		e.SetSerialMode(0)

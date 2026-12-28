@@ -63,6 +63,7 @@ type savedState struct {
 	snd       SoundSettings
 	mask      *engine.Mask
 	maskSetup cmpSetup
+	zones     []instrument.Zone
 	refs      [2]refWave
 	ui        uiState
 	auto      autoWatch
@@ -128,6 +129,9 @@ func (c *Controller) saveState() *savedState {
 	u.set.Screen = settings.Screen{} // the instrument's own: no action here changes it
 	if m, ok := c.eng.(hudMaskEnvelope); ok && s.st.MaskSet {
 		u.mask = m.MaskEnvelope()
+	}
+	if zs, ok := c.eng.(hudZones); ok && s.st.ZoneCount > 0 {
+		u.zones = zs.Zones()
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -243,9 +247,6 @@ func (c *Controller) restoreState(u *savedState) {
 	if streaming {
 		c.leaveStream()
 	}
-	if e, ok := c.eng.(interface{ SetZoneMode(int) }); ok {
-		e.SetZoneMode(u.st.ZoneMode)
-	}
 	if b, ok := c.eng.(interface{ SetBodeMode(bool, int, int) }); ok {
 		b.SetBodeMode(u.st.BodeMode != 0, u.st.BodeRef, u.st.BodeDut)
 	}
@@ -261,6 +262,12 @@ func (c *Controller) restoreState(u *savedState) {
 	if u.mask != nil {
 		c.eng.SetMask(u.mask)
 		c.eng.SetMaskMode(u.st.MaskMode)
+	}
+	if e, ok := c.eng.(interface{ SetZones([]instrument.Zone) }); ok {
+		e.SetZones(u.zones)
+	}
+	if e, ok := c.eng.(interface{ SetZoneMode(int) }); ok {
+		e.SetZoneMode(u.st.ZoneMode)
 	}
 	gen := c.eng.Snapshot().MaskGen
 	c.mu.Lock()
