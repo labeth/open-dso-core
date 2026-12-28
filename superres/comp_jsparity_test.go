@@ -60,36 +60,39 @@ func TestCompParityJS(t *testing.T) {
 	testenv.NeedNode(t)
 	node, _ := exec.LookPath("node")
 
-	// Frequency grid: the whole cal + extrapolation band at 0.25 MHz, the cal
-	// table boundary (92 MHz) at ±ULP-ish offsets, negatives (even symmetry),
+	// Frequency grid: the whole 0..200 MHz cal + tail band at 0.25 MHz, the cal
+	// table boundary (200 MHz) at ±ULP-ish offsets, negatives (even symmetry),
 	// and off-grid irrational-ish points.
 	var freqs []float64
-	for i := range 1041 {
+	for i := range 1601 {
 		freqs = append(freqs, float64(i)*0.25e6)
 	}
 	for i := 1; i <= 26; i++ {
 		freqs = append(freqs, -float64(i)*9.7e6)
 	}
-	freqs = append(freqs, 91.999999e6, 92e6, 92.000001e6, 3.999999e6, 1.2345678e6, 259.9e6, 400e6)
+	freqs = append(freqs, 199.999999e6, 200e6, 200.000001e6, 52e6, 72.8e6, 84e6, 168e6, 3.999999e6, 1.2345678e6, 399.9e6, 500e6)
 
 	type curveCase struct {
 		Opts *jsOpts `json:"opts,omitempty"`
 	}
 	curves := []curveCase{
-		{nil},                // pure defaults
-		{&jsOpts{Fbw: 40e6}}, // fixed-fbw path (the web's non-auto mode)
-		{&jsOpts{Fbw: 100e6}},
-		{&jsOpts{Fbw: 70e6, Eps: 0.03, Gmax: 12, Order: 2}},
+		{nil},                 // pure defaults (fbw 150e6)
+		{&jsOpts{Fbw: 80e6}},  // fixed-fbw cut-only path (peak boost 0 dB)
+		{&jsOpts{Fbw: 100e6}}, // fixed-fbw path (the web's non-auto mode)
+		{&jsOpts{Fbw: 200e6}}, // top of the measured table (extended scan)
+		{&jsOpts{Fbw: 150e6, Eps: 0.03, Gmax: 12, Order: 2}},
 	}
 	autos := []autoCase{
 		{0, 250e6, 0.8},   // no measured bits → the 4 dB budget floor
-		{1.5, 250e6, 0.8}, // the falloff-plan table rows
+		{1.0, 250e6, 0.8}, // modest bit budgets across the dip/peak band
+		{1.5, 250e6, 0.8},
 		{2.3, 250e6, 0.8},
 		{3.3, 250e6, 0.8},
 		{5.0, 250e6, 0.8},
-		{7.0, 250e6, 0.9},  // high budget → the 200 MHz cal-trust cap
+		{7.0, 250e6, 0.9},  // high budget → the 200 MHz table-end ceiling
 		{3.3, 62.5e6, 0.8}, // low raw Nyquist → the 0.8·Nyq bandwidth cap
-		{3.3, 40e6, 0.8},   // cap below the 40 MHz floor → floor wins
+		{3.3, 40e6, 0.8},   // cap below the 40 MHz floor → ceil wins
+		{0, 10e6, 0.8},     // slow record + floor budget → ceil < 40 MHz
 		{2.3, 0, 0},        // rawNyq/spend fallbacks (250e6 / 0.8)
 		{5.0, 500e6, 0.65},
 	}
@@ -124,8 +127,9 @@ func TestCompParityJS(t *testing.T) {
 			Mean: mkTone(300, fine16, [][2]int{{0, 3}, {40, 55}, {297, 300}}), DtFine: fine16,
 			Auto: &autoCase{2.3, 250e6, 0.8},
 		},
-		{Mean: mkTone(256, 2e-9/32, nil), DtFine: 2e-9 / 32, Opts: &jsOpts{Fbw: 70e6}},
-		{Mean: mkTone(520, fine16, [][2]int{{100, 104}}), DtFine: fine16, Opts: &jsOpts{Fbw: 60e6}},
+		{Mean: mkTone(256, 2e-9/32, nil), DtFine: 2e-9 / 32, Opts: &jsOpts{Fbw: 150e6}},
+		{Mean: mkTone(520, fine16, [][2]int{{100, 104}}), DtFine: fine16, Opts: &jsOpts{Fbw: 100e6}},
+		{Mean: mkTone(256, fine16, nil), DtFine: fine16, Opts: &jsOpts{Fbw: 200e6}},
 		{Mean: allGap, DtFine: fine16},                 // all-gap → input unchanged
 		{Mean: mkTone(7, fine16, nil), DtFine: fine16}, // <8 bins → input unchanged
 		{Mean: mkTone(64, fine16, nil), DtFine: 0},     // dt gate → input unchanged

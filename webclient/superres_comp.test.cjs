@@ -30,11 +30,42 @@ function check(name, ok, detail) {
 // ---- filter figures ----
 {
   const info = C.srCompInfo();
-  check("recovered -3dB ~61 MHz", info.recoveredF3 > 55e6 && info.recoveredF3 < 66e6,
+  check("measF3 is 72.8 MHz", info.measF3 === 72.8e6, (info.measF3 / 1e6).toFixed(1) + " MHz");
+  check("default (150 MHz) recovered -3dB ~133 MHz", info.recoveredF3 > 125e6 && info.recoveredF3 < 140e6,
     (info.recoveredF3 / 1e6).toFixed(1) + " MHz");
-  check("peak boost 6..9 dB", info.peakBoostDb > 6 && info.peakBoostDb < 9,
-    info.peakBoostDb.toFixed(1) + " dB");
-  check("no in-band peaking (boost bounded)", info.peakBoostDb < 12);
+  check("default (150 MHz) peak boost ~6.1 dB", info.peakBoostDb > 5 && info.peakBoostDb < 8,
+    info.peakBoostDb.toFixed(2) + " dB");
+  const info100 = C.srCompInfo({ fbw: 100e6 });
+  check("100 MHz target recovered -3dB ~88.5 MHz", info100.recoveredF3 > 82e6 && info100.recoveredF3 < 94e6,
+    (info100.recoveredF3 / 1e6).toFixed(1) + " MHz");
+  check("100 MHz target peak boost ~4.4 dB", info100.peakBoostDb > 3.5 && info100.peakBoostDb < 5.5,
+    info100.peakBoostDb.toFixed(2) + " dB");
+  const info200 = C.srCompInfo({ fbw: 200e6 });
+  check("200 MHz target recovered -3dB ~170 MHz", info200.recoveredF3 > 160e6 && info200.recoveredF3 < 180e6,
+    (info200.recoveredF3 / 1e6).toFixed(1) + " MHz");
+  check("200 MHz target peak boost ~11.1 dB", info200.peakBoostDb > 10 && info200.peakBoostDb < 12.5,
+    info200.peakBoostDb.toFixed(2) + " dB");
+  const info80 = C.srCompInfo({ fbw: 80e6 });
+  check("80 MHz target peak boost non-negative (cut-only)", info80.peakBoostDb >= 0 && info80.peakBoostDb < 0.5,
+    info80.peakBoostDb.toFixed(2) + " dB");
+
+  // (b) Gain must be allowed below 1 where |H| > 1 (+3.5 dB probe resonance at 52 MHz).
+  const g52 = C.srCompGain(52e6, C.SRCOMP_DEFAULT);
+  check("gain at 52 MHz peak is below 1", g52 > 0.5 && g52 < 1, "g(52M)=" + g52.toFixed(4));
+
+  // (a) Hc*G within 1 dB of target from 4 MHz to 0.7*fbw for fbw 100e6 and 150e6.
+  for (const fbw of [100e6, 150e6]) {
+    const o = Object.assign({}, C.SRCOMP_DEFAULT, { fbw });
+    let maxErrDb = 0, worstF = 0;
+    for (let f = 4e6; f <= 0.7 * fbw; f += 0.5e6) {
+      const hg = C.srCompCalH(f) * C.srCompGain(f, o);
+      const ht = C.srCompTargetH(f, fbw, o.order);
+      const errDb = Math.abs(20 * Math.log10(hg / ht));
+      if (errDb > maxErrDb) { maxErrDb = errDb; worstF = f; }
+    }
+    check(`Hc*G within 1 dB of target (4..${(0.7 * fbw / 1e6).toFixed(0)} MHz, fbw=${fbw / 1e6} MHz)`,
+      maxErrDb < 1.0, `maxErr=${maxErrDb.toFixed(3)} dB at ${(worstF / 1e6).toFixed(1)} MHz`);
+  }
 }
 
 // ---- amplitude at a bin-exact tone via single-bin DFT ----
@@ -48,53 +79,90 @@ function toneAmp(x, M, cyclesPerRecord) {
   return 2 * Math.hypot(re, im) / M;
 }
 
-// ---- restore an attenuated multi-tone toward flat ----
+// ---- restore a probe-shaped multi-tone toward flat (both peak cut & dip lift) ----
 {
   const M = 4096;               // power of two -> no resample, pure FFT path
   const dtFine = 0.5e-9;        // 2 GSa/s fine grid
   const T = M * dtFine;         // 2048 ns record
   const A = 12;                 // code amplitude per tone
   const DC = 128;
-  // bin-exact tones (cycles per record), so no leakage:
+  // bin-exact tones covering DC-adjacent, +3.5 dB peak (~52 MHz), -6.5 dB dip
+  // (~84 MHz), upper flat band (~100 MHz) and near-corner rolloff (~140 MHz):
   const tones = [
-    { m: 10 }, { m: 41 }, { m: 82 }, { m: 102 }, { m: 123 },
+    { m: 10 }, { m: 106 }, { m: 172 }, { m: 205 }, { m: 287 },
   ].map(t => ({ m: t.m, f: t.m / T }));
-  const clean = new Float32Array(M), atten = new Float32Array(M);
+  const clean = new Float32Array(M), shaped = new Float32Array(M);
   for (let i = 0; i < M; i++) {
-    let c = DC, a = DC;
+    let c = DC, s = DC;
     for (const t of tones) {
       const ph = 2 * Math.PI * t.m * i / M;
       c += A * Math.cos(ph);
-      a += A * C.srCompCalH(t.f) * Math.cos(ph); // scope attenuation
+      s += A * C.srCompCalH(t.f) * Math.cos(ph); // chain response (peak & dip)
     }
-    clean[i] = c; atten[i] = a;
+    clean[i] = c; shaped[i] = s;
   }
-  const r = C.srCompensate(atten, dtFine);
+  const r = C.srCompensate(shaped, dtFine);
   const comp = r.comp;
 
   // DC preserved.
   let sc = 0, sr = 0;
-  for (let i = 0; i < M; i++) { sc += atten[i]; sr += comp[i]; }
+  for (let i = 0; i < M; i++) { sc += shaped[i]; sr += comp[i]; }
   check("DC/offset preserved", Math.abs(sc / M - sr / M) < 0.5,
     "in=" + (sc / M).toFixed(2) + " out=" + (sr / M).toFixed(2));
 
-  // Per-tone restoration: compensated ratio to clean must beat the attenuated
-  // ratio, and be ~1 in the flat band.
+  // Per-tone restoration: in the flat band (<= 0.7·fbw = 105 MHz), compensated
+  // ratio must sit near unity (cutting the 52 MHz peak AND lifting the 84 MHz
+  // and 100 MHz dips); near the 150 MHz target corner, it must track the target
+  // and lift vs raw.
   for (const t of tones) {
     const rc = toneAmp(comp, M, t.m) / A;   // compensated / clean
-    const ra = C.srCompCalH(t.f);           // attenuated / clean
-    const flat = t.f <= 50e6;
-    // Flat band: restored to ~unity. Above it: meaningfully lifted vs the
-    // attenuated input (but the target deliberately rolls, so not to unity).
-    const ok = flat ? (rc > 0.82 && rc < 1.18) : (rc > ra + 0.2);
-    check(`tone ${(t.f / 1e6).toFixed(0)}MHz restored`, ok && rc >= ra - 0.03,
-      `atten=${ra.toFixed(2)} comp=${rc.toFixed(2)}${flat ? " (flat band)" : ""}`);
+    const ra = C.srCompCalH(t.f);           // uncompensated / clean
+    const ht = C.srCompTargetH(t.f, C.SRCOMP_DEFAULT.fbw, C.SRCOMP_DEFAULT.order);
+    const flat = t.f <= 105e6;
+    const ok = flat
+      ? (rc > 0.9 && rc < 1.1 && Math.abs(rc - ht) < 0.05 && Math.abs(rc - 1) <= Math.abs(ra - 1) + 0.03)
+      : (rc > ra + 0.1 && Math.abs(rc - ht) < 0.08);
+    check(`tone ${(t.f / 1e6).toFixed(0)}MHz restored`, ok,
+      `raw=${ra.toFixed(2)} comp=${rc.toFixed(2)} tgt=${ht.toFixed(2)}${flat ? " (flat band)" : ""}`);
   }
 
   // No spurious negatives (would read as gaps).
   let neg = 0;
   for (let i = 0; i < M; i++) if (comp[i] < 0) neg++;
   check("no fabricated negatives", neg === 0, "neg=" + neg);
+}
+
+// ---- (c) synthetic 10 MHz square: magnitude response then comp at fbw=150 MHz ----
+{
+  const M = 4096, cyc = 8, f0 = 10e6, T = cyc / f0, dtFine = T / M;
+  const lo = 80, hi = 180, mid = (lo + hi) / 2, amp = (hi - lo) / 2, step = hi - lo;
+  // Ideal 10 MHz square: odd harmonics up to the 500 MHz 1 GS/s Nyquist, phase-
+  // shifted onto a flat plateau at the record ends so circular FFT is seamless.
+  const ideal = new Float32Array(M), uncomp = new Float32Array(M);
+  for (let i = 0; i < M; i++) {
+    const ph = 2 * Math.PI * cyc * i / M + Math.PI / 2;
+    let vi = mid, vu = mid;
+    for (let m = 1; m <= 49; m += 2) {
+      const a = (4 * amp / Math.PI) / m;
+      const s = Math.sin(m * ph);
+      vi += a * s;
+      vu += a * C.srCompCalH(m * f0) * s;
+    }
+    ideal[i] = vi; uncomp[i] = vu;
+  }
+  const comp = C.srCompensate(uncomp, dtFine, { fbw: 150e6 }).comp;
+  // TRLC-LINKS: REQ-DSO-142, REQ-DSO-181
+  const stats = (a) => {
+    let mn = Infinity, mx = -Infinity;
+    for (let i = 0; i < a.length; i++) { if (a[i] < mn) mn = a[i]; if (a[i] > mx) mx = a[i]; }
+    return { pp: mx - mn, ov: Math.max(mx - hi, lo - mn) };
+  };
+  const si = stats(ideal), su = stats(uncomp), sc = stats(comp);
+  const ppRel = Math.abs(sc.pp - si.pp) / si.pp;
+  check("10 MHz square: comp peak-to-peak within 10% of ideal", ppRel <= 0.10,
+    `ideal=${si.pp.toFixed(1)} uncomp=${su.pp.toFixed(1)} comp=${sc.pp.toFixed(1)} (${(ppRel * 100).toFixed(1)}%)`);
+  check("10 MHz square: comp overshoot <= uncomp + 10% of step", sc.ov <= su.ov + 0.10 * step,
+    `uncompOv=${(100 * su.ov / step).toFixed(1)}% compOv=${(100 * sc.ov / step).toFixed(1)}%`);
 }
 
 // ---- gap sentinel preserved ----
@@ -111,7 +179,7 @@ function toneAmp(x, M, cyclesPerRecord) {
 // ---- non-power-of-two length (exercises the resample path) ----
 {
   const M = 3000, dtFine = 0.5e-9, T = M * dtFine;
-  const cyc = 45, f = cyc / T;   // 45 cycles / 1500 ns = 30 MHz, bin-exact
+  const cyc = 126, f = cyc / T;  // 126 cycles / 1500 ns = 84 MHz (the -6.5 dB dip), bin-exact
   const atten = new Float32Array(M);
   for (let i = 0; i < M; i++) atten[i] = 128 + 12 * C.srCompCalH(f) * Math.cos(2 * Math.PI * cyc * i / M);
   const r = C.srCompensate(atten, dtFine);
@@ -124,7 +192,7 @@ function toneAmp(x, M, cyclesPerRecord) {
   const nyq = 250e6;
   let prev = 0, mono = true;
   const rows = [];
-  for (const bits of [1.5, 2.3, 3.3, 4, 5, 6]) {
+  for (const bits of [1.0, 1.5, 2.3, 3.3, 4, 5, 6]) {
     const o = C.srCompAuto(bits, nyq, 0.8);
     const info = C.srCompInfo(o);
     rows.push({ bits, f3: info.recoveredF3, peak: info.peakBoostDb, budget: o.budgetDb });
@@ -133,15 +201,17 @@ function toneAmp(x, M, cyclesPerRecord) {
   }
   check("auto: recovered −3dB rises with bits", mono,
     rows.map(r => `${r.bits}b→${(r.f3 / 1e6).toFixed(0)}MHz`).join(" "));
-  const at23 = rows.find(r => r.bits === 2.3), at5 = rows.find(r => r.bits === 5);
-  check("auto: +2.3 bit recovers ~70-85 MHz", at23.f3 > 65e6 && at23.f3 < 90e6, (at23.f3 / 1e6).toFixed(0) + " MHz");
-  // A deep stack pushes HIGH (into the extrapolated band) — kept in; the detrend
-  // keeps it from ringing (see the edge-gate test below).
-  check("auto: +5 bit pushes past 130 MHz", at5.f3 > 130e6, (at5.f3 / 1e6).toFixed(0) + " MHz");
-  check("auto: peak boost tracks the spent budget", rows.every(r => r.peak <= r.budget + 2.5),
+  const at10 = rows.find(r => r.bits === 1.0), at23 = rows.find(r => r.bits === 2.3), at5 = rows.find(r => r.bits === 5);
+  check("auto: +1.0 bit recovers ~90-105 MHz", at10.f3 > 90e6 && at10.f3 < 105e6, (at10.f3 / 1e6).toFixed(0) + " MHz");
+  check("auto: +2.3 bit recovers ~155-165 MHz", at23.f3 > 155e6 && at23.f3 < 165e6, (at23.f3 / 1e6).toFixed(0) + " MHz");
+  // Deep stack stays inside the 200 MHz measured table; detrend prevents ringing.
+  check("auto: +5 bit recovers > 170 MHz", at5.f3 > 170e6, (at5.f3 / 1e6).toFixed(0) + " MHz");
+  check("auto: peak boost tracks the spent budget", rows.every(r => r.peak <= r.budget + 0.05),
     rows.map(r => `+${r.peak.toFixed(1)}/${r.budget.toFixed(1)}`).join(" "));
-  const huge = C.srCompAuto(12, nyq, 0.95);
-  check("auto: fbw capped at 0.8·Nyquist", huge.fbw <= 0.8 * nyq + 1, (huge.fbw / 1e6).toFixed(0) + " MHz");
+  const huge = C.srCompAuto(12, 500e6, 0.95);
+  check("auto: fbw capped at 200 MHz table end", huge.fbw <= 200e6 + 1, (huge.fbw / 1e6).toFixed(0) + " MHz");
+  const nyqCap = C.srCompAuto(12, 125e6, 0.95);
+  check("auto: fbw capped at 0.8·Nyquist", nyqCap.fbw <= 0.8 * 125e6 + 1, (nyqCap.fbw / 1e6).toFixed(0) + " MHz");
 }
 
 // ---- edge-gate ringing: a gated single EDGE is a step; the detrend must keep
@@ -164,7 +234,8 @@ function toneAmp(x, M, cyclesPerRecord) {
 // a slow record ends below 40 MHz: the bandwidth aimed at stays inside it
 {
   const o = C.srCompAuto(0, 10e6, 0.8);
-  check("auto: within a 10 MHz record", o.fbw <= 8e6, o.fbw);
+  const info = C.srCompInfo(o);
+  check("auto: within a 10 MHz record", o.fbw <= 8e6 && info.peakBoostDb >= 0, `fbw=${o.fbw} peak=${info.peakBoostDb.toFixed(2)}dB`);
 }
 
 if (fails) { console.log(fails + " FAILURES"); process.exit(1); }

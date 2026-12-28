@@ -781,7 +781,7 @@ $("srComp").onchange = () => {
 // TRLC-LINKS: REQ-DSO-019
 $("srCompBw").onchange = () => {
   const v = $("srCompBw").value;
-  sr.compFbw = v === "auto" ? "auto" : (+v || 70e6);
+  sr.compFbw = v === "auto" ? "auto" : (+v || 150e6);
   if (sr.comp && sr.showing) { srMakeViewFrame(); computeDecode(); redraw(); updateMeas(); updateCursors(); }
   else if (sr.comp) srUpdateCompInfo();
 };

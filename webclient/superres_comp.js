@@ -1,47 +1,59 @@
 // ENGMODEL-OWNER-UNIT: FU-DSO-WEBCLIENT
 // superres_comp.js — analog-falloff compensation (DSP bandwidth enhancement)
 // for the super-res stack. De-embeds the MEASURED channel magnitude response
-// (scope front-end + interconnect) by reshaping the crunched spectrum toward a
-// flat target, recovering resolution the analog rolloff cost. It runs on the
-// STACK — whose extra ENOB (≈+2..4 bits) is exactly the SNR headroom the
-// high-frequency boost spends, so amplified noise stays below the single-shot
-// floor. A plain single frame has no headroom to give; the stack does.
+// (scope front-end + probe) by reshaping the crunched spectrum toward a flat
+// target, flattening probe peaking and recovering resolution the analog rolloff
+// cost. It runs on the STACK — whose extra ENOB (≈+2..4 bits) is the SNR
+// headroom the high-frequency boost spends, so amplified noise stays below the
+// single-shot floor. A plain single frame has no headroom to give; the stack
+// does.
 //
 // MEASURED on this bench by the square-wave HARMONIC-COMB method (a 50%-duty
-// square has energy only at odd harmonics ∝ 1/m, so ONE capture samples the
+// square has energy only at odd harmonics ∝ 1/m, so each capture samples the
 // chain response self-normalised against the known 1/m envelope — no
-// per-frequency V/div ambiguity). Two sources (2 & 5 MHz) overlaid to <1 dB.
-// See app/docs/falloff-plan.md. Findings:
-//   • chain is −3 dB at ~16 MHz, a 2-pole product: fca≈21 MHz (unterminated
-//     jumper-wire + scope input C — the setup) × fcb≈92 MHz (≈ the scope's
-//     rated 100 MHz front-end — the fit found it unaided);
-//   • the Artix-7 LVCMOS33 output (~175 MHz, fast edges) contributes < 1 dB
-//     below 82 MHz — a few-percent share, REPORTED but not removed (it is the
-//     DUT's real signal; the target stays below its corner so we never
-//     over-restore past what the FPGA actually produced).
-// De-embedding recovers a −3 dB of ~61 MHz (3.7×) at fbw=70 MHz for ~+7.6 dB
-// peak boost — well inside the stack's headroom.
+// per-frequency V/div ambiguity): a ×10 passive probe with its ground lead,
+// one channel at 1 GS/s, from 1, 2.5, 5, 10, 25 and 31.25 MHz square waves
+// (60 records of 51,024 samples each; the sources agree within about 1 dB).
+//
+// THIS CALIBRATION TABLE BELONGS TO THIS PROBE, ITS GROUND LEAD AND ONE
+// CHANNEL AT 1 GS/S. Another probe, ground connection or channel/rate setup
+// has a different response and needs its own measurement.
+//
+// Measured response (0..200 MHz, 4 MHz grid) is not monotone:
+//   • +3.5 dB peak at 52 MHz (|H| = 1.5014, the probe's ground lead resonating);
+//   • first −3 dB crossing at 72.8 MHz;
+//   • −6.5 dB dip at 84 MHz (|H| = 0.4751) and −14.0 dB dip at 168 MHz (0.2001).
+// Gain is therefore allowed below 1 where |H| > 1 so the 52 MHz peak is cut
+// back to flat. With SRCOMP_DEFAULT (order=3, eps=0.06, gmax=6):
+//   • fbw = 100 MHz → recovered −3 dB 88.5 MHz, peak boost +4.4 dB;
+//   • fbw = 150 MHz → recovered −3 dB 132.7 MHz (1.8×), peak boost +6.1 dB;
+//   • fbw = 200 MHz → recovered −3 dB 170.2 MHz (2.3×), peak boost +11.1 dB.
 
 "use strict";
 
 // Measured chain magnitude response |H_chain(f)|, normalised to 1 at DC,
-// sampled every SRCOMP_DF Hz (smoothed combination of the 2 & 5 MHz combs).
+// sampled every SRCOMP_DF Hz from 0 to 200 MHz (51 points; ×10 passive probe
+// with ground lead, one channel at 1 GS/s, combined 1/2.5/5/10/25/31.25 MHz combs).
 const SRCOMP_DF = 4e6;
 const SRCOMP_HCAL = [
-  1.0, 0.9292, 0.8725, 0.795, 0.7151, 0.6441, 0.5836, 0.5327,
-  0.4892, 0.4525, 0.4212, 0.3959, 0.3778, 0.3644, 0.3493, 0.3265,
-  0.2966, 0.2641, 0.2329, 0.2056, 0.1819, 0.1612, 0.1445, 0.1323,
+  1.0, 1.0006, 1.0084, 1.0235, 1.0445, 1.0714, 1.1116, 1.126,
+  1.1494, 1.2175, 1.3028, 1.3874, 1.4392, 1.5014, 1.455, 1.3723,
+  1.0834, 0.8443, 0.7242, 0.6335, 0.4958, 0.4751, 0.5132, 0.6027,
+  0.653, 0.6657, 0.6394, 0.7407, 0.7915, 0.7105, 0.6419, 0.6025,
+  0.5802, 0.5367, 0.4755, 0.464, 0.4228, 0.4187, 0.4187, 0.3818,
+  0.293, 0.2148, 0.2001, 0.21, 0.2543, 0.284, 0.2623, 0.2282,
+  0.2065, 0.2034, 0.2513,
 ];
-const SRCOMP_MEAS_F3_HZ = 16.4e6;   // measured chain −3 dB (reported in the UI)
-const SRCOMP_FCA = 20.8e6;          // 2-pole fit: dominant pole (interconnect + input C)
-const SRCOMP_FCB = 92e6;            //             second pole (≈ scope 100 MHz front-end)
+const SRCOMP_MEAS_F3_HZ = 72.8e6;   // measured chain first −3 dB crossing (reported in the UI)
+const SRCOMP_FCA = 120e6;           // 2-pole rolloff tail beyond the 200 MHz measured table
+const SRCOMP_FCB = 120e6;
 
-const SRCOMP_DEFAULT = { fbw: 70e6, order: 3, eps: 0.06, gmax: 6 };
+const SRCOMP_DEFAULT = { fbw: 150e6, order: 3, eps: 0.06, gmax: 6 };
 
-// srCompCalH(f): measured chain response at |f|, linearly interpolated. Beyond
-// the measured table, continue the fitted 2-pole tail (matched at the boundary)
-// — a physical extrapolation for the auto target when the stack's headroom
-// reaches past where the odd harmonics were still above the noise (~85 MHz).
+// srCompCalH(f): measured chain response at |f|, linearly interpolated over
+// 0..200 MHz. Beyond the 200 MHz end of the measured table, continue a matched
+// 2-pole rolloff tail (SRCOMP_FCA = SRCOMP_FCB = 120 MHz) so the response
+// decays smoothly above the calibrated band.
 // TRLC-LINKS: REQ-DSO-142
 function srCompCalH(f) {
   f = Math.abs(f);
@@ -67,9 +79,9 @@ function srCompTargetH(f, fbw, order) {
 
 // srCompGain(f, o): the real, zero-phase de-embed gain G(f). Wiener inverse of
 // H_chain (eps regularises the division) reshaped to the target; capped at
-// gmax. Zero-phase (real, even) — corrects magnitude only, so edges sharpen
-// symmetrically with no added group delay (the front end is ~minimum-phase, so
-// magnitude correction recovers most of the edge).
+// gmax and allowed below 1 where H_chain > 1 (cutting the probe resonance back
+// to flat). Zero-phase (real, even) — corrects magnitude only, so edges sharpen
+// symmetrically with no added group delay.
 // TRLC-LINKS: REQ-DSO-142
 function srCompGain(f, o) {
   const hc = srCompCalH(f), ht = srCompTargetH(f, o.fbw, o.order);
@@ -77,13 +89,15 @@ function srCompGain(f, o) {
   return g > o.gmax ? o.gmax : g;
 }
 
-// srCompInfo(o): filter figures independent of the data — peak boost (dB) and
-// the recovered −3 dB of the compensated response (Hc·G). Cheap scan.
+// srCompInfo(o): filter figures independent of the data — peak boost (dB, >= 0
+// since DC is held at unity in srCompensate) and the first −3 dB crossing of
+// the compensated response (Hc·G). Cheap scan covering targets up to 200 MHz
+// and their rolloff tail.
 // TRLC-LINKS: REQ-DSO-142
 function srCompInfo(opts) {
   const o = Object.assign({}, SRCOMP_DEFAULT, opts || {});
-  let peak = 0, f3 = 0, prevDb = 0, prevF = 0;
-  for (let f = 0; f <= 260e6; f += 0.5e6) {
+  let peak = 1, f3 = 0, prevDb = 0, prevF = 0;
+  for (let f = 0; f <= 400e6; f += 0.5e6) {
     const g = srCompGain(f, o);
     if (g > peak) peak = g;
     const respDb = 20 * Math.log10(Math.max(1e-9, srCompCalH(f) * g));
@@ -102,9 +116,8 @@ function srCompInfo(opts) {
 // no noisier than a single acquisition is 2^bitsGained (= bitsGained·6.02 dB).
 // We spend a fraction `spend` of that budget and pick the HIGHEST recovered
 // bandwidth whose peak boost fits — so a longer stack (more bits) automatically
-// recovers a higher −3 dB. Ceilings: the raw ADC Nyquist (hard — no real signal
-// beyond) and a cal-trust cap; near those, super-res alignment jitter (not
-// noise) is the real limit, so pushing further buys little.
+// recovers a higher −3 dB. Ceilings: 0.8·raw ADC Nyquist (no real signal beyond
+// Nyquist) and 200 MHz (the end of the measured calibration table).
 // TRLC-LINKS: REQ-DSO-142
 function srCompAuto(bitsGained, rawNyqHz, spend) {
   const s = spend > 0 ? spend : 0.8;
@@ -113,11 +126,10 @@ function srCompAuto(bitsGained, rawNyqHz, spend) {
   const eps = Math.min(0.12, 0.5 / budgetLin); // Wiener floor admits up to `budgetLin` boost
   const gmax = budgetLin * 1.25;               // hard cap just above the budget
   const order = 3;
-  // Ceiling = 0.8·raw Nyquist (nothing real beyond Nyquist). NOTE: above the
-  // measured cal range (~85 MHz) the falloff is 2-pole EXTRAPOLATION — a best
-  // guess — and this bench's signal is already buried there, so recovering that
-  // high boosts extrapolation + noise more than measured signal. The detrend
-  // (srCompensate) is what keeps that from RINGING; the honest caveat stands.
+  // Ceiling = min(200 MHz, 0.8·raw Nyquist): 200 MHz is the end of the measured
+  // table, so auto never targets the extrapolated tail beyond 200 MHz and never
+  // pushes past 0.8·Nyquist. The endpoint detrend in srCompensate prevents wrap
+  // ringing on gated steps even at high boost.
   const ceil = Math.min(200e6, 0.8 * (rawNyqHz > 0 ? rawNyqHz : 250e6));
   const floor = Math.min(40e6, ceil); // a slow record ends below 40 MHz
   // TRLC-LINKS: REQ-DSO-142
