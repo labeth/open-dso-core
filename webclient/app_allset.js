@@ -158,8 +158,12 @@ const ALL_WHEN = [
 // — its row here edits it either way.
 // TRLC-LINKS: REQ-DSO-219
 function allGo(id) {
-  // the trigger type: the scope's own type list where its caps carry one
-  const types = $("trigType") || $("ttype"), el = id === "ttype" ? types : $(id);
+  // the trigger type: the scope's own type list where its caps carry one;
+  // "Measure probe response" lives on #srCompRemeasure once a table exists
+  const types = $("trigType") || $("ttype");
+  const el = id === "ttype" ? types
+    : id === "srCompMeasure" && $("srCompHint") && $("srCompHint").hidden && $("srCompRemeasure") ? $("srCompRemeasure")
+    : $(id);
   if (!el) return false;
   const label = (allEntries().find((e) => e.id === id) || { label: id }).label;
   if (!revealControl(el)) {

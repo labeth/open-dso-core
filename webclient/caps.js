@@ -28,6 +28,8 @@ let caps = CAPS_START;     // the scope's capabilities
 let capsServed = false;    // they are read
 let capsGenSeen;           // the caps_gen last read
 let capsBusy = false;
+let capsFlight = null;     // promise of the current /api/caps fetch
+let capsReloadPending = false;
 
 // SCOPE_NAME_FALLBACK names the firmware before its caps are read (or when
 // they name none).
@@ -185,32 +187,45 @@ function capsNormalize(c) {
 // page has not read.
 // TRLC-LINKS: REQ-DSO-204
 async function capsFollow() {
-  if (!st || st.caps_gen === capsGenSeen || capsBusy) return;
+  if (!st || st.caps_gen === capsGenSeen || capsBusy || capsReloadPending) return;
   capsBusy = true;
   const gen = st.caps_gen;
   let got = null;
-  try {
-    const r = await fetch("/api/caps", within(STATUS_WAIT_MS)); // without an end, a scope that goes now would never be asked again
-    if (r.ok) got = await r.json();
-  } catch (e) { /* the next status poll tries again */ } finally { capsBusy = false; }
-  if (!got) return;
+  const p = (async () => {
+    try {
+      const r = await fetch("/api/caps", within(STATUS_WAIT_MS)); // without an end, a scope that goes now would never be asked again
+      if (r.ok) got = await r.json();
+    } catch (e) { /* the next status poll tries again */ }
+  })();
+  capsFlight = p;
+  try { await p; } finally { capsBusy = false; capsFlight = null; }
+  if (!got || capsReloadPending) return;
   caps = capsNormalize(got);
   capsServed = true;
-  capsGenSeen = gen;
+  capsGenSeen = got.caps_gen !== undefined ? got.caps_gen : gen;
   capsApply();
 }
 
 // capsReload fetches /api/caps now and applies it (for example after a user
-// calibration updates a channel's measured probe response).
+// calibration updates a channel's measured probe response), waiting for any
+// in-flight fetch first so a stale reply cannot overwrite it.
 // TRLC-LINKS: REQ-DSO-204
 async function capsReload() {
-  if (capsBusy) { capsGenSeen = undefined; return false; }
-  capsBusy = true;
+  capsReloadPending = true;
+  while (capsFlight) {
+    try { await capsFlight; } catch (e) { /* handled by owner */ }
+  }
+  capsReloadPending = false;
   let got = null;
-  try {
-    const r = await fetch("/api/caps", within(STATUS_WAIT_MS));
-    if (r.ok) got = await r.json();
-  } catch (e) { /* the next status poll tries again */ } finally { capsBusy = false; }
+  capsBusy = true;
+  const p = (async () => {
+    try {
+      const r = await fetch("/api/caps", within(STATUS_WAIT_MS));
+      if (r.ok) got = await r.json();
+    } catch (e) { /* the next status poll tries again */ }
+  })();
+  capsFlight = p;
+  try { await p; } finally { capsBusy = false; capsFlight = null; }
   if (!got) { capsGenSeen = undefined; return false; }
   caps = capsNormalize(got);
   capsServed = true;

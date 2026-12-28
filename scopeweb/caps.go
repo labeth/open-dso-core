@@ -38,6 +38,8 @@ func (s *Scope) CapsDocument() wire.Caps { return s.capsDoc() }
 // ladders and couplings, the display, the storage and the parts present.
 // TRLC-LINKS: REQ-DSO-164
 func (s *Scope) capsDoc() wire.Caps {
+	s.caps.mu.Lock()
+	defer s.caps.mu.Unlock()
 	b := s.cfg.Board
 	p := b.Profile()
 	st := s.state()
@@ -135,13 +137,11 @@ func (s *Scope) capsDoc() wire.Caps {
 	h := fnv.New64a()
 	_, _ = h.Write(body)
 	sum := h.Sum64()
-	s.caps.mu.Lock()
 	if sum != s.caps.hash || s.caps.gen == 0 {
 		s.caps.hash = sum
 		s.caps.gen++
 	}
 	c.Gen = s.caps.gen
-	s.caps.mu.Unlock()
 	return c
 }
 

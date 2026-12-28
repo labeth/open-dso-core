@@ -86,9 +86,11 @@ function buildHarness(fetchImpl) {
     srPreset: mkEl("srPreset", { value: "custom", selectedOptions: [{ textContent: "custom" }] }),
     freeze: mkEl("freeze"),
   };
-  let kicked = 0, redrawn = 0, revealed = [];
+  let kicked = 0, redrawn = 0, mirrorsKicked = 0, revealed = [], statuses = [], srStopped = [], ejStopped = [];
   const src = read("app_superres.js");
   const lanesCode = src.slice(src.indexOf("// sr.lanes are the channels"), src.indexOf("// ==== ETS: phase-coherent"));
+  const exitViewCode = src.slice(src.indexOf("function srExitView()"), src.indexOf("// ==== wiring ===="));
+  const resetLine = src.split("\n").find((l) => l.startsWith('$("srReset").onclick'));
   const compCode = src.slice(src.indexOf("// srChainList returns"), src.indexOf("// TRLC-LINKS: REQ-DSO-019\n$(\"srFit\").onclick"));
   const fpgaViewCode = src.slice(src.indexOf("function srMakeFpgaViewFrame()"), src.indexOf("// TRLC-LINKS: REQ-DSO-141\nfunction srFpgaShow()"));
 
@@ -104,12 +106,16 @@ function buildHarness(fetchImpl) {
     lastSig: "",
     view: { win: { a: 0, b: 1 } },
     sr: {
-      lanes: [1, 2], alignCh: 0, showing: false, comp: false, compFbw: "auto", compSpend: 0.8,
+      lanes: [1, 2], alignCh: 0, showing: false, armed: false, comp: false, compFbw: "auto", compSpend: 0.8,
       compInfo: null, ets: false, fpgaView: false, st: null, etsSt: null, fpga: null,
       cpl: [0, 0], meta: { tdiv_s: 1e-6 }, measBusy: false, measAbort: null, measOpener: null,
     },
+    ej: { armed: false, optStop: false },
+    srModel: null,
     FPGA_WINDOW: 32,
     STATUS_WAIT_MS: 5000,
+    // TRLC-LINKS: REQ-DSO-019
+    probeOf: (ch) => (c.st && c.st["probe" + (ch > 1 ? ch : 1)]) || 1,
     // TRLC-LINKS: REQ-DSO-019
     within: () => ({}),
     // TRLC-LINKS: REQ-DSO-019
@@ -121,13 +127,15 @@ function buildHarness(fetchImpl) {
     // TRLC-LINKS: REQ-DSO-019
     srEtsResult: (s) => s._res,
     // TRLC-LINKS: REQ-DSO-019
-    srStatus() {},
+    srStatus(m) { statuses.push(m); },
+    // TRLC-LINKS: REQ-DSO-019
+    srStop(w) { c.sr.armed = false; if (w) srStopped.push(w); },
+    // TRLC-LINKS: REQ-DSO-019
+    ejStop(w) { c.ej.armed = false; if (w) ejStopped.push(w); },
     // TRLC-LINKS: REQ-DSO-019
     srUpdateStats() {},
     // TRLC-LINKS: REQ-DSO-019
     srEtsUpdateStats() {},
-    // TRLC-LINKS: REQ-DSO-019
-    srExitView() { c.sr.showing = false; },
     // TRLC-LINKS: REQ-DSO-019
     computeDecode() {},
     // TRLC-LINKS: REQ-DSO-019
@@ -139,6 +147,8 @@ function buildHarness(fetchImpl) {
     // TRLC-LINKS: REQ-DSO-019
     kickStatus() { kicked++; },
     // TRLC-LINKS: REQ-DSO-019
+    kickMirrors() { mirrorsKicked++; },
+    // TRLC-LINKS: REQ-DSO-019
     revealControl(el) { revealed.push(el && el.id); return true; },
     // TRLC-LINKS: REQ-DSO-019
     fetch: (...a) => fetchImpl(...a),
@@ -146,14 +156,17 @@ function buildHarness(fetchImpl) {
     capsApply() { for (const h of c.CAPS_HOOKS) h(); },
     AbortController, setTimeout, clearTimeout, Float32Array, Float64Array, Math, Promise, Array, Object,
   };
+  els.srReset = mkEl("srReset");
   vm.createContext(c);
   vm.runInContext(read("ask.js"), c);
   vm.runInContext(read("caps.js").slice(0, read("caps.js").indexOf("// CAPS_HOOKS are")), c);
   vm.runInContext(lanesCode, c);
+  vm.runInContext(exitViewCode, c);
+  vm.runInContext(resetLine, c);
   vm.runInContext(compCode, c);
   vm.runInContext(fpgaViewCode, c);
   vm.runInContext("srMeasPollMs = 5; function setCaps(v) { caps = capsNormalize(v); capsApply(); }", c);
-  return { c, els, segBtns, getKicked: () => kicked, getRedrawn: () => redrawn, revealed };
+  return { c, els, segBtns, getKicked: () => kicked, getRedrawn: () => redrawn, getMirrorsKicked: () => mirrorsKicked, revealed, statuses, srStopped, ejStopped };
 }
 
 // Alternate table for CH2: 5 MHz grid, 0..100 MHz, 40 MHz single-pole rolloff.
@@ -207,7 +220,7 @@ const CH2_WIRE = { ch: 2, probe: 1, df_hz: 5e6, h: CH2_H, f3_hz: 40e6 };
     c.sr.comp = true;
     c.sr.compFbw = 100e6;
     c.sr.st = {
-      n: M / 16, K: 16, sampleS: dt * 16, align: 0, edgeX: 0, gated: false, rail: null,
+      n: M / 4, K: 4, sampleS: dt * 4, align: 0, edgeX: 0, gated: false, rail: null,
       c: [{ vpc: 0.04, offV: 0 }, { vpc: 0.04, offV: 0 }],
       _res: { mean: sig1, mean2: sig2, bitsGained: 2.3 },
     };
@@ -258,7 +271,7 @@ const CH2_WIRE = { ch: 2, probe: 1, df_hz: 5e6, h: CH2_H, f3_hz: 40e6 };
     // FPGA view frame applies the same per-channel split.
     c.sr.fpga = {
       align: 0, cpl: [0, 0], rail: null, tdiv_s: 1e-6, vpc1: 0.04, vpc2: 0.04, off1: 0, off2: 0,
-      res: { factor: 16, sample_s: dt * 16, result: { Mean: sig1, Mean2: sig2, BitsGained: 2.3 } },
+      res: { factor: 4, sample_s: dt * 4, result: { Mean: sig1, Mean2: sig2, BitsGained: 2.3 } },
     };
     c.srMakeFpgaViewFrame();
     assert.deepEqual(Array.from(c.frame.c1), Array.from(want1), "FPGA C1 compensated");
@@ -396,6 +409,395 @@ const CH2_WIRE = { ch: 2, probe: 1, df_hz: 5e6, h: CH2_H, f3_hz: 40e6 };
     assert.equal(aborted, true, "Cancel aborted in-flight POST");
     assert.equal(h.els.srMeasBox.hidden, true);
     assert.match(h.els.srMeasStat.textContent, /cancelled/i);
+  }
+
+  // ---- 7. Finding 3: probe factor mismatch leaves lane uncompensated and warns ----
+  {
+    const { c, els } = buildHarness(async () => ({ ok: false, status: 404 }));
+    const M = 256, dt = 0.5e-9;
+    const sig1 = Float32Array.from({ length: M }, (_, i) => 128 + 30 * Math.cos(2 * Math.PI * 10 * i / M));
+    const sig2 = Float32Array.from({ length: M }, (_, i) => 128 + 30 * Math.sin(2 * Math.PI * 14 * i / M));
+    c.st = { trig_source: 0, probe1: 10, probe2: 1 };
+    c.setCaps({ vertical: { chain_f3_hz: 40e6, chain: [CH1_WIRE, CH2_WIRE] } });
+    c.sr.comp = true;
+    c.sr.compFbw = 100e6;
+    c.sr.showing = true;
+    c.sr.st = {
+      n: M / 4, K: 4, sampleS: dt * 4, align: 0, edgeX: 0, gated: false, rail: null,
+      c: [{ vpc: 0.04, offV: 0 }, { vpc: 0.04, offV: 0 }],
+      _res: { mean: sig1, mean2: sig2, bitsGained: 2.3 },
+    };
+    c.srMakeViewFrame();
+    assert.deepEqual(Array.from(c.frame.sr, (s) => s.comp), [true, true], "matching probes compensate both lanes");
+
+    // Switch CH1 probe from 10x to 1x: status follow re-renders CH1 uncompensated, CH2 still compensated.
+    c.st.probe1 = 1;
+    assert.equal(typeof c.srStatusFollow, "function", "srStatusFollow helper exists");
+    c.srStatusFollow();
+    assert.strictEqual(c.frame.c1, sig1, "mismatched CH1 lane stays uncompensated");
+    assert.deepEqual(Array.from(c.frame.sr, (s) => s.comp), [false, true], "only matching CH2 lane compensated");
+    assert.match(els.srCompInfo.textContent, /CH1.*10×.*1×/i, "info line names CH1 probe mismatch in plain words");
+    assert.match(els.srCompInfo.textContent, /uncompensated|measure again/i, "info line advises re-measuring");
+
+    // Off-state readout also flags the probe mismatch.
+    c.sr.comp = false; c.sr.showing = false; c.sr.compInfo = null;
+    c.srUpdateCompInfo();
+    assert.match(els.srCompInfo.textContent, /CH1.*10×.*1×/, "off-state info also shows CH1 probe mismatch");
+
+    // applyStatus in app_core.js invokes srStatusFollow.
+    assert.ok(read("app_core.js").includes("srStatusFollow"), "applyStatus calls srStatusFollow");
+  }
+
+  // ---- 8. Finding 6 (page): hostile chain tables rejected by srChainList ----
+  {
+    const { c, els } = buildHarness(async () => ({ ok: false, status: 404 }));
+    c.setCaps({
+      vertical: {
+        chain: [
+          { ch: 1, probe: 10, df_hz: Infinity, h: [1, 0.5], f3_hz: 0 },
+          { ch: 2, probe: 1, df_hz: 4e6, h: [1, NaN, 0.8], f3_hz: 0 },
+        ],
+      },
+    });
+    assert.equal(c.srHasChain(), false, "Infinity df and NaN h rejected");
+    assert.equal(els.srCompRow.hidden, true);
+    c.setCaps({ vertical: { chain: [{ ch: 1, probe: 10, df_hz: 4e6, h: [1, -0.06, 0.8], f3_hz: 0 }] } });
+    assert.equal(c.srHasChain(), false, "negative h rejected");
+  }
+
+  // ---- 9. Finding 8: manual BW targets capped at table end and 0.8*rawNyq ----
+  {
+    const { c, els } = buildHarness(async () => ({ ok: false, status: 404 }));
+    const M = 256, dt = 0.5e-9;
+    const sig1 = Float32Array.from({ length: M }, (_, i) => 128 + 30 * Math.cos(2 * Math.PI * 10 * i / M));
+    const tab96H = Array.from({ length: 25 }, (_, i) => 1 / Math.hypot(1, (i * 4e6) / 70e6)); // 0..96 MHz
+    const tab96Wire = { ch: 1, probe: 10, df_hz: 4e6, h: tab96H, f3_hz: 70e6 };
+    c.st = { trig_source: 0, probe1: 10 };
+    c.setCaps({ vertical: { chain_f3_hz: 70e6, chain: [tab96Wire] } });
+    c.sr.comp = true;
+    c.sr.compFbw = 200e6;
+    c.sr.st = {
+      n: M / 4, K: 4, sampleS: 2e-9, align: 0, edgeX: 0, gated: false, rail: null,
+      c: [{ vpc: 0.04, offV: 0 }, { vpc: 0.04, offV: 0 }],
+      _res: { mean: sig1, mean2: null, bitsGained: 2.3 },
+    };
+    c.srMakeViewFrame();
+    const want96 = compLib.srCompensate(sig1, dt, { fbw: 96e6 }, { df: 4e6, h: tab96H, f3: 70e6 }).comp;
+    assert.deepEqual(Array.from(c.frame.c1), Array.from(want96), "200 MHz manual target capped to 96 MHz table end");
+    assert.ok(els.srCompInfo.textContent.includes("target 200 MHz capped to 96 MHz: end of the measured table"),
+      "info line names table-end cap: " + els.srCompInfo.textContent);
+
+    // Non-view preview also shows table-end cap.
+    c.sr.showing = false; c.sr.compInfo = null;
+    c.srUpdateCompInfo();
+    assert.ok(els.srCompInfo.textContent.includes("target 200 MHz capped to 96 MHz: end of the measured table"),
+      "preview info names table-end cap: " + els.srCompInfo.textContent);
+
+    // Decimated stack (12.5 MS/s -> rawNyq = 6.25 MHz -> 0.8*rawNyq = 5 MHz): capped by sample rate.
+    c.setCaps({ vertical: { chain_f3_hz: 72.8e6, chain: [CH1_WIRE] } });
+    c.sr.compFbw = 150e6;
+    c.sr.st.sampleS = 80e-9; // 12.5 MS/s
+    c.sr.st.K = 32;          // fine grid 400 MS/s (dt = 2.5 ns)
+    c.srMakeViewFrame();
+    const want5 = compLib.srCompensate(sig1, 80e-9 / 32, { fbw: 5e6 }, { df: CH1_WIRE.df_hz, h: CH1_WIRE.h, f3: CH1_WIRE.f3_hz }).comp;
+    assert.deepEqual(Array.from(c.frame.c1), Array.from(want5), "150 MHz manual target capped to 5 MHz (0.8*rawNyq)");
+    assert.ok(els.srCompInfo.textContent.includes("target 150 MHz capped to 5 MHz: half the sample rate"),
+      "info line names sample-rate cap: " + els.srCompInfo.textContent);
+  }
+
+  // ---- 10. Finding 9: deleting usercal while viewing compensated stack re-renders uncompensated ----
+  {
+    const h = buildHarness(async () => ({ ok: false, status: 404 }));
+    const { c, els } = h;
+    const M = 256, dt = 0.5e-9;
+    const sig1 = Float32Array.from({ length: M }, (_, i) => 128 + 30 * Math.cos(2 * Math.PI * 10 * i / M));
+    c.st = { trig_source: 0, probe1: 10 };
+    c.setCaps({ vertical: { chain_f3_hz: 72.8e6, chain: [CH1_WIRE] } });
+    c.sr.comp = true;
+    c.sr.compFbw = 100e6;
+    c.sr.st = {
+      n: M / 4, K: 4, sampleS: 2e-9, align: 0, edgeX: 0, gated: false, rail: null,
+      c: [{ vpc: 0.04, offV: 0 }, { vpc: 0.04, offV: 0 }],
+      _res: { mean: sig1, mean2: null, bitsGained: 2.3 },
+    };
+    c.srMakeViewFrame();
+    c.sr.showing = true;
+    assert.equal(c.frame.sr[0].comp, true, "stack starts compensated");
+    const drawsBefore = h.getRedrawn();
+
+    // User calibration deleted -> caps no longer contain chain.
+    c.setCaps({ vertical: {} });
+    assert.equal(c.sr.comp, false);
+    assert.equal(els.srCompRow.hidden, true);
+    assert.strictEqual(c.frame.c1, sig1, "displayed stack re-rendered uncompensated after usercal delete");
+    assert.equal(c.frame.sr[0].comp, false, "frame.sr marks lane uncompensated");
+    assert.ok(h.getRedrawn() > drawsBefore, "redraw called after usercal delete");
+  }
+
+  // ---- 11. Finding 10: stale sr.compInfo cleared on exit view, applyFrame, reset, and caps update ----
+  {
+    const { c, els } = buildHarness(async () => ({ ok: false, status: 404 }));
+    const M = 256;
+    const sig1 = Float32Array.from({ length: M }, (_, i) => 128 + 30 * Math.cos(2 * Math.PI * 10 * i / M));
+    c.st = { trig_source: 0, probe1: 10 };
+    c.setCaps({ vertical: { chain_f3_hz: 72.8e6, chain: [CH1_WIRE] } });
+    c.sr.comp = true;
+    c.sr.compFbw = "auto";
+    c.sr.st = {
+      n: M / 4, K: 4, sampleS: 2e-9, align: 0, edgeX: 0, gated: false, rail: null,
+      c: [{ vpc: 0.04, offV: 0 }, { vpc: 0.04, offV: 0 }],
+      _res: { mean: sig1, mean2: null, bitsGained: 2.3 },
+    };
+    c.srMakeViewFrame();
+    c.sr.showing = true;
+    assert.ok(c.sr.compInfo && c.sr.compInfo.measF3 === 72.8e6, "compInfo populated while viewing");
+
+    // 11a. srExitView clears sr.compInfo and updates readout.
+    c.srExitView();
+    assert.equal(c.sr.compInfo, null, "srExitView clears sr.compInfo");
+    assert.match(els.srCompInfo.textContent, /view the stack/, "readout returns to non-view text after srExitView");
+
+    // 11b. Else branch of srApplyChainCaps clears stale sr.compInfo when re-measured while not viewing.
+    c.sr.compFbw = 100e6;
+    c.sr.compInfo = { ch: 1, measF3: 72.8e6, recoveredF3: 88.5e6, peakBoostDb: 4.4 };
+    c.st.probe1 = 1;
+    const ch1New40 = { ch: 1, probe: 1, df_hz: 5e6, h: CH2_H, f3_hz: 40e6 };
+    c.setCaps({ vertical: { chain_f3_hz: 40e6, chain: [ch1New40] } });
+    assert.equal(c.sr.compInfo, null, "srApplyChainCaps clears cached compInfo when not viewing");
+    assert.match(els.srCompInfo.textContent, /CH1 · −3 dB 40 MHz/, "readout reflects newly measured 40 MHz table");
+
+    // 11c. srReset clears sr.compInfo even when not viewing.
+    c.sr.compInfo = { ch: 1, measF3: 72.8e6, recoveredF3: 88.5e6, peakBoostDb: 4.4 };
+    els.srReset.onclick();
+    assert.equal(c.sr.compInfo, null, "srReset clears sr.compInfo");
+
+    // 11d. app_core.js applyFrame clears sr.compInfo when exiting sr.showing.
+    const coreSrc = read("app_core.js");
+    const afFn = /function applyFrame\(f\)\s*\{[^]*?\n}\n/.exec(coreSrc)[0];
+    let updated = 0;
+    const afCtx = {
+      sr: { showing: true, compInfo: { ch: 1, measF3: 72.8e6 }, savedWin: null },
+      view: { win: { a: 0.2, b: 0.8 }, vwin: { a: 0, b: 1 } },
+      userZoomed: true, frame: null, lastSeq: 0, lastSig: "", lastEdgeFrac: null, framesUndrawn: 0,
+      zm: { failMark: null },
+      // TRLC-LINKS: REQ-DSO-019
+      $: () => mkEl("srShow"),
+      // TRLC-LINKS: REQ-DSO-019
+      srUpdateCompInfo() { updated++; },
+      // TRLC-LINKS: REQ-DSO-019
+      dispKeep() {},
+      // TRLC-LINKS: REQ-DSO-019
+      acqSig: () => "sig",
+      // TRLC-LINKS: REQ-DSO-019
+      homeWindow: () => ({ a: 0, b: 1 }),
+      // TRLC-LINKS: REQ-DSO-019
+      renderSoon() {},
+    };
+    vm.createContext(afCtx);
+    vm.runInContext(afFn, afCtx);
+    afCtx.applyFrame({ seq: 5, edge_frac: 0.5 });
+    assert.equal(afCtx.sr.showing, false);
+    assert.equal(afCtx.sr.compInfo, null, "applyFrame clears sr.compInfo when exiting stack view");
+    assert.equal(updated, 1, "applyFrame refreshes comp info when exiting stack view");
+  }
+
+  // ---- 12. Finding 13 (page): f3_hz == 0 displays > <tabEnd> instead of fabricated tail ----
+  {
+    const { c, els } = buildHarness(async () => ({ ok: false, status: 404 }));
+    const highBwH = Array.from({ length: 25 }, (_, i) => 1 - 0.2 * (i / 24)); // 0..96 MHz, h[last]=0.80
+    const highBwWire = { ch: 1, probe: 10, df_hz: 4e6, h: highBwH, f3_hz: 0 };
+    c.st = { trig_source: 0, probe1: 10 };
+    c.setCaps({ vertical: { chain: [highBwWire] } });
+    assert.match(els.srCompInfo.textContent, /CH1 > 96 MHz/, "off-state info shows > 96 MHz when f3_hz == 0");
+    c.sr.comp = true;
+    c.sr.compFbw = 80e6;
+    c.sr.compInfo = null;
+    c.srUpdateCompInfo();
+    assert.match(els.srCompInfo.textContent, /−3 dB > 96 MHz →/, "on-state info shows > 96 MHz instead of fabricated tail or 0 Hz");
+  }
+
+  // ---- 13. Finding 16 (page): srMeasRun stops armed super-res and eye loops ----
+  {
+    const h = buildHarness(async (url) => {
+      if (url.startsWith("/api/usercal/response")) {
+        return {
+          ok: true, status: 200,
+          // TRLC-LINKS: REQ-DSO-019
+          json: async () => ({ response: CH1_WIRE, summary: "Response calibration done: CH1" }),
+        };
+      }
+      if (url === "/api/usercal/progress") {
+        return {
+          ok: true, status: 200,
+          // TRLC-LINKS: REQ-DSO-019
+          json: async () => ({ running: false, text: "done", done: 1 }),
+        };
+      }
+      if (url === "/api/caps") {
+        return {
+          ok: true, status: 200,
+          // TRLC-LINKS: REQ-DSO-019
+          json: async () => ({ caps_gen: 2, vertical: { chain: [CH1_WIRE] } }),
+        };
+      }
+      return { ok: false, status: 404 };
+    });
+    h.c.sr.armed = true;
+    h.c.ej.armed = true;
+    await h.c.srMeasRun();
+    assert.equal(h.c.sr.armed, false, "super-res disarmed when measurement starts");
+    assert.equal(h.c.ej.armed, false, "eye diagram disarmed when measurement starts");
+    assert.equal(h.srStopped.length, 1, "srStop called with reason");
+    assert.match(h.srStopped[0], /probe response/i);
+    assert.equal(h.ejStopped.length, 1, "ejStop called with reason");
+    assert.match(h.ejStopped[0], /probe response/i);
+  }
+
+  // ---- 14. Finding 17: cancel aborts in-flight progress poll immediately and restores focus ----
+  {
+    let progAborted = false, progStarted;
+    const progWait = new Promise((res) => { progStarted = res; });
+    const h = buildHarness(async (url, opts) => {
+      if (url.startsWith("/api/usercal/response")) {
+        return new Promise((_res, rej) => {
+          opts.signal.addEventListener("abort", () => rej(new Error("aborted")));
+        });
+      }
+      if (url === "/api/usercal/progress") {
+        progStarted();
+        return new Promise((_res, rej) => {
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => { progAborted = true; rej(new Error("prog aborted")); });
+          }
+        });
+      }
+      return { ok: false, status: 404 };
+    });
+    h.c.STATUS_WAIT_MS = 400;
+    let focusedWhileDisabled = null;
+    // TRLC-LINKS: REQ-DSO-019
+    h.els.srCompMeasure.focus = function () { focusedWhileDisabled = this.disabled; this._focused = true; };
+
+    h.els.srCompMeasure.onclick();
+    const runP = h.c.srMeasRun();
+    await progWait;
+    const t0 = Date.now();
+    h.els.srMeasCancel.onclick();
+    await runP;
+    const elapsed = Date.now() - t0;
+
+    assert.equal(progAborted, true, "Cancel aborted in-flight /api/usercal/progress fetch");
+    assert.ok(elapsed < 150, `Cancel finished promptly without waiting for STATUS_WAIT_MS (${elapsed} ms)`);
+    assert.equal(h.c.sr.measBusy, false);
+    assert.equal(h.c.sr.measOpener, null, "measOpener cleared on cancel");
+    assert.equal(h.els.srCompMeasure._focused, true, "opener button refocused on cancel");
+    assert.equal(focusedWhileDisabled, false, "opener refocused only after being re-enabled");
+  }
+
+  // ---- 15. Finding 20: preset state does not drift when picked before measuring ----
+  {
+    const h = buildHarness(async () => ({ ok: false, status: 404 }));
+    const { c, els } = h;
+    c.setCaps({ vertical: {} });
+    els.srPreset.value = "hibw";
+    els.srPreset.selectedOptions = [{ textContent: "max bandwidth" }];
+    els.srPreset.onchange();
+    assert.equal(c.sr.comp, false);
+    assert.equal(els.srPreset.value, "custom", "preset drops to custom when BW comp cannot be enabled");
+    assert.match(h.statuses[h.statuses.length - 1], /BW comp.*not measured|probe response/i,
+      "srStatus notes BW comp was skipped because no probe response is measured");
+
+    // Deleting usercal while hibw preset is active also resets preset to custom.
+    c.setCaps({ vertical: { chain_f3_hz: 72.8e6, chain: [CH1_WIRE] } });
+    els.srPreset.value = "hibw";
+    els.srPreset.selectedOptions = [{ textContent: "max bandwidth" }];
+    els.srPreset.onchange();
+    assert.equal(c.sr.comp, true);
+    assert.equal(els.srPreset.value, "hibw");
+    c.setCaps({ vertical: {} });
+    assert.equal(c.sr.comp, false);
+    assert.equal(els.srPreset.value, "custom", "preset resets to custom when tables are removed");
+  }
+
+  // ---- 16. Finding 23: All settings jump arrow and mirror sync after srMeasControls ----
+  {
+    // 16a. allGo("srCompMeasure") jumps to #srCompRemeasure when #srCompHint is hidden.
+    const allSrc = read("app_allset.js");
+    const allGoFn = /function allGo\(id\)\s*\{[^]*?\n}\n/.exec(allSrc)[0];
+    const pane = mkEl("p-sr");
+    const hint = mkEl("srCompHint", { hidden: true });
+    const measBtn = mkEl("srCompMeasure", { hidden: false, getClientRects: () => [], closest: () => pane });
+    const remeasBtn = mkEl("srCompRemeasure", { hidden: false, getClientRects: () => [{}], closest: () => pane });
+    const toasts = [];
+    const goCtx = {
+      // TRLC-LINKS: REQ-DSO-219
+      $: (id) => ({ srCompHint: hint, srCompMeasure: measBtn, srCompRemeasure: remeasBtn })[id] || null,
+      // TRLC-LINKS: REQ-DSO-219
+      allEntries: () => [{ id: "srCompMeasure", label: "Measure probe response" }],
+      ALL_WHEN: [["#srCompHint", "when no probe response is measured"]],
+      // TRLC-LINKS: REQ-DSO-219
+      revealControl: () => true,
+      // TRLC-LINKS: REQ-DSO-219
+      flash: () => {},
+      // TRLC-LINKS: REQ-DSO-219
+      toast: (m) => toasts.push(m),
+    };
+    vm.createContext(goCtx);
+    vm.runInContext(allGoFn, goCtx);
+    goCtx.allGo("srCompMeasure");
+    assert.equal(remeasBtn._focused, true, "allGo jumps to #srCompRemeasure when #srCompHint is hidden");
+    assert.deepEqual(toasts, [], "no 'shows when no probe response is measured' toast when a table exists");
+
+    // 16b. srMeasControls kicks mirrors so All settings button updates immediately after refusal/cancel.
+    const h = buildHarness(async () => ({
+      ok: false, status: 409,
+      // TRLC-LINKS: REQ-DSO-019
+      json: async () => ({ error: "clipped" }),
+    }));
+    const before = h.getMirrorsKicked();
+    h.els.srCompMeasure.onclick();
+    await h.c.srMeasRun();
+    assert.ok(h.getMirrorsKicked() > before, "srMeasControls calls kickMirrors()");
+  }
+
+  // ---- 17. Finding 24 (page): trigger-source change refreshes #srCompInfo when #srCh is 'both' ----
+  {
+    const { c, els } = buildHarness(async () => ({ ok: false, status: 404 }));
+    c.st = { trig_source: 0, probe1: 10, probe2: 1 };
+    c.setCaps({ vertical: { chain_f3_hz: 40e6, chain: [CH1_WIRE, CH2_WIRE] } });
+    c.sr.comp = true;
+    c.sr.compFbw = 100e6;
+    els.srCh.value = "0";
+    c.srUpdateCompInfo();
+    assert.match(els.srCompInfo.textContent, /^CH1 · −3 dB 73 MHz/, "starts on CH1");
+
+    // Change trigger source via status follow (as applyStatus/stTake does).
+    c.st.trig_source = 1;
+    c.srStatusFollow();
+    assert.match(els.srCompInfo.textContent, /^CH2 · −3 dB 40 MHz/, "updates to CH2 when trigger source changes");
+
+    // Also verify app_controls.js #source.onchange refreshes comp info on success.
+    const ctlSrc = read("app_controls.js");
+    const srcLine = ctlSrc.split("\n").find((l) => l.includes('$("source").onchange'));
+    let refreshed = 0;
+    const scCtx = {
+      st: { trig_source: 0 },
+      sr: { showing: false, compInfo: { ch: 1 } },
+      // TRLC-LINKS: REQ-DSO-204
+      $: (id) => id === "source" ? (scCtx._src ||= mkEl("source", { value: "1" })) : null,
+      // TRLC-LINKS: REQ-DSO-204
+      send: async () => ({ ok: true }),
+      // TRLC-LINKS: REQ-DSO-204
+      stTake(r, k, v) { if (r && r.ok && scCtx.st) scCtx.st[k] = v; },
+      // TRLC-LINKS: REQ-DSO-019
+      srUpdateCompInfo() { refreshed++; },
+    };
+    vm.createContext(scCtx);
+    vm.runInContext(srcLine, scCtx);
+    scCtx._src.onchange();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(refreshed, 1, "#source.onchange refreshes srUpdateCompInfo when !sr.showing");
+    assert.equal(scCtx.sr.compInfo, null, "#source.onchange clears cached sr.compInfo");
   }
 
   console.log("ALL PASS");

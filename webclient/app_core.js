@@ -395,7 +395,9 @@ function applyFrame(f) {
   if (sr.showing) { // unfrozen behind our back (freeze button): leave stack view cleanly
     sr.savedWin = { a: view.win.a, b: view.win.b, zoomed: userZoomed };
     sr.showing = false;
+    sr.compInfo = null;
     $("srShow").classList.remove("on");
+    if (typeof srUpdateCompInfo === "function") srUpdateCompInfo();
   }
   const was = frame;
   frame = f; lastSeq = f.seq;
@@ -560,6 +562,7 @@ function applyStatus() {
   }
   updateStatusLine();
   if (typeof shellStatus === "function") shellStatus();
+  if (typeof srStatusFollow === "function") srStatusFollow();
   refreshAria();
   syncMirrors();
 }

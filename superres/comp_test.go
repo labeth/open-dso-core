@@ -142,13 +142,68 @@ func TestCompAutoCaps(t *testing.T) {
 	if o := CompAuto(7, 500e6, 0.8, tab); o.Fbw > 200e6+1 {
 		t.Errorf("fbw %g exceeds the 200 MHz table cap", o.Fbw)
 	}
-	// The 40 MHz floor (when ceil >= 40 MHz).
-	if o := CompAuto(0.1, 250e6, 0.8, tab); o.Fbw < 40e6-1 {
-		t.Errorf("fbw %g under the 40 MHz floor", o.Fbw)
+	// Small positive budget on the example table stays within its noise budget
+	// (cut-only through the 52 MHz resonance peak).
+	if o := CompAuto(0.1, 250e6, 0.8, tab); o.Fbw < 40e6-1 || CompFigures(o, tab).PeakBoostDb > o.BudgetDb+0.05 {
+		t.Errorf("small-budget auto fbw=%g peak=%g budget=%g", o.Fbw, CompFigures(o, tab).PeakBoostDb, o.BudgetDb)
 	}
 	// Slow record whose 0.8·Nyquist lies below 40 MHz.
 	if o := CompAuto(0, 10e6, 0.8, tab); o.Fbw > 8e6+1 || CompFigures(o, tab).PeakBoostDb < 0 {
 		t.Errorf("slow-record auto fbw=%g peak=%g", o.Fbw, CompFigures(o, tab).PeakBoostDb)
+	}
+	// Low-bandwidth 1× probe (10 MHz single-pole, 60 MHz end) with +1.0 bit:
+	// auto must stay within its noise budget (not pinned to a 40 MHz floor).
+	h1x := make([]float64, 31)
+	for i := range h1x {
+		h1x[i] = 1 / math.Hypot(1, float64(i)*2e6/10e6)
+	}
+	tab1x := CompTable{Df: 2e6, H: h1x}
+	o1x := CompAuto(1.0, 250e6, 0.8, tab1x)
+	info1x := CompFigures(o1x, tab1x)
+	if info1x.PeakBoostDb > o1x.BudgetDb+0.05 || o1x.Fbw >= 40e6 {
+		t.Errorf("1× probe auto violated budget: fbw=%g peak=%.2f dB budget=%.2f dB", o1x.Fbw, info1x.PeakBoostDb, o1x.BudgetDb)
+	}
+	// Zero bits gained (e.g. drizzle): 0 dB boost budget (cut-only, never boosts noise).
+	o0 := CompAuto(0, 250e6, 0.8, tab)
+	info0 := CompFigures(o0, tab)
+	if o0.BudgetDb != 0 || info0.PeakBoostDb != 0 || CompGain(52e6, o0, tab) >= 1 || info0.RecoveredF3 < 65e6 {
+		t.Errorf("0-bit auto = (budget=%g peak=%g g52=%g f3=%g), want cut-only 0 dB boost", o0.BudgetDb, info0.PeakBoostDb, CompGain(52e6, o0, tab), info0.RecoveredF3)
+	}
+}
+
+// TestCompHostileAndFlatTables checks that broken/hostile tables are rejected
+// without producing NaN/negative gain, and that a table staying above −3 dB
+// reports MeasF3 == 0 rather than inventing a crossing in the 120 MHz tail.
+// TRLC-LINKS: REQ-DSO-142
+func TestCompHostileAndFlatTables(t *testing.T) {
+	bad := []CompTable{
+		{Df: math.Inf(1), H: []float64{1, 0.5}},
+		{Df: 1e15, H: []float64{1, 0.5}},
+		{Df: 1e4, H: []float64{1, 0.5}},
+		{Df: 4e6, H: []float64{1, math.NaN(), 0.8}},
+		{Df: 4e6, H: []float64{1, math.Inf(1), 0.8}},
+		{Df: 4e6, H: []float64{1, -0.06, 0.8}},
+		{Df: 4e6, H: []float64{1, 0, 0.8}},
+		{Df: 4e6, H: make([]float64, 257)},
+		{Df: 4e6, H: []float64{1, 0.8}, F3: math.Inf(1)},
+		{Df: 4e6, H: []float64{1, 0.8}, F3: -1},
+	}
+	for i := range bad[7].H {
+		bad[7].H[i] = 1
+	}
+	for i, bt := range bad {
+		if bt.valid() {
+			t.Errorf("bad table %d accepted as valid", i)
+		}
+	}
+	// Table staying above −3 dB up to 96 MHz (h[last] = 0.80, F3 = 0): no tail fabrication.
+	flatH := make([]float64, 25)
+	for i := range flatH {
+		flatH[i] = 1 - 0.2*float64(i)/24
+	}
+	flat := CompTable{Df: 4e6, H: flatH}
+	if f3 := CompFigures(CompOpts{Fbw: 96e6}, flat).MeasF3; f3 != 0 {
+		t.Errorf("flat table MeasF3 = %g Hz, want 0 (not extrapolated tail)", f3)
 	}
 }
 

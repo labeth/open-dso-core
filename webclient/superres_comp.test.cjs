@@ -275,5 +275,67 @@ function toneAmp(x, M, cyclesPerRecord) {
   check("auto: within a 10 MHz record", o.fbw <= 8e6 && info.peakBoostDb >= 0, `fbw=${o.fbw} peak=${info.peakBoostDb.toFixed(2)}dB`);
 }
 
+// ---- hostile / broken tables rejected cleanly (no freeze, no NaN, no phase-inverting negative gain) ----
+{
+  const badTables = [
+    ["df=Infinity", { df_hz: Infinity, h: [1, 0.5] }],
+    ["df=1e15", { df_hz: 1e15, h: [1, 0.5] }],
+    ["df too small", { df_hz: 1e4, h: [1, 0.5] }],
+    ["h has NaN", { df_hz: 4e6, h: [1, NaN, 0.8] }],
+    ["h has Infinity", { df_hz: 4e6, h: [1, Infinity, 0.8] }],
+    ["h has negative", { df_hz: 4e6, h: [1, -0.06, 0.8] }],
+    ["h has zero", { df_hz: 4e6, h: [1, 0, 0.8] }],
+    ["h has string", { df_hz: 4e6, h: [1, "0.5"] }],
+    ["h too long (>256)", { df_hz: 4e6, h: Array(257).fill(1) }],
+    ["f3=Infinity", { df_hz: 4e6, h: [1, 0.8], f3_hz: Infinity }],
+    ["f3<0", { df_hz: 4e6, h: [1, 0.8], f3_hz: -1 }],
+  ];
+  for (const [label, bt] of badTables) {
+    check("hostile table rejected: " + label, C.srCompTable(bt) === null);
+  }
+  const negTab = { df_hz: 4e6, h: [1, -0.06, 0.8] };
+  const nanTab = { df_hz: 4e6, h: [1, NaN, 0.8] };
+  check("negative table does not produce negative gain", C.srCompGain(4e6, C.SRCOMP_DEFAULT, negTab) === 1);
+  check("NaN table does not produce NaN gain", C.srCompGain(4e6, C.SRCOMP_DEFAULT, nanTab) === 1);
+  const sig = Float32Array.from({ length: 64 }, (_, i) => 128 + 20 * Math.sin(i * 0.3));
+  const rNan = C.srCompensate(sig, 1e-9, {}, nanTab);
+  check("NaN table returns input untouched without NaN", rNan.comp === sig && rNan.comp.every(Number.isFinite));
+  const infInfo = C.srCompInfo({}, { df_hz: Infinity, h: [1, 0.5] });
+  check("Infinity df table returns zero info without hanging", infInfo.peakBoostDb === 0 && infInfo.recoveredF3 === 0 && infInfo.measF3 === 0);
+  const hugeFbwInfo = C.srCompInfo({ fbw: 1e15 }, TAB);
+  check("huge fbw scan is bounded without hanging", Number.isFinite(hugeFbwInfo.peakBoostDb));
+}
+
+// ---- auto budget: low-BW 1x probe stays within budget; 0 bits gained never boosts ----
+{
+  const h1x = Array.from({ length: 31 }, (_, i) => 1 / Math.hypot(1, (i * 2e6) / 10e6));
+  const tab1x = { df: 2e6, h: h1x }; // 10 MHz single-pole, 0..60 MHz
+  const o1x = C.srCompAuto(1.0, 250e6, 0.8, tab1x);
+  const info1x = C.srCompInfo(o1x, tab1x);
+  check("auto: 1x 10 MHz probe (+1 bit) fits noise budget",
+    info1x.peakBoostDb <= o1x.budgetDb + 0.05 && o1x.fbw < 40e6,
+    `fbw=${(o1x.fbw / 1e6).toFixed(1)}MHz peak=${info1x.peakBoostDb.toFixed(2)}dB budget=${o1x.budgetDb.toFixed(2)}dB`);
+
+  const o0 = C.srCompAuto(0, 250e6, 0.8, TAB);
+  const info0 = C.srCompInfo(o0, TAB);
+  check("auto: 0 bits gained gives 0 dB budget and no boost (cut-only)",
+    o0.budgetDb === 0 && info0.peakBoostDb === 0 && C.srCompGain(52e6, o0, TAB) < 1 && info0.recoveredF3 > 65e6,
+    `budget=${o0.budgetDb} peak=${info0.peakBoostDb.toFixed(2)}dB f3=${(info0.recoveredF3 / 1e6).toFixed(1)}MHz`);
+
+  const o1x0 = C.srCompAuto(0, 250e6, 0.8, tab1x);
+  const info1x0 = C.srCompInfo(o1x0, tab1x);
+  check("auto: 1x probe with 0 bits gained gives 0 dB boost and keeps probe BW",
+    o1x0.budgetDb === 0 && info1x0.peakBoostDb === 0 && info1x0.recoveredF3 > 8e6,
+    `peak=${info1x0.peakBoostDb.toFixed(2)}dB f3=${(info1x0.recoveredF3 / 1e6).toFixed(1)}MHz`);
+}
+
+// ---- srCompMeasF3 does not invent a crossing from the 120 MHz tail when table stays above -3 dB ----
+{
+  const highBw = { df_hz: 4e6, h: Array.from({ length: 25 }, (_, i) => 1 - 0.2 * (i / 24)), f3_hz: 0 };
+  check("srCompMeasF3 returns 0 when table never drops to -3 dB", C.srCompMeasF3(highBw) === 0,
+    "got " + C.srCompMeasF3(highBw));
+  check("srCompInfo.measF3 is 0 when table never drops to -3 dB", C.srCompInfo({ fbw: 96e6 }, highBw).measF3 === 0);
+}
+
 if (fails) { console.log(fails + " FAILURES"); process.exit(1); }
 console.log("ALL PASS");

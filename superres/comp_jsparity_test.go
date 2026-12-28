@@ -66,17 +66,29 @@ func TestCompParityJS(t *testing.T) {
 
 	// Tables: 0 = present bench's 51-point example, 1 = a 21-point 5 MHz table
 	// up to 100 MHz with no explicit F3 (exercises derived measF3 and a 100 MHz
-	// tail boundary), 2 = empty table (exercises the uncompensated no-op).
+	// tail boundary), 2 = empty table (exercises the uncompensated no-op),
+	// 3 = 1× low-BW 10 MHz probe up to 60 MHz (exercises auto below 40 MHz),
+	// 4 = flat/high-BW 96 MHz table staying above −3 dB (exercises measF3 == 0).
 	altH := make([]float64, 21)
 	for i := range altH {
 		f := float64(i) * 5e6
 		altH[i] = (1 + 0.15*math.Exp(-math.Pow((f-35e6)/12e6, 2))) / math.Hypot(1, f/55e6)
 	}
 	altH[0] = 1
+	probe1xH := make([]float64, 31)
+	for i := range probe1xH {
+		probe1xH[i] = 1 / math.Hypot(1, float64(i)*2e6/10e6)
+	}
+	flat96H := make([]float64, 25)
+	for i := range flat96H {
+		flat96H[i] = 1 - 0.2*float64(i)/24
+	}
 	tables := []CompTable{
 		compExampleTable,
 		{Df: 5e6, H: altH},
 		{},
+		{Df: 2e6, H: probe1xH},
+		{Df: 4e6, H: flat96H},
 	}
 
 	// Frequency grid: the whole 0..200 MHz cal + tail band at 0.25 MHz, the cal
@@ -104,9 +116,11 @@ func TestCompParityJS(t *testing.T) {
 		{1, &jsOpts{Fbw: 90e6}}, // alternate table (5 MHz grid, 100 MHz end, derived F3)
 		{1, &jsOpts{Fbw: 150e6}},
 		{2, nil}, // empty table (identity gain, zero figures)
+		{3, &jsOpts{Fbw: 20e6}},
+		{4, &jsOpts{Fbw: 96e6}}, // stays above −3 dB inside table (measF3 == 0)
 	}
 	autos := []autoCase{
-		{0, 0, 250e6, 0.8},   // no measured bits → the 4 dB budget floor
+		{0, 0, 250e6, 0.8},   // no measured bits → 0 dB cut-only budget
 		{0, 1.0, 250e6, 0.8}, // modest bit budgets across the dip/peak band
 		{0, 1.5, 250e6, 0.8},
 		{0, 2.3, 250e6, 0.8},
@@ -114,13 +128,16 @@ func TestCompParityJS(t *testing.T) {
 		{0, 5.0, 250e6, 0.8},
 		{0, 7.0, 250e6, 0.9},  // high budget → the 200 MHz table-end ceiling
 		{0, 3.3, 62.5e6, 0.8}, // low raw Nyquist → the 0.8·Nyq bandwidth cap
-		{0, 3.3, 40e6, 0.8},   // cap below the 40 MHz floor → ceil wins
-		{0, 0, 10e6, 0.8},     // slow record + floor budget → ceil < 40 MHz
+		{0, 3.3, 40e6, 0.8},   // low Nyquist ceiling
+		{0, 0, 10e6, 0.8},     // slow record + 0 bits
 		{0, 2.3, 0, 0},        // rawNyq/spend fallbacks (250e6 / 0.8)
 		{0, 5.0, 500e6, 0.65},
 		{1, 3.0, 250e6, 0.8}, // alternate table: bisection and 100 MHz end ceiling
 		{1, 8.0, 500e6, 0.9},
 		{2, 2.3, 250e6, 0.8}, // empty table
+		{3, 0, 250e6, 0.8},   // 1× probe with 0 bits gained (cut-only)
+		{3, 1.0, 250e6, 0.8}, // 1× probe with +1 bit (below 40 MHz)
+		{4, 2.0, 250e6, 0.8}, // flat 96 MHz table
 	}
 
 	// srCompensate cases: gaps (leading/mid/trailing), a non-pow2 length that

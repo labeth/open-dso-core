@@ -32,9 +32,33 @@ type CompTable struct {
 	F3 float64   `json:"f3,omitempty"`
 }
 
-// valid reports whether t holds a usable response table.
+const (
+	compMinDfHz   = 1e5
+	compMaxDfHz   = 1e8
+	compMaxPoints = 256
+	compMaxScanHz = 2e9
+)
+
+// valid reports whether t holds a usable response table (matching JS
+// srCompTable).
 // TRLC-LINKS: REQ-DSO-142
-func (t CompTable) valid() bool { return t.Df > 0 && len(t.H) >= 2 }
+func (t CompTable) valid() bool {
+	if math.IsNaN(t.Df) || math.IsInf(t.Df, 0) || t.Df < compMinDfHz || t.Df > compMaxDfHz {
+		return false
+	}
+	if len(t.H) < 2 || len(t.H) > compMaxPoints {
+		return false
+	}
+	for _, v := range t.H {
+		if math.IsNaN(v) || math.IsInf(v, 0) || !(v > 0) {
+			return false
+		}
+	}
+	if math.IsNaN(t.F3) || math.IsInf(t.F3, 0) || t.F3 < 0 {
+		return false
+	}
+	return true
+}
 
 // endHz is the highest grid frequency inside t.
 // TRLC-LINKS: REQ-DSO-142
@@ -130,7 +154,8 @@ func CompCalH(f float64, tab CompTable) float64 {
 	return p1 + p2
 }
 
-// compMeasF3 is the first −3 dB crossing of tab (JS srCompMeasF3).
+// compMeasF3 is the first −3 dB crossing inside tab (JS srCompMeasF3), or 0
+// when tab is invalid or never drops to −3 dB inside H.
 // TRLC-LINKS: REQ-DSO-142
 func compMeasF3(tab CompTable) float64 {
 	if !tab.valid() {
@@ -155,25 +180,6 @@ func compMeasF3(tab CompTable) float64 {
 			return (float64(i-1) + frac) * tab.Df
 		}
 		prevDb = db
-	}
-	pDb, pF := prevDb, tab.endHz()
-	maxF := max(400e6, pF*4)
-	for step := 1; ; step++ {
-		f := pF + float64(step)*0.5e6
-		if f > maxF {
-			break
-		}
-		v := CompCalH(f, tab)
-		if v < 1e-9 {
-			v = 1e-9
-		}
-		db := 20 * math.Log10(v)
-		prevF := pF + float64(step-1)*0.5e6
-		if pDb > -3 && db <= -3 {
-			num := (f - prevF) * (-3 - pDb)
-			return prevF + num/(db-pDb)
-		}
-		pDb = db
 	}
 	return 0
 }
@@ -223,7 +229,11 @@ func CompFigures(o CompOpts, tab CompTable) CompInfo {
 		return CompInfo{}
 	}
 	o = o.withDefaults()
-	scanMax := max(400e6, tab.endHz()*2, o.Fbw*2)
+	fbw := o.Fbw
+	if math.IsNaN(fbw) || math.IsInf(fbw, 0) || !(fbw > 0) {
+		fbw = 150e6
+	}
+	scanMax := min(compMaxScanHz, max(400e6, tab.endHz()*2, fbw*2))
 	steps := int(math.Floor(scanMax/0.5e6)) + 1
 	peak := 1.0
 	var f3, prevDb, prevF float64
@@ -253,40 +263,42 @@ func CompFigures(o CompOpts, tab CompTable) CompInfo {
 
 // CompAuto sizes the compensation to spend the stack's MEASURED noise
 // reduction as high-frequency boost (JS srCompAuto): budget = bits·6.02·spend
-// dB (min 4), then the HIGHEST recovered bandwidth whose peak boost fits.
-// Ceilings: 0.8×raw Nyquist and the end of the measured table; floor
-// min(40 MHz, ceil).
+// dB (0 dB cut-only when bits <= 0), then the HIGHEST recovered bandwidth
+// whose peak boost fits. Ceilings: 0.8×raw Nyquist and the end of the measured
+// table; floor min(df, ceil).
 // TRLC-LINKS: REQ-DSO-142
 func CompAuto(bitsGained, rawNyqHz, spend float64, tab CompTable) CompOpts {
 	s := spend
-	if !(s > 0) {
+	if math.IsNaN(s) || math.IsInf(s, 0) || !(s > 0) {
 		s = 0.8
 	}
 	bg := bitsGained
-	if math.IsNaN(bg) {
+	if math.IsNaN(bg) || math.IsInf(bg, 0) || !(bg > 0) {
 		bg = 0
 	}
 	t1 := bg * 6.0206
 	budgetDb := t1 * s
-	if !(budgetDb > 4) {
-		budgetDb = 4
-	}
 	budgetLin := math.Pow(10, budgetDb/20)
 	eps := 0.5 / budgetLin // Wiener floor admits up to budgetLin boost
 	if eps > 0.12 {
 		eps = 0.12
 	}
-	gmax := budgetLin * 1.25 // hard cap just above the budget
+	gmax := 1.0 // cut-only when no noise budget was gained
+	if budgetDb > 0 {
+		gmax = budgetLin * 1.25 // hard cap just above the budget
+	}
 	nyq := rawNyqHz
-	if !(nyq > 0) {
+	if math.IsNaN(nyq) || math.IsInf(nyq, 0) || !(nyq > 0) {
 		nyq = 250e6
 	}
 	tabEnd := 200e6
+	floor := 1e6
 	if tab.valid() {
 		tabEnd = tab.endHz()
+		floor = tab.Df
 	}
 	ceil := min(tabEnd, 0.8*nyq)
-	floor := min(40e6, ceil)
+	floor = min(floor, ceil)
 	peak := func(fbw float64) float64 {
 		return CompFigures(CompOpts{Fbw: fbw, Eps: eps, Gmax: gmax, Order: 3}, tab).PeakBoostDb
 	}
@@ -296,11 +308,11 @@ func CompAuto(bitsGained, rawNyqHz, spend float64, tab CompTable) CompOpts {
 			BudgetDb: budgetDb, BitsGained: bg, Auto: true,
 		}
 	}
-	if peak(floor) >= budgetDb {
-		return mk(floor)
-	}
 	if peak(ceil) <= budgetDb {
 		return mk(ceil)
+	}
+	if peak(floor) >= budgetDb {
+		return mk(floor)
 	}
 	lo, hi := floor, ceil
 	for range 26 {

@@ -51,7 +51,7 @@ $("mode").onchange = () => { const on = $("mode").value === "1"; send("norm", on
 // TRLC-LINKS: REQ-DSO-204
 $("slope").onchange = () => { const up = $("slope").value === "1"; send("trigslope", up ? 1 : 0).then((r) => stTake(r, "trig_rising", up)); };
 // TRLC-LINKS: REQ-DSO-204
-$("source").onchange = () => { const c = +$("source").value || 0; send("trigsource", c).then((r) => stTake(r, "trig_source", c)); };
+$("source").onchange = () => { const c = +$("source").value || 0; send("trigsource", c).then((r) => { stTake(r, "trig_source", c); if (r && r.ok && typeof sr !== "undefined" && !sr.showing && typeof srUpdateCompInfo === "function") { sr.compInfo = null; srUpdateCompInfo(); } }); };
 // TRLC-LINKS: REQ-DSO-204
 $("rollStream").onchange = () => { const on = $("rollStream").value === "1"; send("rollstream", on ? 1 : 0).then((r) => stTake(r, "roll_stream", on)); };
 // TRLC-LINKS: REQ-DSO-204

@@ -42,20 +42,35 @@ const SRCOMP_EXAMPLE = Object.freeze({
 
 const SRCOMP_FCA = 120e6; // 2-pole rolloff tail beyond the end of a measured table
 const SRCOMP_FCB = 120e6;
+const SRCOMP_MIN_DF = 1e5;
+const SRCOMP_MAX_DF = 1e8;
+const SRCOMP_MAX_POINTS = 256;
+const SRCOMP_MAX_SCAN = 2e9;
 
 const SRCOMP_DEFAULT = { fbw: 150e6, order: 3, eps: 0.06, gmax: 6 };
 
 // srCompTable(tab): normalise a channel response table {df, h[, f3]} (also
 // accepts wire keys {df_hz, h[, f3_hz]}). Returns null when missing or unusable
-// (< 2 points or non-positive df). Never falls back to SRCOMP_EXAMPLE.
+// (non-finite/out-of-range df, < 2 or > 256 points, any non-finite or <= 0
+// entry in h, or invalid f3). Never falls back to SRCOMP_EXAMPLE.
 // TRLC-LINKS: REQ-DSO-142
 function srCompTable(tab) {
   if (!tab || typeof tab !== "object") return null;
-  const df = +(tab.df > 0 ? tab.df : tab.df_hz);
+  const rawDf = tab.df !== undefined ? tab.df : tab.df_hz;
+  if (typeof rawDf !== "number" || !Number.isFinite(rawDf) || rawDf < SRCOMP_MIN_DF || rawDf > SRCOMP_MAX_DF) return null;
   const h = tab.h;
-  if (!(df > 0) || !(Array.isArray(h) || ArrayBuffer.isView(h)) || h.length < 2) return null;
-  const f3 = +(tab.f3 > 0 ? tab.f3 : tab.f3_hz) || 0;
-  return { df, h, f3 };
+  if (!(Array.isArray(h) || ArrayBuffer.isView(h)) || !(h.length >= 2 && h.length <= SRCOMP_MAX_POINTS)) return null;
+  for (let i = 0; i < h.length; i++) {
+    const v = h[i];
+    if (typeof v !== "number" || !Number.isFinite(v) || !(v > 0)) return null;
+  }
+  const rawF3 = tab.f3 !== undefined ? tab.f3 : tab.f3_hz;
+  let f3 = 0;
+  if (rawF3 !== undefined && rawF3 !== null) {
+    if (typeof rawF3 !== "number" || !Number.isFinite(rawF3) || rawF3 < 0) return null;
+    f3 = rawF3;
+  }
+  return { df: rawDf, h, f3 };
 }
 
 // srCompCalH(f, table): measured chain response at |f|, linearly interpolated
@@ -81,8 +96,8 @@ function srCompCalH(f, table) {
 
 // srCompMeasF3(table): first −3 dB crossing of table's magnitude response.
 // Uses table.f3 when supplied (> 0); otherwise linearly interpolates in dB
-// across table.h (matching usercal's responseF3Hz), falling back to the matched
-// 2-pole tail if table.h stays above −3 dB. Returns 0 when table is missing.
+// across table.h (matching usercal's responseF3Hz). Returns 0 when table is
+// missing or never drops to −3 dB inside the measured table.
 // TRLC-LINKS: REQ-DSO-142
 function srCompMeasF3(table) {
   const t = srCompTable(table);
@@ -95,13 +110,6 @@ function srCompMeasF3(table) {
       return ((i - 1) + (-3 - prevDb) / (db - prevDb)) * t.df;
     }
     prevDb = db;
-  }
-  let pDb = prevDb, pF = (t.h.length - 1) * t.df;
-  const maxF = Math.max(400e6, pF * 4);
-  for (let f = pF + 0.5e6; f <= maxF; f += 0.5e6) {
-    const db = 20 * Math.log10(Math.max(1e-9, srCompCalH(f, t)));
-    if (pDb > -3 && db <= -3) return pF + (f - pF) * (-3 - pDb) / (db - pDb);
-    pDb = db; pF = f;
   }
   return 0;
 }
@@ -144,7 +152,8 @@ function srCompInfo(opts, table) {
   const t = srCompTable(table || o.table);
   if (!t) return { peakBoostDb: 0, recoveredF3: 0, fbw: o.fbw, measF3: 0 };
   const last = (t.h.length - 1) * t.df;
-  const scanMax = Math.max(400e6, last * 2, o.fbw * 2);
+  const fbw = Number.isFinite(o.fbw) && o.fbw > 0 ? o.fbw : SRCOMP_DEFAULT.fbw;
+  const scanMax = Math.min(SRCOMP_MAX_SCAN, Math.max(400e6, last * 2, fbw * 2));
   let peak = 1, f3 = 0, prevDb = 0, prevF = 0;
   for (let f = 0; f <= scanMax; f += 0.5e6) {
     const g = srCompGain(f, o, t);
@@ -171,25 +180,27 @@ function srCompInfo(opts, table) {
 // TRLC-LINKS: REQ-DSO-142
 function srCompAuto(bitsGained, rawNyqHz, spend, table) {
   const t = srCompTable(table);
-  const s = spend > 0 ? spend : 0.8;
-  const budgetDb = Math.max(4, (bitsGained || 0) * 6.0206 * s);
+  const s = Number.isFinite(spend) && spend > 0 ? spend : 0.8;
+  const bg = Number.isFinite(bitsGained) && bitsGained > 0 ? bitsGained : 0;
+  const budgetDb = bg * 6.0206 * s;
   const budgetLin = Math.pow(10, budgetDb / 20);
   const eps = Math.min(0.12, 0.5 / budgetLin); // Wiener floor admits up to `budgetLin` boost
-  const gmax = budgetLin * 1.25;               // hard cap just above the budget
+  const gmax = budgetDb > 0 ? budgetLin * 1.25 : 1; // hard cap just above the budget; unity (cut-only) with 0 bits
   const order = 3;
   // Ceiling = min(table end, 0.8·raw Nyquist): auto never targets the
   // extrapolated tail beyond the measured table and never pushes past
   // 0.8·Nyquist. The endpoint detrend in srCompensate prevents wrap ringing on
   // gated steps even at high boost.
   const tabEnd = t ? (t.h.length - 1) * t.df : 200e6;
-  const ceil = Math.min(tabEnd, 0.8 * (rawNyqHz > 0 ? rawNyqHz : 250e6));
-  const floor = Math.min(40e6, ceil); // a slow record ends below 40 MHz
+  const nyq = Number.isFinite(rawNyqHz) && rawNyqHz > 0 ? rawNyqHz : 250e6;
+  const ceil = Math.min(tabEnd, 0.8 * nyq);
+  const floor = Math.min(t ? t.df : 1e6, ceil);
   // TRLC-LINKS: REQ-DSO-142
   const peak = fbw => srCompInfo({ fbw, eps, gmax, order }, t).peakBoostDb;
   // TRLC-LINKS: REQ-DSO-142
-  const mk = fbw => ({ fbw, eps, gmax, order, budgetDb, bitsGained: bitsGained || 0, auto: true, table: t });
-  if (peak(floor) >= budgetDb) return mk(floor);
+  const mk = fbw => ({ fbw, eps, gmax, order, budgetDb, bitsGained: bg, auto: true, table: t });
   if (peak(ceil) <= budgetDb) return mk(ceil);
+  if (peak(floor) >= budgetDb) return mk(floor);
   let lo = floor, hi = ceil;
   for (let i = 0; i < 26; i++) { const mid = (lo + hi) / 2; if (peak(mid) <= budgetDb) lo = mid; else hi = mid; }
   return mk(lo);
